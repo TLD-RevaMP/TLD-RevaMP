@@ -28,6 +28,9 @@ tld-installs: copies of The Long Drive next to Steam's, each with its own saves 
                                               NAME=VALUE variables, a wrapper around %command% (Linux), game arguments,
                                               e.g. 'PROTON_LOG=1 gamemoderun %command% -screen-fullscreen 0'
   tld-installs stop NAME                      close its game at once
+  tld-installs steam                          Windows: whether copies start through Steam (so Steam's overlay, Shift+Tab,
+                                              works in them), and the launch option that turns it on: The Long Drive's
+                                              launch option in Steam starting TLDCopies.exe --steam %command%
   tld-installs run2 NAME [--monitor N]        Windows: start it a second time on another Steam account, in a Sandboxie-Plus
                                               box (TLD_SANDBOX_BOX, default TLD2), mirrored into the copy's account2
                                               folder first; --monitor (0 = the game's own) is remembered
@@ -164,6 +167,19 @@ try
             }
             Console.WriteLine(c.LaunchOptions is { } now ? $"{c.Name}: {now}" : $"{c.Name}: no launch options");
             if (c.LaunchOptions != null) Console.WriteLine("  " + LaunchOptions.Parse(c.LaunchOptions).Describe());
+            return 0;
+        }
+        case "steam":
+        {
+            if (!Env.Windows) throw new UserError("starting copies through Steam is for Windows only");
+            var ready = SteamLaunch.Ready(out var why);
+            Console.WriteLine(ready ? "Copies start through Steam: Steam's overlay (Shift+Tab) works in them."
+                                    : $"Copies start directly, without Steam's overlay: {why}.");
+            if (SteamLaunch.CurrentOption() is { } now) Console.WriteLine($"Steam's launch option now: {now}");
+            if (!ready)
+                Console.WriteLine(SteamLaunch.WindowExe() is { } exe
+                    ? $"To turn it on, set The Long Drive's launch option in Steam (Properties → General → Launch options) to:\n  {SteamLaunch.OptionLine(exe)}"
+                    : "TLDCopies.exe isn't next to tld-installs: put both in one folder first.");
             return 0;
         }
         case "stop":

@@ -93,6 +93,7 @@ public sealed class MainWindow : Window
         where.Children.Add(rootRow);
         Res(steamText, TextBlock.ForegroundProperty, "Muted");
         where.Children.Add(steamText);
+        if (Env.Windows) where.Children.Add(OverlayRow());
         var header = new DockPanel { Margin = new Thickness(24, 20, 24, 14) };
         DockPanel.SetDock(where, Dock.Right);
         header.Children.Add(where);
@@ -487,6 +488,7 @@ public sealed class MainWindow : Window
         rootText.Text = store.Root;
         steamText.Text = steam == null ? "Steam's game: not found"
             : $"Steam's game: {steamBranch ?? "unknown"} branch, build {steamBuild ?? "?"} · Steam {(Steam.ClientRunning() ? "running" : "not running (start it to launch a copy)")}";
+        if (Env.Windows) RefreshOverlay();
         var sig = string.Join("|", copies.Select(c => $"{c.Name}:{c.Kind}:{c.GameBranch}:{c.GameBuildId}:{c.Updated}:{c.LastLaunched}:{c.SizeBytes}:{running.Contains(c.Name)}:{running2.Contains(c.Name)}:{c.LaunchOptions}:{c.Hidden}:{(c.HasRevamp ? c.InstalledSourceLabel : "")}:{(SecondAccount.Supported(c) ? SecondAccount.Behind(c) : "")}")) + $"|{busy}|{steamBranch}|{steamBuild}|{releases.Count}";
         if (!force && sig == signature) return;
         signature = sig;
@@ -758,6 +760,47 @@ public sealed class MainWindow : Window
             url = await BugReports.Send(c, text, log, telemetry);
         });
         if (url != null) { bugDrafts.Remove(c.Name); Reload(force: true); statusText.Text = "Bug report sent: " + url; }
+    }
+
+    // ---- Steam's overlay: copies start through Steam once The Long Drive's launch option there starts TLD Copies
+
+    readonly TextBlock overlayText = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+    readonly StackPanel overlayButtons = new() { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 0) };
+
+    Control OverlayRow()
+    {
+        Res(overlayText, TextBlock.ForegroundProperty, "Muted");
+        var copy = new Button { Content = "Copy the launch option", FontSize = 12, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 7, 0) };
+        ToolTip.SetTip(copy, "then paste it in Steam: The Long Drive → Properties → General → Launch options");
+        copy.Click += async (_, _) =>
+        {
+            if (SteamLaunch.WindowExe() is not { } exe) { Log("✗ TLDCopies.exe isn't next to this program, so Steam can't start it"); return; }
+            if (Clipboard != null) await Clipboard.SetTextAsync(SteamLaunch.OptionLine(exe));
+            Log("Copied: " + SteamLaunch.OptionLine(exe) + " — paste it in Steam as The Long Drive's launch option");
+        };
+        var open = new Button { Content = "Open in Steam", FontSize = 12, Padding = new Thickness(10, 3) };
+        ToolTip.SetTip(open, "The Long Drive's properties in Steam, where the launch option goes");
+        open.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo($"steam://gameproperties/{Steam.AppId}") { UseShellExecute = true })?.Dispose(); }
+            catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log("✗ couldn't open Steam: " + e.Message); }
+        };
+        overlayButtons.Children.Add(copy);
+        overlayButtons.Children.Add(open);
+        var s = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
+        s.Children.Add(overlayText);
+        s.Children.Add(overlayButtons);
+        return s;
+    }
+
+    void RefreshOverlay()
+    {
+        bool ready = SteamLaunch.Ready(out var why);
+        var exe = SteamLaunch.WindowExe();
+        overlayText.Text = ready ? "Steam overlay (Shift+Tab): on · copies start through Steam"
+            : exe == null ? "Steam overlay (Shift+Tab): off · needs TLDCopies.exe next to this program"
+            : $"Steam overlay (Shift+Tab): off · {why}";
+        overlayButtons.IsVisible = !ready && exe != null;
     }
 
     void OpenFolder(string dir)

@@ -14,6 +14,8 @@ static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        // started by Steam (The Long Drive's launch option): start the requested copy, or Steam's own game, and stay until it closes
+        if (args.Length > 0 && args[0] == SteamLaunch.Arg) return SteamLaunch.RunFromSteam(args.Skip(1).ToList());
         var i = Array.IndexOf(args, "--render");
         if (i >= 0 && i + 1 < args.Length) return Render(args[i + 1], args);
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);

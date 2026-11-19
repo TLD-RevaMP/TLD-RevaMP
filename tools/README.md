@@ -231,6 +231,16 @@ tld-installs report NAME "what's broken"                             # choose pr
   fetch or build prevents that launch; its output is available behind Show log.
   Source builds isolate build servers, recover failed cache checkouts, and verify the built and installed DLL identity before saving; cards and `list` flag when the installed commit's label differs.
   Launch refuses a second game for the same copy unless `--force` is passed.
+- **Steam overlay** (Windows): Steam only puts its overlay (Shift+Tab) into a game it starts itself; it carries into
+  processes that game starts. Set The Long Drive's launch option in Steam once to
+  `"<folder>\TLDCopies.exe" --steam %command%` (the window's **Copy the launch option** and **Open in Steam** buttons,
+  or `tld-installs steam`, which also says whether it is set). Launch then leaves a request in the cache
+  (`steam-launch.json`, valid for two minutes) and asks Steam to start the game; Steam starts `TLDCopies.exe --steam`,
+  which starts the requested copy and stays until it closes, so Steam shows The Long Drive as running and counts the
+  playtime. With no request (Play pressed in Steam) it starts Steam's own game, as before. While Steam already runs
+  The Long Drive, or when Steam doesn't take the request within 90 s, the copy starts directly without the overlay.
+  The Steam side logs to `steam-launch.log` in the cache. `check` always starts directly. Keep `TLDCopies.exe` where the
+  launch option points, or Play in Steam stops working.
 - **Launch options** per copy, written like Steam's (the card's Launch options button, or
   `tld-installs options NAME 'PROTON_LOG=1 gamemoderun %command% -screen-fullscreen 0'`), saved in the copy's
   `copy.json`. `NAME=VALUE` words at the start are environment variables (`WINEDLLOVERRIDES`, `PROTON_*`, `DXVK_HUD`, …);
