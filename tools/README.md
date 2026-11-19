@@ -233,8 +233,14 @@ tld-installs report NAME "what's broken"                             # choose pr
   Launch refuses a second game for the same copy unless `--force` is passed.
 - **Steam overlay** (Windows): Steam only puts its overlay (Shift+Tab) into a game it starts itself; it carries into
   processes that game starts. Set The Long Drive's launch option in Steam once to
-  `"<folder>\TLDCopies.exe" --steam %command%` (the window's **Copy the launch option** and **Open in Steam** buttons,
-  or `tld-installs steam`, which also says whether it is set). Launch then leaves a request in the cache
+  `"<folder>\TLDCopies.exe" --steam %command%`: the window's **Set it up** button (or `tld-installs steam on`) does it
+  for you. Steam keeps the option in `userdata\<account>\config\localconfig.vdf` and rewrites that file when it closes,
+  so Steam is closed, that one value is changed (the rest of the file stays byte for byte; a backup is kept as
+  `localconfig.vdf.tldcopies-backup`) and Steam is started again; game arguments already in the option stay after
+  `%command%`, and a launch option that runs another program is left alone. **Turn off** (`tld-installs steam off`)
+  takes TLD Copies out again, keeping the arguments. Both are refused while Steam runs a game. **Copy the launch
+  option** and **Open in Steam** are there for setting it by hand; `tld-installs steam` says whether it is set.
+  Launch then leaves a request in the cache
   (`steam-launch.json`, valid for two minutes) and asks Steam to start the game; Steam starts `TLDCopies.exe --steam`,
   which starts the requested copy and stays until it closes, so Steam shows The Long Drive as running and counts the
   playtime. With no request (Play pressed in Steam) it starts Steam's own game, as before. While Steam already runs

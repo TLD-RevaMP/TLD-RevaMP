@@ -131,6 +131,75 @@ public sealed class SteamLaunchTests : IDisposable
         Assert.Equal(1, SteamLaunch.RunFromSteam([]));
     }
 
+    const string Config =
+        "\"UserLocalConfigStore\"\n{\n\t\"Software\"\n\t{\n\t\t\"Valve\"\n\t\t{\n\t\t\t\"Steam\"\n\t\t\t{\n\t\t\t\t\"apps\"\n\t\t\t\t{\n" +
+        "\t\t\t\t\t\"1017180\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1795065600\"\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-screen-fullscreen 0\"\n\t\t\t\t\t}\n" +
+        "\t\t\t\t\t\"730\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-novid\"\n\t\t\t\t\t}\n" +
+        "\t\t\t\t}\n\t\t\t\t\"Other\"\t\t\"x \\\\ y \\\"q\\\"\"\n\t\t\t}\n\t\t}\n\t}\n\t\"friends\"\n\t{\n\t\t\"1017180\"\n\t\t{\n\t\t\t\"LaunchOptions\"\t\t\"not this one\"\n\t\t}\n\t}\n}\n";
+    static readonly string[] AppPath = ["UserLocalConfigStore", "Software", "Valve", "Steam", "apps", "1017180"];
+
+    static string? Option(string text) => Vdf.Parse(text).Block("UserLocalConfigStore")?.Block("Software")?.Block("Valve")?.Block("Steam")
+                                              ?.Block("apps")?.Block("1017180")?["LaunchOptions"];
+
+    [Fact]
+    public void SettingTheLaunchOptionChangesOnlyThatValue()
+    {
+        var line = SteamLaunch.OptionLine(@"D:\Games\The Long Drive\tools\TLDCopies\TLDCopies.exe") + " -screen-fullscreen 0";
+        var edited = VdfEdit.Set(Config, AppPath, "LaunchOptions", line);
+        Assert.Equal(line, Option(edited));
+        Assert.Contains("\"LaunchOptions\"\t\t\"\\\"D:\\\\Games\\\\The Long Drive\\\\tools\\\\TLDCopies\\\\TLDCopies.exe\\\" --steam %command% -screen-fullscreen 0\"", edited);
+        // everything else byte for byte: the other app, the same key in another block, escapes elsewhere
+        var old = "\"-screen-fullscreen 0\"";
+        int at = Config.IndexOf(old);
+        Assert.Equal(Config[..at], edited[..at]);
+        Assert.Equal(Config[(at + old.Length)..], edited[(edited.Length - (Config.Length - at - old.Length))..]);
+        Assert.Equal("-novid", Vdf.Parse(edited).Block("UserLocalConfigStore")!.Block("Software")!.Block("Valve")!.Block("Steam")!.Block("apps")!.Block("730")!["LaunchOptions"]);
+        Assert.Equal("", Option(VdfEdit.Set(edited, AppPath, "LaunchOptions", "")));
+    }
+
+    [Fact]
+    public void AMissingKeyOrAppIsAddedInSteamsLayout()
+    {
+        var noKey = Config.Replace("\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-screen-fullscreen 0\"\n", "");
+        var added = VdfEdit.Set(noKey, AppPath, "LaunchOptions", "a \"b\"");
+        Assert.Equal("a \"b\"", Option(added));
+        Assert.Contains("\t\t\t\t\t\t\"LaunchOptions\"\t\t\"a \\\"b\\\"\"\n\t\t\t\t\t}\n\t\t\t\t\t\"730\"", added);
+        Assert.Equal("1795065600", Vdf.Parse(added).Block("UserLocalConfigStore")!.Block("Software")!.Block("Valve")!.Block("Steam")!.Block("apps")!.Block("1017180")!["LastPlayed"]);
+
+        var noApp = Config.Replace("\t\t\t\t\t\"1017180\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LastPlayed\"\t\t\"1795065600\"\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"-screen-fullscreen 0\"\n\t\t\t\t\t}\n", "");
+        var made = VdfEdit.Set(noApp, AppPath, "LaunchOptions", "x");
+        Assert.Equal("x", Option(made));
+        Assert.Equal("not this one", Vdf.Parse(made).Block("UserLocalConfigStore")!.Block("friends")!.Block("1017180")!["LaunchOptions"]);
+        Assert.Contains("\t\t\t\t\t\"1017180\"\n\t\t\t\t\t{\n\t\t\t\t\t\t\"LaunchOptions\"\t\t\"x\"\n\t\t\t\t\t}\n\t\t\t\t}", made);
+
+        var crlf = VdfEdit.Set(noApp.Replace("\n", "\r\n"), AppPath, "LaunchOptions", "x");
+        Assert.Equal("x", Option(crlf));
+        Assert.DoesNotContain("\n", crlf.Replace("\r\n", ""));
+        Assert.Throws<UserError>(() => VdfEdit.Set("\"Other\"\n{\n}\n", AppPath, "LaunchOptions", "x"));
+    }
+
+    [Fact]
+    public void TurningOnKeepsTheGameArgumentsAndTurningOffGivesThemBack()
+    {
+        var exe = @"D:\Games\Tools\TLDCopies.exe";
+        var mine = SteamLaunch.OptionLine(exe);
+        Assert.Equal(mine, SteamSetup.Compose(exe, null, out _));
+        Assert.Equal(mine, SteamSetup.Compose(exe, "  ", out _));
+        Assert.Equal(mine + " -screen-fullscreen 0 -popupwindow", SteamSetup.Compose(exe, "-screen-fullscreen 0 -popupwindow", out _));
+        Assert.Equal(mine + " -popupwindow", SteamSetup.Compose(exe, "%command% -popupwindow", out _));
+        Assert.Equal(mine + " -popupwindow", SteamSetup.Compose(exe, SteamLaunch.OptionLine(@"C:\old place\TLDCopies.exe") + " -popupwindow", out _));   // moved
+        Assert.Null(SteamSetup.Compose(exe, "\"C:\\x\\SpecialK.exe\" %command%", out var problem));
+        Assert.Contains("something else", problem);
+        Assert.Null(SteamSetup.Compose(exe, "\"unclosed", out problem));
+        Assert.Contains("by hand", problem);
+
+        Assert.Equal("", SteamSetup.Without(mine));
+        Assert.Equal("-screen-fullscreen 0", SteamSetup.Without(mine + " -screen-fullscreen 0"));
+        Assert.Equal("-popupwindow", SteamSetup.Without("-popupwindow"));   // not ours: left alone
+        Assert.Equal("", SteamSetup.Without(null));
+        Assert.Equal("-a \"b c\"", SteamSetup.Without(SteamSetup.Compose(exe, "-a \"b c\"", out _)));
+    }
+
     [Fact]
     public void ARequestForAMissingCopyFailsWithAReasonTheLaunchCanShow()
     {

@@ -785,13 +785,39 @@ public sealed class MainWindow : Window
             try { Process.Start(new ProcessStartInfo($"steam://gameproperties/{Steam.AppId}") { UseShellExecute = true })?.Dispose(); }
             catch (Exception e) when (e is System.ComponentModel.Win32Exception or InvalidOperationException) { Log("✗ couldn't open Steam: " + e.Message); }
         };
+        var setUp = new Button { Content = "Set it up", FontSize = 12, Padding = new Thickness(10, 3), Margin = new Thickness(0, 0, 7, 0) };
+        setUp.Classes.Add("accent");
+        ToolTip.SetTip(setUp, "sets The Long Drive's launch option in Steam for you: Steam closes and starts again");
+        setUp.Click += async (_, _) =>
+        {
+            if (!await Confirm("Start copies through Steam?",
+                    "Copies you launch here then get Steam's overlay (Shift+Tab), show as The Long Drive in Steam and count towards its playtime. " +
+                    "Play in Steam still starts Steam's own game.\n\nSteam closes and starts again to save the change (close any game first). " +
+                    "Its settings file is backed up first.", "Restart Steam and set it up")) return;
+            await Job("Setting up Steam's overlay for copies", log => { SteamSetup.Set(true, log); return Task.CompletedTask; });
+        };
+        overlayOff.Click += async (_, _) =>
+        {
+            if (!await Confirm("Stop starting copies through Steam?",
+                    "Copies then start directly again, without Steam's overlay. Any game arguments in the launch option stay.\n\nSteam closes and starts again to save the change.",
+                    "Restart Steam and turn it off")) return;
+            await Job("Turning off Steam's overlay for copies", log => { SteamSetup.Set(false, log); return Task.CompletedTask; });
+        };
+        ToolTip.SetTip(overlayOff, "removes TLD Copies from The Long Drive's launch option in Steam: Steam closes and starts again");
+        overlayButtons.Children.Add(setUp);
         overlayButtons.Children.Add(copy);
         overlayButtons.Children.Add(open);
         var s = new StackPanel { Margin = new Thickness(0, 4, 0, 0) };
-        s.Children.Add(overlayText);
+        var line = new DockPanel();
+        DockPanel.SetDock(overlayOff, Dock.Right);
+        line.Children.Add(overlayOff);
+        line.Children.Add(overlayText);
+        s.Children.Add(line);
         s.Children.Add(overlayButtons);
         return s;
     }
+
+    readonly Button overlayOff = new() { Content = "Turn off", FontSize = 11, Padding = new Thickness(8, 1), Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
 
     void RefreshOverlay()
     {
@@ -801,6 +827,8 @@ public sealed class MainWindow : Window
             : exe == null ? "Steam overlay (Shift+Tab): off · needs TLDCopies.exe next to this program"
             : $"Steam overlay (Shift+Tab): off · {why}";
         overlayButtons.IsVisible = !ready && exe != null;
+        overlayOff.IsVisible = ready;
+        foreach (var b in overlayButtons.Children.OfType<Button>().Append(overlayOff)) b.IsEnabled = !busy;
     }
 
     void OpenFolder(string dir)
