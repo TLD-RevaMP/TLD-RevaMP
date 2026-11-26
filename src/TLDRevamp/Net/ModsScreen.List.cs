@@ -502,13 +502,15 @@ namespace TLDRevamp.Net
             row.GetComponent<LayoutElement>().preferredHeight = height;
             var rt = (RectTransform)row.transform;
 
-            // the picture: the mod's icon over the row's whole height at its left edge, filling the square (cropped,
+            // the picture: 95% of the row's height (asked 2026-11-26), an even margin above, below and left of it
+            const float side = height * 0.95f, margin = (height - side) / 2f;
+            // the mod's icon filling that square (cropped,
             // not squashed); without one, its initials on a flat square in a colour from its id
             var icon = ModIcons.For(m);
             if (icon != null)
             {
                 var pic = (RectTransform)new GameObject("Icon", typeof(RectTransform), typeof(RawImage)).transform;
-                pic.SetParent(rt, false); TopLeft(pic, 0f, 0f, height, height);
+                pic.SetParent(rt, false); TopLeft(pic, margin, margin, side, side);
                 var raw = pic.GetComponent<RawImage>(); raw.texture = icon; raw.raycastTarget = false;
                 float w = icon.width, h = icon.height;
                 raw.uvRect = w >= h ? new Rect((1f - h / w) / 2f, 0f, h / w, 1f) : new Rect(0f, (1f - w / h) / 2f, 1f, w / h);
@@ -516,7 +518,7 @@ namespace TLDRevamp.Net
             else
             {
                 var tile = (RectTransform)new GameObject("Tile", typeof(RectTransform), typeof(Image)).transform;
-                tile.SetParent(rt, false); TopLeft(tile, 0f, 0f, height, height);
+                tile.SetParent(rt, false); TopLeft(tile, margin, margin, side, side);
                 var timg = tile.GetComponent<Image>(); timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
                 var initials = NewText(tile, _paperStyle, 68f, Color.white, TextAlignmentOptions.Center, "Initials");
                 Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
