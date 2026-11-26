@@ -116,7 +116,7 @@ namespace TLDRevamp.Net
                 {
                     if (ModActivation.Core(m.Id)) continue;
                     string installed = Installed(m, out bool manual);
-                    var v = ModCatalog.UpdateTo(m, installed, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion);
+                    var v = ModCatalog.UpdateTo(m, installed, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion, ModInstall.Kept(m.Id));
                     if (v == null) continue;
                     if (manual) byHand.Add(m.Name + " " + v.Version);
                     else list.Add(new KeyValuePair<ModCatalog.Mod, ModCatalog.Release>(m, v));
@@ -325,7 +325,8 @@ namespace TLDRevamp.Net
                 state = availableRelease ? "Not installed" : "Not available"; colour = availableRelease ? Absent : Unavailable; return;
             }
             bool off = status.StartsWith("Disabled");
-            state = (off ? "Off" : "On") + (pending ? " at next start" : "") + (update ? " · update to v" + available : "");
+            bool kept = update && ModInstall.Kept(m.Id) == installed;
+            state = (off ? "Off" : "On") + (pending ? " at next start" : "") + (kept ? " · kept (newest v" + available + ")" : update ? " · update to v" + available : "");
             colour = update ? Update : off ? Off : On;
         }
     }

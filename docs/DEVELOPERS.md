@@ -248,7 +248,8 @@ Updates keep disabled mods disabled and preserve the old file as `.replaced`.
 **Updates at start** (like MSCLoader): when the main menu first shows, RevaMP fetches the catalog once in the
 background. If a mod installed from the browser has a newer version in the catalog, the Mods screen opens and
 asks *Update now?*; Yes downloads every listed update one after another, with the same checks as **Update**, and they load
-at the next start. Mods installed by hand that have a newer catalog version are named, to update by hand. No goes back to
+at the next start. A mod kept on an older version from its **Versions** card is left out. Mods installed by hand that
+have a newer catalog version are named, to update by hand. No goes back to
 the main menu; the question comes again at the next start. Offline, nothing shows. Turn it off with *Check for mod updates at
 start* (Settings → Revamp, Mods section). Test machines (bridge on) never check by themselves; `tools/modupdatecheck.py`
 runs the check with the bridge command `mods check`.

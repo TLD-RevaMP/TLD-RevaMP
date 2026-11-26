@@ -112,11 +112,21 @@ namespace TLDRevamp.Net
             m.Versions.Find(v => ApprovalReason(m, v, maxBytes, validId, revamp) == null) ?? m.Versions[0];
 
         /// The version an installed mod can be updated to: the newest valid one, if it is newer than the installed one.
-        public static Release UpdateTo(Mod m, string installed, int maxBytes, Func<string, bool> validId, string revamp = null)
+        /// <paramref name="kept"/>: the older version the player chose to stay on (the Versions list); while that is the
+        /// installed one, nothing is offered.
+        public static Release UpdateTo(Mod m, string installed, int maxBytes, Func<string, bool> validId, string revamp = null, string kept = null)
         {
-            if (installed == null || m.Versions.Count == 0) return null;
+            if (installed == null || m.Versions.Count == 0 || kept != null && kept == installed) return null;
             var v = Offered(m, maxBytes, validId, revamp);
             return ApprovalReason(m, v, maxBytes, validId, revamp) == null && Newer(v.Version, installed) ? v : null;
+        }
+
+        /// Installing this version from the Versions list keeps it: it is older than the one Install would take.
+        public static bool KeepsOlder(Mod m, Release chosen, int maxBytes, Func<string, bool> validId, string revamp = null)
+        {
+            if (m?.Versions == null || m.Versions.Count == 0 || chosen == null) return false;
+            var offered = Offered(m, maxBytes, validId, revamp);
+            return offered != chosen && ApprovalReason(m, offered, maxBytes, validId, revamp) == null && Newer(offered.Version, chosen.Version);
         }
 
         public static bool Newer(string offered, string installed) =>

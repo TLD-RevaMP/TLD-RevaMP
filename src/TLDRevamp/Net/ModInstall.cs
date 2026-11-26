@@ -49,5 +49,34 @@ namespace TLDRevamp.Net
         }
 
         internal static void Remove(string file) => ModFiles.Remove(InstallDir, file);
+
+        /// The older version a player chose to stay on (the Versions list), so the start-up check doesn't offer the
+        /// newer one again: BepInEx/disabled-mods/<id>.keep beside the mod's .state. Any other install clears it.
+        private static string KeepFile(string id) => Path.Combine(ModActivation.Store(InstallDir), id + ".keep");
+        internal static string Kept(string id)
+        {
+            try
+            {
+                if (!ModActivation.Allowed(id)) return null;
+                string file = KeepFile(id); ModActivation.Safe(file);
+                if (!File.Exists(file)) return null;
+                string v = File.ReadAllText(file).Trim();
+                return ModFiles.SafeVersion(v) ? v : null;
+            }
+            catch (Exception e) { Diagnostics.QuietErrors.Once("ModInstall.Kept", e); return null; }
+        }
+        internal static void Keep(string id, string version)
+        {
+            try
+            {
+                if (!ModActivation.Allowed(id)) return;
+                string file = KeepFile(id); ModActivation.Safe(file);
+                if (version == null) { if (File.Exists(file)) File.Delete(file); return; }
+                if (!ModFiles.SafeVersion(version)) return;
+                Directory.CreateDirectory(Path.GetDirectoryName(file));
+                File.WriteAllText(file, version);
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("mods: could not note the kept version of " + id + ": " + e.Message); }
+        }
     }
 }

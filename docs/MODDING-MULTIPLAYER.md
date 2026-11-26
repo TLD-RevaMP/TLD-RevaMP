@@ -461,6 +461,13 @@ state, as the bridge's `mods list` does: **Enabled**, **Disabled (takes effect a
 because one DLL or folder can serve several plugins or dependencies. RevaMP (`TLDRevamp`, `TLDRevamp.Multiplayer`,
 `TLDLoader`, its preloader) and BepInEx core cannot be toggled.
 
+A catalog mod with more than one release also has **Versions**: a card listing every catalog version, newest first,
+with its release date, downloads, size and the RevaMP it needs, and a button per version (**Install**, **Update**,
+**Go back**, or **Installed** / **Unavailable**). It installs that version with the same checks as **Install**. A
+version older than the one **Install** would take is *kept*: `BepInEx/disabled-mods/<id>.keep` holds it, the row reads
+*· kept (newest v…)*, and the start-up check offers no update for it. Any other install of the mod (**Update**, a newer
+version from **Versions**, the start-up updates, the required-mods screen) clears the keep.
+
 `TLDRevamp.Preloader.dll` is installed under `BepInEx/patchers/TLDRevamp/`. Its initializer replays durable intent
 before the chainloader scans plugins. BepInEx 5.4.23's `TypeLoader.FindPluginTypes` uses
 `Directory.GetFiles(..., "*.dll", SearchOption.AllDirectories)`; naming a subfolder "disabled" does not disable it.
@@ -481,8 +488,9 @@ Bridge commands: bare `mods` retains the Loader-mod status command; `mods list` 
 registration used by Hello), and a readable state. `mods enable <id>` / `mods disable <id>` queue changes;
 `mods remove <id>` queues removal using the same file path as the screen. Existing `mp mods` is unchanged.
 For the list itself: `mods open` / `mods close`; `mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2]
-[scroll=<0..1>] [ask=<question>] [press=<id>:<button label>]` sets what a player would and returns the rows as shown
-(`+` stands for a space); `mods ui` dumps the menu's layout and `mods sprite <name>` saves a UI sprite's texture.
+[scroll=<0..1>] [ask=<question>] [press=<id>:<button label>] [pick=<version>|close]` sets what a player would and
+returns the rows as shown, and the open Versions card's rows (`+` stands for a space; `pick` presses a version's button
+on that card); `mods ui` dumps the menu's layout and `mods sprite <name>` saves a UI sprite's texture.
 The external `modtogglecheck.py --selftest` is offline; its live mode works only on one hidden, isolated test copy of
 the game and verifies loading, disabling, enabling and removal while disabled across restarts. It must be run
 separately.

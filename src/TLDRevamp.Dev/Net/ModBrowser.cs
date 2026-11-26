@@ -122,8 +122,8 @@ namespace TLDRevamp.Net
             }
             if (arg.StartsWith("view", StringComparison.Ordinal))
             {
-                // mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2]
-                string search = null, tab = null, ask = null, press = null; int sort = -1; float scroll = -1f;
+                // mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2] [press=<id>:<label>] [pick=<version>|close]
+                string search = null, tab = null, ask = null, press = null, pick = null; int sort = -1; float scroll = -1f;
                 foreach (var p in arg.Substring(4).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (p.StartsWith("search=", StringComparison.Ordinal)) search = p.Substring(7).Replace('+', ' ');
@@ -132,8 +132,9 @@ namespace TLDRevamp.Net
                     else if (p.StartsWith("scroll=", StringComparison.Ordinal)) float.TryParse(p.Substring(7), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out scroll);
                     else if (p.StartsWith("ask=", StringComparison.Ordinal)) ask = p.Substring(4).Replace('+', ' ');
                     else if (p.StartsWith("press=", StringComparison.Ordinal)) press = p.Substring(6).Replace('+', ' ');
+                    else if (p.StartsWith("pick=", StringComparison.Ordinal)) pick = p.Substring(5);
                 }
-                var v = ModsScreen.ListView(search, tab, sort, scroll, ask, press);
+                var v = ModsScreen.ListView(search, tab, sort, scroll, ask, press, pick);
                 return v == null ? "{\"open\":false}" : "{\"view\":" + Json.Str(v) + "}";
             }
             if (arg.StartsWith("settings", StringComparison.Ordinal))

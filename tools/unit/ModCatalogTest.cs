@@ -75,6 +75,12 @@ static class ModCatalogTest
         Check("no update when the catalog version is installed", ModCatalog.UpdateTo(choices, "2.0.0", 1024, ValidId) == null);
         Check("no update to an older catalog version", ModCatalog.UpdateTo(choices, "2.2.0", 1024, ValidId) == null);
         Check("no update when not installed", ModCatalog.UpdateTo(choices, null, 1024, ValidId) == null);
+        // the Versions list: an older version chosen there is kept, and the start-up check leaves it alone
+        Check("choosing an older version keeps it", ModCatalog.KeepsOlder(choices, older, 1024, ValidId));
+        Check("choosing the newest version keeps nothing", !ModCatalog.KeepsOlder(choices, newer, 1024, ValidId));
+        Check("no update offered while the kept version is installed", ModCatalog.UpdateTo(choices, older.Version, 1024, ValidId, null, older.Version) == null);
+        Check("update offered again once another version is installed", ModCatalog.UpdateTo(choices, "0.9.0", 1024, ValidId, null, older.Version) == newer);
+        Check("a release this RevaMP can't use doesn't make the older one 'kept'", !ModCatalog.KeepsOlder(needsNewer, needsNewer.Versions[1], 16 << 20, _ => true, "0.69.1"));
         Check("versions compare as numbers", ModCatalog.Newer("0.10.0", "0.9.0") && !ModCatalog.Newer("0.9.0", "0.10.0"));
         var tampered = (byte[])Dll.Clone(); tampered[0] ^= 1;
         Refused("tampered DLL refused", () => Verify(tampered));

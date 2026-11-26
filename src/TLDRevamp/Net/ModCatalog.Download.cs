@@ -23,6 +23,7 @@ namespace TLDRevamp.Net
         private static LimitedDownload _download;
         private static Mod _mod;
         private static Release _release;
+        private static bool _keep;
         internal static bool Busy => _request != null;
         /// The mod being downloaded now (its row says Cancel), or null.
         internal static string DownloadingId => Busy ? _mod?.Id : null;
@@ -72,13 +73,15 @@ namespace TLDRevamp.Net
                 (NotUpdated.Count > 0 ? (Updated.Count > 0 ? " " : "") + "Not updated: " + string.Join("; ", NotUpdated) + "." : "");
         }
 
-        internal static void Download(Mod m, Release v)
+        /// keep: the player chose this (older) version in the Versions list; the start-up check leaves it alone.
+        internal static void Download(Mod m, Release v, bool keep = false)
         {
             if (Busy) return;
             if (Current == null || !Current.Mods.Contains(m) || !m.Versions.Contains(v)) { Message = "Release is not in the mod list."; return; }
             string reason = Reason(m, v);
             if (reason != null) { Message = reason; return; }
             Start(v.Url, (int)Math.Min(v.Size, ModInstall.MaxBytes), m, v);
+            _keep = keep && Busy;
         }
 
         private static void Start(string url, int limit, Mod m, Release v)
@@ -118,7 +121,8 @@ namespace TLDRevamp.Net
                     string error = ModInstall.Install(_mod.Id, _mod.Name, _release.Version, _release.Hash, dll);
                     // Install can report that the DLL was saved but an older copy could not be moved.
                     RestartRequired |= ModInstall.ManagedFiles(_mod.Id).Count > 0;
-                    Message = error ?? "Installed " + _mod.Name + " " + _release.Version + ".";
+                    if (error == null) ModInstall.Keep(_mod.Id, _keep ? _release.Version : null);
+                    Message = error ?? "Installed " + _mod.Name + " " + _release.Version + (_keep ? " (kept: no update offered at start)" : "") + ".";
                     if (_updating) { if (error == null) Updated.Add(_mod.Name + " " + _release.Version); else NotUpdated.Add(_mod.Name + " (" + error + ")"); }
                 }
             }
@@ -135,7 +139,7 @@ namespace TLDRevamp.Net
 
         private static void Dispose()
         {
-            _request?.Dispose(); _request = null; _download = null; _mod = null; _release = null; _background = false;
+            _request?.Dispose(); _request = null; _download = null; _mod = null; _release = null; _background = false; _keep = false;
         }
 
         // Refuse a large Content-Length before buffering, and bound every chunk (including chunked responses).

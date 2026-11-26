@@ -18,7 +18,10 @@ namespace TLDRevamp.Net
     /// sort. The required-mods screen (joining a game that needs mods) still uses the tapes.
     public static partial class ModsScreen
     {
-        private static GameObject _list, _dialog;
+        private static GameObject _list, _dialog, _versions;
+        private static RectTransform _versionRows;
+        private static TextMeshProUGUI _versionsTitle;
+        private static ModCatalog.Mod _versionsFor;
         private static menuhandler _listFor;
         private static RectTransform _rows;
         private static ScrollRect _scroll;
@@ -58,7 +61,7 @@ namespace TLDRevamp.Net
             if (_root != null) _root.SetActive(false);
             if (_list == null || _listFor != menuhandler.s) BuildList(menuhandler.s);
             _settings = settings; if (_settings != null) _settings.SetActive(false);
-            _list.transform.SetAsLastSibling(); _list.SetActive(true); _dialog.SetActive(false);
+            _list.transform.SetAsLastSibling(); _list.SetActive(true); _dialog.SetActive(false); _versions.SetActive(false);
             if (fetch) { ModCatalog.Refresh(); _offer = false; }   // opened by hand: the start-up question is not needed any more
             _shown = null;
             RefreshList();
@@ -194,6 +197,115 @@ namespace TLDRevamp.Net
                 r.anchoredPosition = new Vector2(x, 36f); r.sizeDelta = new Vector2(280f, 88f);
             }
             _dialog.SetActive(false);
+            BuildVersions();
+        }
+
+        /// The Versions card: every catalog version of one mod, newest first, each with its date, size, what it needs and
+        /// its own button (asked 2026-11-26: "so people can also download older versions of a mod").
+        private static void BuildVersions()
+        {
+            _versions = new GameObject("Versions", typeof(RectTransform));
+            _versions.transform.SetParent(_list.transform, false); Stretch(_versions.transform);
+            Backdrop(_versions.transform, new Color(0f, 0f, 0f, .55f));
+            var card = (RectTransform)new GameObject("Card", typeof(RectTransform), typeof(Image)).transform;
+            card.SetParent(_versions.transform, false); card.anchorMin = card.anchorMax = card.pivot = new Vector2(.5f, .5f);
+            card.sizeDelta = new Vector2(1320f, 820f);
+            var cImg = card.GetComponent<Image>(); cImg.sprite = _paper; cImg.type = Image.Type.Sliced; cImg.color = Paper;
+            _versionsTitle = NewText(card, _paperStyle, 46f, Ink, TextAlignmentOptions.MidlineLeft, "Title");
+            Band(_versionsTitle.rectTransform, 50f, 50f, 28f, 64f); _versionsTitle.fontStyle = FontStyles.Bold;
+            var hint = NewText(card, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Hint");
+            Band(hint.rectTransform, 50f, 50f, 92f, 40f);
+            hint.text = "An older version is kept: no update is offered at start until you install a newer one.";
+
+            var listRt = (RectTransform)new GameObject("List", typeof(RectTransform)).transform;
+            listRt.SetParent(card, false); listRt.anchorMin = Vector2.zero; listRt.anchorMax = Vector2.one;
+            listRt.offsetMin = new Vector2(40f, 140f); listRt.offsetMax = new Vector2(-40f, -150f);
+            var viewport = (RectTransform)new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D)).transform;
+            viewport.SetParent(listRt, false); Stretch(viewport);
+            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);   // catches the wheel between rows
+            _versionRows = (RectTransform)new GameObject("Rows", typeof(RectTransform)).transform;
+            _versionRows.SetParent(viewport, false);
+            _versionRows.anchorMin = new Vector2(0f, 1f); _versionRows.anchorMax = new Vector2(1f, 1f); _versionRows.pivot = new Vector2(.5f, 1f);
+            _versionRows.offsetMin = Vector2.zero; _versionRows.offsetMax = Vector2.zero;
+            var column = _versionRows.gameObject.AddComponent<VerticalLayoutGroup>(); column.spacing = 10f;
+            column.childControlWidth = true; column.childControlHeight = true; column.childForceExpandWidth = true; column.childForceExpandHeight = false;
+            _versionRows.gameObject.AddComponent<ContentSizeFitter>().verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            var scroll = listRt.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport; scroll.content = _versionRows; scroll.horizontal = false; scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 60f; scroll.inertia = false;
+
+            var close = NewButton(card, "Close", ButtonGrey, 55f, () => _versions.SetActive(false));
+            var r = (RectTransform)close.transform; r.anchorMin = r.anchorMax = r.pivot = new Vector2(.5f, 0f);
+            r.anchoredPosition = new Vector2(0f, 36f); r.sizeDelta = new Vector2(300f, 88f);
+            _versions.SetActive(false);
+        }
+
+        private static void OpenVersions(ModCatalog.Mod m)
+        {
+            _versionsFor = m;
+            _versions.transform.SetAsLastSibling(); _versions.SetActive(true);
+            FillVersions();
+        }
+
+        private static void FillVersions()
+        {
+            var m = _versionsFor;
+            for (int i = _versionRows.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_versionRows.GetChild(i).gameObject);
+            _versionRows.DetachChildren();
+            if (m == null) return;
+            _versionsTitle.text = Esc(m.Name ?? m.Id) + " versions";
+            string installed = null;
+            try { installed = Installed(m, out _); } catch (Exception e) { Diagnostics.QuietErrors.Once("ModsScreen.FillVersions", e); }
+            var newest = ModCatalog.Offered(m);
+            string kept = ModInstall.Kept(m.Id);
+            foreach (var v in m.Versions)
+            {
+                string reason = ModCatalog.Reason(m, v);
+                var row = new GameObject("Version " + v.Version, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
+                row.transform.SetParent(_versionRows, false);
+                var img = row.GetComponent<Image>(); img.color = new Color32(0xF2, 0xE4, 0xBA, 0xFF); img.raycastTarget = true;
+                row.GetComponent<LayoutElement>().preferredHeight = 104f;
+                var rt = (RectTransform)row.transform;
+
+                var head = new StringBuilder("<b>v").Append(Esc(v.Version)).Append("</b>");
+                var tags = new List<string>();
+                if (v == newest && reason == null) tags.Add("newest");
+                if (installed == v.Version) tags.Add(kept == installed ? "installed, kept" : "installed");
+                if (tags.Count > 0) head.Append("    <size=26><color=#").Append(ColorUtility.ToHtmlStringRGB(OnPaper(On))).Append(">").Append(string.Join(" · ", tags)).Append("</color></size>");
+                var name = NewText(rt, _paperStyle, 38f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
+                Band(name.rectTransform, 24f, 300f, 6f, 52f); name.text = head.ToString();
+
+                var meta = new List<string>();
+                if (ModStatsFetch.Stats.TryGetValue(ModList.AssetKey(v.Url) ?? "", out var st))
+                {
+                    if (st.Published != default) meta.Add(st.Published.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+                    if (st.Downloads > 0) meta.Add(ModList.Short(st.Downloads) + " downloads");
+                }
+                if (v.Size > 0) meta.Add(ModInstall.Size(v.Size));
+                if (!string.IsNullOrEmpty(v.Revamp)) meta.Add("for RevaMP " + Esc(v.Revamp) + " or newer");
+                if (reason != null) meta.Add("not available: " + Esc(reason));
+                var numbers = NewText(rt, _paperStyle, 25f, Faded, TextAlignmentOptions.MidlineLeft, "Numbers");
+                Band(numbers.rectTransform, 24f, 300f, 58f, 38f); numbers.text = string.Join("     ·     ", meta);
+
+                bool here = installed == v.Version, older = installed != null && Newer(installed, v.Version);
+                string label = here ? "Installed" : reason != null ? "Unavailable" : installed == null ? "Install" : older ? "Go back" : "Update";
+                Color colour = here || reason != null ? ButtonGrey : older ? ButtonOrange : ButtonGreen;
+                var chosen = v;
+                var b = NewButton(rt, label, colour, 40f, () => PickVersion(m, chosen));
+                TopRight((RectTransform)b.transform, 16f, 12f, 260f, 80f);
+                SetButton(b, label, colour, !here && reason == null && !ModCatalog.Busy);
+            }
+        }
+
+        /// Download the chosen version; one older than Install would take is kept (ModInstall.Keep).
+        private static void PickVersion(ModCatalog.Mod m, ModCatalog.Release v)
+        {
+            if (ModCatalog.Busy || m == null || v == null) return;
+            string installed = Installed(m, out bool manual);
+            if (ModActivation.Core(m.Id) || manual || installed == v.Version) return;
+            _versions.SetActive(false);
+            ModCatalog.Download(m, v, ModCatalog.KeepsOlder(m, v, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion));
+            _shown = null; RefreshList();
         }
 
         /// The Save/Load screen's index card cut above its blue rule: its rounded top and plain paper (the whole card has
@@ -285,7 +397,7 @@ namespace TLDRevamp.Net
         {
             internal string Head, Meta, Primary, Note; internal Color PrimaryColour; internal bool PrimaryOn;
             internal Action PrimaryDo; internal string Small; internal Color SmallColour; internal Action SmallDo;
-            internal bool Remove;
+            internal bool Remove, Versions;
         }
 
         /// Everything one row says and offers, from the same checks as the tapes had.
@@ -301,6 +413,8 @@ namespace TLDRevamp.Net
             bool update = installed != null && v != null && Newer(v.Version, installed);
             bool removed = status.StartsWith("Removed", StringComparison.Ordinal);
             bool disabled = !core && ModActivation.Desired(ModInstall.InstallDir, m.Id) == "disabled";
+            // the Versions button: only for catalog mods with more than one release to choose from
+            bool versions = ModCatalog.Current != null && ModCatalog.Current.Mods.Contains(m) && m.Versions.Count > 1;
 
             var head = new StringBuilder();
             head.Append("<b>").Append(Esc(m.Name ?? m.Id)).Append("</b>");
@@ -332,6 +446,7 @@ namespace TLDRevamp.Net
                 r.Primary = "Install"; r.PrimaryColour = ButtonGreen; r.PrimaryOn = !busy && reason == null;
                 r.PrimaryDo = () => InstallMod(m);
                 if (reason != null) r.Note = "Not available: " + reason;
+                r.Versions = versions;
                 return r;
             }
             if (update)
@@ -345,6 +460,7 @@ namespace TLDRevamp.Net
                 r.PrimaryDo = () => ToggleMod(m);
             }
             r.Remove = ModInstall.ManagedFiles(m.Id).Count > 0;
+            r.Versions = versions;
             return r;
         }
 
@@ -377,22 +493,25 @@ namespace TLDRevamp.Net
             Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
 
             const float textLeft = 178f, textRight = 360f;
+            // the small buttons' count and width (Row's end), and the lower lines end clear of them
+            bool settings = ModConfig(m.Id) != null;
+            int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (s.Versions ? 1 : 0) + (settings ? 1 : 0);
+            float smallW = smalls >= 3 ? 98f : 150f;
+            float lowerRight = Mathf.Max(textRight, 24f + smalls * (smallW + 8f) + 20f);
             var head = NewText(rt, _paperStyle, 42f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
             Band(head.rectTransform, textLeft, textRight, 6f, 58f); head.text = s.Head;
             var desc = NewText(rt, _paperStyle, 27f, Body, TextAlignmentOptions.TopLeft, "Description");
-            Band(desc.rectTransform, textLeft, textRight, 74f, 66f); desc.enableWordWrapping = true; desc.maxVisibleLines = 2;
+            Band(desc.rectTransform, textLeft, lowerRight, 74f, 66f); desc.enableWordWrapping = true; desc.maxVisibleLines = 2;
             desc.text = Esc(string.IsNullOrEmpty(s.Note) ? m.Description : m.Description + "  " + s.Note);
             var meta = NewText(rt, _paperStyle, 24f, Faded, TextAlignmentOptions.MidlineLeft, "Numbers");
-            Band(meta.rectTransform, textLeft, textRight, 141f, 30f); meta.text = s.Meta;
+            Band(meta.rectTransform, textLeft, lowerRight, 141f, 30f); meta.text = s.Meta;
 
             var primary = NewButton(rt, s.Primary, s.PrimaryColour, 44f, () => { if (s.PrimaryDo != null) { s.PrimaryDo(); _shown = null; RefreshList(); } });
             TopRight((RectTransform)primary.transform, 24f, 18f, 310f, 84f);
             SetButton(primary, s.Primary, s.PrimaryColour, s.PrimaryOn);
-            // the small buttons under it, right to left: Remove, Enable/Disable (no Source: asked 2026-11-20), Settings (the
-            // mod's own, ModsScreen.Settings.cs: a loaded mod with any); three share the primary's width
-            bool settings = ModConfig(m.Id) != null;
-            int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (settings ? 1 : 0);
-            float right = 24f, smallW = smalls >= 3 ? 98f : 150f;
+            // the small buttons under it, right to left: Remove, Enable/Disable (no Source: asked 2026-11-20), Versions,
+            // Settings (the mod's own, ModsScreen.Settings.cs); three or more share the primary's width
+            float right = 24f;
             void Small(string label, Color colour, bool on, Action act)
             {
                 var b = NewButton(rt, label, colour, 30f, () => { act(); _shown = null; RefreshList(); });
@@ -401,6 +520,7 @@ namespace TLDRevamp.Net
             }
             if (s.Remove) Small("Remove", ButtonRed, !ModCatalog.Busy, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
+            if (s.Versions) Small("Versions", ButtonGrey, !ModCatalog.Busy, () => OpenVersions(m));
             if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 
@@ -484,7 +604,7 @@ namespace TLDRevamp.Net
             {
                 var s = Describe(m, ModList.ForMod(m, ModStatsFetch.Stats));
                 states.Add(new KeyValuePair<ModCatalog.Mod, RowState>(m, s));
-                key.Append('|').Append(m.Id).Append(s.Head).Append(s.Primary).Append(s.PrimaryOn).Append(s.Small).Append(s.Remove).Append(s.Note).Append(s.Meta);
+                key.Append('|').Append(m.Id).Append(s.Head).Append(s.Primary).Append(s.PrimaryOn).Append(s.Small).Append(s.Remove).Append(s.Versions).Append(s.Note).Append(s.Meta);
             }
             // the TLD Loader mods (ModsScreen.Loader.cs): installed by hand, so on the Installed tab only
             var loaders = _installedTab ? LoaderShown(_search != null ? _search.text : "") : new List<ModHost.LoaderModInfo>();
@@ -528,9 +648,23 @@ namespace TLDRevamp.Net
         }
 
         /// For the bridge (mods view ...): set the search, tab and sort as a player would, and read back the rows.
-        internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null)
+        /// pick: on the open Versions card, that version's button, clicked as a player would (pick=close closes the card).
+        internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null, string pick = null)
         {
             if (!ListOpen) return null;
+            if (pick != null)
+            {
+                if (!_versions.activeSelf) return "no versions card open";
+                if (pick == "close") _versions.SetActive(false);
+                else
+                {
+                    var vrow = _versionRows.Find("Version " + pick);
+                    var vb = vrow != null ? vrow.GetComponentInChildren<Button>(true) : null;
+                    if (vb == null) return "no version " + pick;
+                    if (!vb.interactable) return "version " + pick + " can't be installed now";
+                    vb.onClick.Invoke();
+                }
+            }
             if (search != null) _search.text = search == "-" ? "" : search;
             if (tab != null) _installedTab = tab == "installed";
             if (sort >= 0 && _sort != null) _sort.value = sort;
@@ -558,6 +692,18 @@ namespace TLDRevamp.Net
                 var parts = new List<string>();
                 foreach (var t in texts) if (t.gameObject.activeInHierarchy && !string.IsNullOrEmpty(t.text)) parts.Add(t.name + "=" + t.text);
                 rows.Add(r.name + " :: " + string.Join(" | ", parts));
+            }
+            if (_versions.activeSelf)
+            {
+                rows.Add("versions: " + _versionsTitle.text);
+                for (int i = 0; i < _versionRows.childCount; i++)
+                {
+                    var r = _versionRows.GetChild(i);
+                    var parts = new List<string>();
+                    foreach (var t in r.GetComponentsInChildren<TextMeshProUGUI>(true)) if (!string.IsNullOrEmpty(t.text)) parts.Add(t.name + "=" + t.text);
+                    var vb = r.GetComponentInChildren<Button>(true);
+                    rows.Add("  " + r.name + " :: " + string.Join(" | ", parts) + (vb != null && vb.interactable ? " [on]" : " [off]"));
+                }
             }
             return _listCount.text + "\n" + string.Join("\n", rows) + "\nmessage: " + _listMessage.text + "\nnumbers: " + ModStatsFetch.Stats.Count + " assets";
         }
