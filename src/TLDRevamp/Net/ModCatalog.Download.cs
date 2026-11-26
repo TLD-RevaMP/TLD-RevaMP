@@ -143,7 +143,7 @@ namespace TLDRevamp.Net
         }
 
         // Refuse a large Content-Length before buffering, and bound every chunk (including chunked responses).
-        private sealed class LimitedDownload : DownloadHandlerScript
+        internal sealed class LimitedDownload : DownloadHandlerScript
         {
             private readonly LimitedBuffer _data;
             internal bool Exceeded => _data.Exceeded;

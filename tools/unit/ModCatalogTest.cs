@@ -58,6 +58,9 @@ static class ModCatalogTest
         string json = "{\"format\":1,\"future\":{\"a\":[1,true]},\"mods\":[{\"id\":\"test.mod\",\"future\":42,\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\",\"future\":\"ok\"},{\"url\":\"https://example.com/evil.dll\"}]}]}";
         var parsed = ModCatalog.Parse(Encoding.UTF8.GetBytes(json));
         Check("unknown fields ignored, bad URL removed", parsed.Mods.Count == 1 && parsed.Mods[0].Versions.Count == 1);
+        var icons = ModCatalog.Parse(Encoding.UTF8.GetBytes("{\"format\":1,\"mods\":[{\"id\":\"a\",\"icon\":\"https://example.com/a.png\",\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\"}]}," +
+            "{\"id\":\"b\",\"icon\":\"http://example.com/b.png\",\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\"}]}]}"));
+        Check("an https icon is kept, any other is dropped", icons.Mods[0].Icon == "https://example.com/a.png" && icons.Mods[1].Icon == null);
         foreach (string url in new[] { "http://github.com/o/r/releases/download/v/m.dll", "https://github.com.evil/o/r/releases/download/v/m.dll", "https://github.com@evil/o/r/releases/download/v/m.dll", "https://github.com/o/r/raw/main/mod.dll", "https://github.com/o/r/releases/download/v/m.dll?x=1", "file:///mod.dll" })
             Check("URL refused: " + url, !ModCatalog.ReleaseUrl(url));
         Check("URL dot segments refused before normalization", !ModCatalog.ReleaseUrl("https://github.com/o/r/releases/download/v/../m.dll") && !ModCatalog.ReleaseUrl("https://github.com/o/r/releases/download/v/%2e%2e"));

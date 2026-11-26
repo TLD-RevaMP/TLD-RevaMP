@@ -446,7 +446,9 @@ with the multiplayer API.
 The Mods screen is a list like the RevaMP launcher's Mods page, drawn with the game's own menu pieces: tabs **All mods**
 and **Installed**, a search (name, author, description, id, tags), a sort (*Most downloaded*, *Recently updated*,
 *Name*), and one row per mod with its buttons. A mod may carry optional `"tags"` in the catalog (at most six short
-words; the launcher shows them too). Download counts and dates come from GitHub's release lists of the repositories
+words; the launcher shows them too) and an optional `"icon"`: an https PNG or JPEG of at most 256 KB, shown over the
+row's full height at its left edge (cropped to a square, kept a week in `BepInEx/cache/tldrevamp-modicons/`; the
+launcher reads the same field). A mod without one shows its initials on a plain square in a colour from its id. Download counts and dates come from GitHub's release lists of the repositories
 the catalog's URLs name (`api.github.com/repos/<owner>/<repo>/releases`), summed over a mod's versions by tag/file;
 each list is kept for an hour in `BepInEx/cache/tldrevamp-modstats/`, and a list that can't be fetched leaves its
 mods without numbers. The required-mods screen shown when joining (below) keeps the tapes.

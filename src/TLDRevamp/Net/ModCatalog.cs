@@ -44,6 +44,8 @@ namespace TLDRevamp.Net
             [DataMember(Name = "versions")] public List<Release> Versions;
             /// optional: short words the Mods list shows and searches (the launcher shows them too)
             [DataMember(Name = "tags")] public List<string> Tags;
+            /// optional: an https picture (PNG or JPEG, at most 256 KB) the Mods list and the launcher show for the mod
+            [DataMember(Name = "icon")] public string Icon;
         }
         [DataContract] public sealed class Release
         {
@@ -80,6 +82,7 @@ namespace TLDRevamp.Net
             {
                 m.Versions.RemoveAll(v => v == null || !ReleaseUrl(v.Url));
                 if (!SourceUrl(m.Source)) m.Source = null;
+                if (!SourceUrl(m.Icon)) m.Icon = null;
                 // tags: at most six short words, none empty, each once
                 var tags = new List<string>();
                 foreach (var t in m.Tags ?? new List<string>())

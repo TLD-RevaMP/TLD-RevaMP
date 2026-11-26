@@ -33,7 +33,7 @@ namespace TLDRevamp.Net
         private static string _shown;               // what the rows show now; they are made again only when it changes
         // the game's pieces the list is made of
         private static Button _buttonTemplate;
-        private static Sprite _paper, _buttonSprite;
+        private static Sprite _paper, _rowPaper, _buttonSprite;
         private static TextMeshProUGUI _paperStyle, _whiteStyle, _orangeStyle;
 
         internal static bool ListOpen => _list != null && _list.activeSelf;
@@ -83,6 +83,7 @@ namespace TLDRevamp.Net
             _buttonTemplate = save.Find("ButtonBack").GetComponent<Button>();
             _buttonSprite = _buttonTemplate.GetComponent<Image>().sprite;
             _paper = CardTop(save.Find("InfoBackGround").GetComponent<Image>().sprite);
+            _rowPaper = CardPlain(save.Find("InfoBackGround").GetComponent<Image>().sprite);
             _paperStyle = Text(save, "InfoBackGround/Text (1)");
             _whiteStyle = Text(save, "PageText");
             _orangeStyle = Text(save, "TextCantSave");
@@ -263,7 +264,9 @@ namespace TLDRevamp.Net
                 string reason = ModCatalog.Reason(m, v);
                 var row = new GameObject("Version " + v.Version, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 row.transform.SetParent(_versionRows, false);
-                var img = row.GetComponent<Image>(); img.color = new Color32(0xF2, 0xE4, 0xBA, 0xFF); img.raycastTarget = true;
+                // a darker band with a brown edge, so each version stands apart from the card's paper (asked 2026-11-26)
+                var img = row.GetComponent<Image>(); img.color = new Color32(0xD9, 0xC4, 0x8C, 0xFF); img.raycastTarget = true;
+                var edge = row.AddComponent<UnityEngine.UI.Outline>(); edge.effectColor = new Color32(0x8A, 0x73, 0x45, 0xFF); edge.effectDistance = new Vector2(2f, -2f);
                 row.GetComponent<LayoutElement>().preferredHeight = 104f;
                 var rt = (RectTransform)row.transform;
 
@@ -284,7 +287,7 @@ namespace TLDRevamp.Net
                 if (v.Size > 0) meta.Add(ModInstall.Size(v.Size));
                 if (!string.IsNullOrEmpty(v.Revamp)) meta.Add("for RevaMP " + Esc(v.Revamp) + " or newer");
                 if (reason != null) meta.Add("not available: " + Esc(reason));
-                var numbers = NewText(rt, _paperStyle, 25f, Faded, TextAlignmentOptions.MidlineLeft, "Numbers");
+                var numbers = NewText(rt, _paperStyle, 25f, new Color32(0x4A, 0x42, 0x30, 0xFF), TextAlignmentOptions.MidlineLeft, "Numbers");
                 Band(numbers.rectTransform, 24f, 300f, 58f, 38f); numbers.text = string.Join("     ·     ", meta);
 
                 bool here = installed == v.Version, older = installed != null && Newer(installed, v.Version);
@@ -318,6 +321,20 @@ namespace TLDRevamp.Net
             var cut = Sprite.Create(card.texture, new Rect(r.x, r.yMax - h, r.width, h), new Vector2(.5f, .5f), card.pixelsPerUnit, 0,
                 SpriteMeshType.FullRect, new Vector4(20f, 0f, 19f, 20f * r.height / 512f));
             cut.name = "TLDRevampModCard";
+            return cut;
+        }
+
+        /// The same card's plain paper with no edge at all: inside its rounded corners and above its blue rule, for the
+        /// rows' square corners.
+        private static Sprite CardPlain(Sprite card)
+        {
+            if (card == null || card.texture == null) return card;
+            var r = card.rect;
+            float s = r.height / 512f, inset = 24f * s;
+            float top = 84f * s;
+            var cut = Sprite.Create(card.texture, new Rect(r.x + inset, r.yMax - top, r.width - 2f * inset, top - inset - 2f * s),
+                new Vector2(.5f, .5f), card.pixelsPerUnit, 0, SpriteMeshType.FullRect);
+            cut.name = "TLDRevampModRow";
             return cut;
         }
 
@@ -479,20 +496,33 @@ namespace TLDRevamp.Net
         {
             var row = new GameObject("Mod " + m.Id, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.transform.SetParent(_rows, false);
-            var img = row.GetComponent<Image>(); img.sprite = _paper; img.type = Image.Type.Sliced; img.color = Paper; img.raycastTarget = true;
-            
-            row.GetComponent<LayoutElement>().preferredHeight = 178f;
+            // square corners (asked 2026-11-26): plain paper cut from inside the card, no rounded edge
+            var img = row.GetComponent<Image>(); img.sprite = _rowPaper; img.type = Image.Type.Simple; img.color = Paper; img.raycastTarget = true;
+            const float height = 178f;
+            row.GetComponent<LayoutElement>().preferredHeight = height;
             var rt = (RectTransform)row.transform;
 
-            // the tile: the mod's initials on a menu button face in a colour from its id
-            var tile = (RectTransform)new GameObject("Tile", typeof(RectTransform), typeof(Image)).transform;
-            tile.SetParent(rt, false); TopLeft(tile, 22f, 24f, 130f, 130f);
-            var timg = tile.GetComponent<Image>(); timg.sprite = _buttonSprite; timg.type = Image.Type.Sliced;
-            timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
-            var initials = NewText(tile, _paperStyle, 56f, Color.white, TextAlignmentOptions.Center, "Initials");
-            Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
+            // the picture: the mod's icon over the row's whole height at its left edge, filling the square (cropped,
+            // not squashed); without one, its initials on a flat square in a colour from its id
+            var icon = ModIcons.For(m);
+            if (icon != null)
+            {
+                var pic = (RectTransform)new GameObject("Icon", typeof(RectTransform), typeof(RawImage)).transform;
+                pic.SetParent(rt, false); TopLeft(pic, 0f, 0f, height, height);
+                var raw = pic.GetComponent<RawImage>(); raw.texture = icon; raw.raycastTarget = false;
+                float w = icon.width, h = icon.height;
+                raw.uvRect = w >= h ? new Rect((1f - h / w) / 2f, 0f, h / w, 1f) : new Rect(0f, (1f - w / h) / 2f, 1f, w / h);
+            }
+            else
+            {
+                var tile = (RectTransform)new GameObject("Tile", typeof(RectTransform), typeof(Image)).transform;
+                tile.SetParent(rt, false); TopLeft(tile, 0f, 0f, height, height);
+                var timg = tile.GetComponent<Image>(); timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
+                var initials = NewText(tile, _paperStyle, 68f, Color.white, TextAlignmentOptions.Center, "Initials");
+                Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
+            }
 
-            const float textLeft = 178f, textRight = 360f;
+            const float textLeft = height + 26f, textRight = 360f;
             // the small buttons' count and width (Row's end), and the lower lines end clear of them
             bool settings = ModConfig(m.Id) != null;
             int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (s.Versions ? 1 : 0) + (settings ? 1 : 0);
@@ -578,7 +608,7 @@ namespace TLDRevamp.Net
         {
             _refreshAt = Time.unscaledTime + 0.25f;
             if (_list == null) return;
-            ModStatsFetch.Begin(false); ModStatsFetch.Poll();
+            ModStatsFetch.Begin(false); ModStatsFetch.Poll(); ModIcons.Poll();
             var sort = _sort != null ? (ModList.Sort)Mathf.Clamp(_sort.value, 0, 2) : ModList.Sort.Downloads;
             // Each row reads its mod's files (installed, enabled, pending): some twenty directory listings a mod, which
             // four times a second could stutter the pause menu in a session (review, 2026-11-20). The rows are read
@@ -586,7 +616,7 @@ namespace TLDRevamp.Net
             // starting or ending, the catalog or the download numbers arriving - or every 2 s for changes made outside
             // the list. The message under the list (the download's progress) stays live.
             string quick = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|')
-                .Append(ModStatsFetch.Version).Append('|').Append(ModCatalog.Busy).Append('|').Append(ModCatalog.DownloadingId).Append('|')
+                .Append(ModStatsFetch.Version).Append('|').Append(ModIcons.Version).Append('|').Append(ModCatalog.Busy).Append('|').Append(ModCatalog.DownloadingId).Append('|')
                 .Append(ModCatalog.CatalogUnavailable).ToString();
             if (_shown != null && quick == _quick && ReferenceEquals(_quickCatalog, ModCatalog.Current) && Time.unscaledTime < _diskAt)
             { ListMessage(); return; }
@@ -599,7 +629,7 @@ namespace TLDRevamp.Net
             var shown = ModList.View(all, _search != null ? _search.text : "", _installedTab, Has, sort, ModStatsFetch.Stats);
 
             var states = new List<KeyValuePair<ModCatalog.Mod, RowState>>();
-            var key = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|').Append(ModStatsFetch.Version).Append('|').Append(ModCatalog.Busy);
+            var key = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|').Append(ModStatsFetch.Version).Append('|').Append(ModIcons.Version).Append('|').Append(ModCatalog.Busy);
             foreach (var m in shown)
             {
                 var s = Describe(m, ModList.ForMod(m, ModStatsFetch.Stats));
