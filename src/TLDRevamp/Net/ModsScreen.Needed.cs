@@ -46,6 +46,16 @@ namespace TLDRevamp.Net
                         installed = local.Version;
                         if (File.Exists(local.File)) manual |= !ModFiles.Managed(ModInstall.InstallDir, local.File);
                     }
+                // a copy installed by hand that the install can set aside (every DLL it came from) is offered like any other
+                if (manual)
+                {
+                    var hand = ModInstall.HandFiles(id);
+                    bool all = hand != null && hand.Count > 0;
+                    foreach (var local in MpApi.Mods)
+                        if (local.Id == need.Id && File.Exists(local.File) && !ModFiles.Managed(ModInstall.InstallDir, local.File) &&
+                            !(hand ?? new List<string>()).Exists(f => ModFiles.PathEq(f, local.File))) all = false;
+                    if (all) manual = false;
+                }
                 bool disabled = ModActivation.Desired(ModInstall.InstallDir, id) == "disabled", identical = false;
                 foreach (string file in ModInstall.ManagedFiles(id))
                     if (FileHash(file) == need.Hash) identical = true;

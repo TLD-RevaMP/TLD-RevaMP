@@ -105,7 +105,8 @@ namespace TLDRevamp.Net
         }
         internal static string Question => ListOpen && _dialog != null && _dialog.activeSelf ? _dialogText.text : null;
 
-        /// Every catalog mod with a newer catalog version than the installed one; byHand gets the ones installed by hand.
+        /// Every catalog mod with a newer catalog version than the installed one; byHand gets the ones installed by hand
+        /// in a DLL that also holds other mods (those can't be updated from here).
         internal static List<KeyValuePair<ModCatalog.Mod, ModCatalog.Release>> Updates(List<string> byHand)
         {
             var list = new List<KeyValuePair<ModCatalog.Mod, ModCatalog.Release>>();
@@ -118,7 +119,8 @@ namespace TLDRevamp.Net
                     string installed = Installed(m, out bool manual);
                     var v = ModCatalog.UpdateTo(m, installed, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion, ModInstall.Kept(m.Id));
                     if (v == null) continue;
-                    if (manual) byHand.Add(m.Name + " " + v.Version);
+                    // installed by hand: updated like the rest unless its DLL holds other mods too (ModInstall.HandFiles)
+                    if (manual && ModInstall.HandFiles(m.Id) == null) byHand.Add(m.Name + " " + v.Version);
                     else list.Add(new KeyValuePair<ModCatalog.Mod, ModCatalog.Release>(m, v));
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("Mod update check: " + m.Id + ": " + e.Message); }
@@ -317,7 +319,7 @@ namespace TLDRevamp.Net
             bool pending = status.EndsWith("at next start") || status.Contains("takes effect at next start");
             version = installed == null ? (available != null ? "v" + available : "") : "v" + installed;
             if (ModActivation.Core(m.Id)) { state = "Built in"; colour = On; return; }
-            if (manual) { state = "On · installed by hand"; colour = On; return; }
+            if (manual) { state = "On · installed by hand" + (update ? " · update to v" + available : ""); colour = update ? Update : On; return; }
             // a removal already carried out reads "Not installed" (ModActivation.Status), so this one is still to come
             if (status.StartsWith("Removed")) { state = "Removed at next start"; colour = Removing; return; }
             if (installed == null)

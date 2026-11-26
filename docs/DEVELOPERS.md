@@ -248,8 +248,9 @@ Updates keep disabled mods disabled and preserve the old file as `.replaced`.
 **Updates at start** (like MSCLoader): when the main menu first shows, RevaMP fetches the catalog once in the
 background. If a mod installed from the browser has a newer version in the catalog, the Mods screen opens and
 asks *Update now?*; Yes downloads every listed update one after another, with the same checks as **Update**, and they load
-at the next start. A mod kept on an older version from its **Versions** card is left out. Mods installed by hand that
-have a newer catalog version are named, to update by hand. No goes back to
+at the next start. A mod kept on an older version from its **Versions** card is left out. Mods installed by hand are
+updated the same way (their own DLL is set aside as `.replaced`); only one whose DLL also holds another plugin is named,
+to update by hand. No goes back to
 the main menu; the question comes again at the next start. Offline, nothing shows. Turn it off with *Check for mod updates at
 start* (Settings → Revamp, Mods section). Test machines (bridge on) never check by themselves; `tools/modupdatecheck.py`
 runs the check with the bridge command `mods check`.
@@ -267,8 +268,8 @@ required-mods screen (`src/TLDRevamp/Net/ModsScreen.Needed.cs`: **Install**, **I
 installs identical hashes from the catalog; the host never sends mod files.
 
 Only single-file mods are supported. The mod list and the required-mods screen both install into
-`BepInEx/plugins/TLDRevampMods`. Mods installed by hand show **By hand** (state *On · installed by hand*) and must be
-updated, removed, enabled or disabled by hand. RevaMP's own DLLs and BepInEx core are protected.
+`BepInEx/plugins/TLDRevampMods`. Mods installed by hand (state *On · installed by hand*) can be updated, or moved to another
+version, from the list, which sets their own DLL aside as `.replaced`; they must be removed, enabled or disabled by hand. RevaMP's own DLLs and BepInEx core are protected.
 
 Disabled files live in `BepInEx/disabled-mods/<id>/`, entirely outside the recursively scanned plugins tree. The
 persistent intent lives separately in `BepInEx/disabled-mods/<id>.state`; a missing disabled DLL folder is reported

@@ -305,7 +305,7 @@ namespace TLDRevamp.Net
         {
             if (ModCatalog.Busy || m == null || v == null) return;
             string installed = Installed(m, out bool manual);
-            if (ModActivation.Core(m.Id) || manual || installed == v.Version) return;
+            if (ModActivation.Core(m.Id) || manual && ModInstall.HandFiles(m.Id) == null || installed == v.Version) return;
             _versions.SetActive(false);
             ModCatalog.Download(m, v, ModCatalog.KeepsOlder(m, v, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion));
             _shown = null; RefreshList();
@@ -449,7 +449,18 @@ namespace TLDRevamp.Net
 
             if (mine) { r.Primary = "Cancel"; r.PrimaryColour = ButtonRed; r.PrimaryOn = true; r.PrimaryDo = ModCatalog.Cancel; return r; }
             if (core) { r.Primary = "Built in"; r.PrimaryColour = ButtonGrey; return r; }
-            if (manual) { r.Primary = "By hand"; r.PrimaryColour = ButtonGrey; r.Note = "Installed by hand: manage its files yourself."; return r; }
+            if (manual)
+            {
+                // Installed by hand: it updates like any other (asked 2026-11-26), and its own DLL is set aside as
+                // .replaced - unless that DLL holds other mods too, then it stays the player's to manage.
+                if (ModInstall.HandFiles(m.Id) == null)
+                { r.Primary = "By hand"; r.PrimaryColour = ButtonGrey; r.Note = "Installed by hand in a DLL with other mods: manage its files yourself."; return r; }
+                if (update) { r.Primary = "Update"; r.PrimaryColour = ButtonOrange; r.PrimaryOn = !busy && reason == null; r.PrimaryDo = () => InstallMod(m); }
+                else { r.Primary = "By hand"; r.PrimaryColour = ButtonGrey; }
+                r.Note = "Installed by hand: Update or Versions sets your copy aside (.replaced).";
+                r.Versions = versions;
+                return r;
+            }
             if (removed)
             {
                 // Until the next start its files are still in place, so Install only takes the removal back.
@@ -563,7 +574,7 @@ namespace TLDRevamp.Net
             if (ModCatalog.Busy) return;
             string installed = Installed(m, out bool manual);
             var v = ModCatalog.Offered(m);
-            if (ModActivation.Core(m.Id) || manual || v == null || installed != null && !Newer(v.Version, installed)) return;
+            if (ModActivation.Core(m.Id) || manual && ModInstall.HandFiles(m.Id) == null || v == null || installed != null && !Newer(v.Version, installed)) return;
             ModCatalog.Download(m, v);
         }
 

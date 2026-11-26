@@ -63,6 +63,26 @@ namespace TLDRevamp.Net
             SetAside(file, ".removed");
         }
 
+        /// A DLL installed by hand that an install from the Mods list may set aside: a plain .dll file (no link) inside
+        /// BepInEx/plugins, but not in the managed folder (those have their own rules) or RevaMP's own folder.
+        internal static bool HandReplaceable(string pluginDir, string managedDir, string file)
+        {
+            if (string.IsNullOrEmpty(file) || !file.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || !File.Exists(file)) return false;
+            string full = Path.GetFullPath(file), plugins = Path.GetFullPath(pluginDir).TrimEnd('\\', '/') + Path.DirectorySeparatorChar;
+            if (!full.StartsWith(plugins, StringComparison.OrdinalIgnoreCase)) return false;
+            foreach (string inside in new[] { managedDir, Path.Combine(pluginDir, "TLDRevamp") })
+                if (full.StartsWith(Path.GetFullPath(inside).TrimEnd('\\', '/') + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) return false;
+            try { ModActivation.Safe(full); } catch (IOException) { return false; }
+            return true;
+        }
+
+        /// Sets a hand-installed DLL aside as .replaced (never deleted), so the managed copy is the only one that loads.
+        internal static void SetAsideHand(string pluginDir, string managedDir, string file)
+        {
+            if (!HandReplaceable(pluginDir, managedDir, file)) throw new IOException("Not a hand-installed DLL in BepInEx/plugins.");
+            SetAside(file, ".replaced");
+        }
+
         private static void SetAside(string file, string suffix)
         {
             string backup = file + suffix;

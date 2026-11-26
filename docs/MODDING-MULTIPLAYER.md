@@ -169,8 +169,8 @@ the browser records that association when queuing a change. No wire fields were 
   as the browser and offers only a release whose DLL SHA-256 equals the host's hash. The host never sends files.
   Install downloads from the catalog, verifies the bytes, saves them under `BepInEx/plugins/TLDRevampMods/` and sets
   an older managed copy aside (`.replaced`). Install all handles every installable row in turn. Restart the game,
-  then join again: BepInEx loads plugins once. Disabled required mods offer Enable. Hand-installed copies must be
-  replaced by hand. Mods absent from the catalog name their author as the download route. Copy list copies each
+  then join again: BepInEx loads plugins once. Disabled required mods offer Enable. A hand-installed copy is
+  replaced the same way (it is set aside as `.replaced`) unless its DLL also holds other plugins. Mods absent from the catalog name their author as the download route. Copy list copies each
   name and version with its catalog source link, followed by problem lines.
 - **The joiner has a mod the host doesn't, or a type version differs:** the screen includes the remove or update
   line, and the host logs `[anomaly] mods differ`.
@@ -459,8 +459,12 @@ when the catalog has a newer version), and **Removed at next start** after **Rem
 the removal back, and after the restart the mod is **Not installed** and installs again as usual. After **Disable** or
 **Enable**, the message under the list gives the full
 state, as the bridge's `mods list` does: **Enabled**, **Disabled (takes effect at next start)**, **Disabled** or
-**Enabled at next start**. Hand-installed mods show **By hand** (state *On · installed by hand*) and are read-only
-because one DLL or folder can serve several plugins or dependencies. RevaMP (`TLDRevamp`, `TLDRevamp.Multiplayer`,
+**Enabled at next start**. Hand-installed mods (state *On · installed by hand*) still get **Update** when the catalog
+has a newer version, and **Versions**: the install saves the catalog copy in the managed folder and sets the player's own
+DLL aside as `.replaced` (nothing is deleted), so from then on the list manages the mod. Their main button otherwise reads
+**By hand**, and they can't be disabled or removed here. A hand-installed DLL that also holds another BepInEx plugin, or
+that is a link or outside `BepInEx/plugins`, stays read-only (**By hand**, update it yourself): setting it aside would take
+the other plugin with it. RevaMP (`TLDRevamp`, `TLDRevamp.Multiplayer`,
 `TLDLoader`, its preloader) and BepInEx core cannot be toggled.
 
 A catalog mod with more than one release also has **Versions**: a card listing every catalog version, newest first,

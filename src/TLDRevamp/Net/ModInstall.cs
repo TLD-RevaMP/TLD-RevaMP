@@ -30,10 +30,18 @@ namespace TLDRevamp.Net
                 var old = ManagedFiles(id);
                 foreach (var m in MpApi.Mods)
                     if (m.Id == o.Id && ModFiles.Managed(InstallDir, m.File) && !old.Contains(m.File)) old.Add(m.File);
+                // a copy installed by hand is set aside too, after the new one is saved (else both would load)
+                var hand = HandFiles(o.Id);
+                if (hand == null) return o.Name + " is installed by hand in a DLL that also holds other mods: update it yourself.";
                 string error = ModFiles.Install(InstallDir, id, o.Version, o.Data, old);
                 if (error != null) return o.Name + " " + o.Version + ": " + error;
                 Installed++;
                 Plugin.Log.LogInfo($"mods: installed {o.Name} {o.Version} (sha256 {MpApi.Short(o.Hash)})");
+                foreach (string file in hand)
+                {
+                    try { ModFiles.SetAsideHand(BepInEx.Paths.PluginPath, InstallDir, file); Plugin.Log.LogInfo("mods: set aside the hand-installed " + file + " as .replaced"); }
+                    catch (Exception e) { return "Installed, but your own copy (" + file + ") couldn't be set aside (" + e.Message + "): move it out of BepInEx/plugins before you start the game again"; }
+                }
                 return null;
             }
             catch (Exception e) { return $"{o.Name} could not be saved: {e.Message}"; }
@@ -41,6 +49,26 @@ namespace TLDRevamp.Net
 
         internal static string Install(string id, string name, string version, string hash, byte[] bytes) =>
             Install(new Package { Id = id, Name = name, Version = version, Hash = hash, Data = bytes });
+
+        /// The DLLs a mod was installed by hand from (outside TLDRevampMods), which an install from the Mods list sets
+        /// aside (asked 2026-11-26: "no matter how they obtained it, it should have the update button"). Empty: none.
+        /// Null: one can't be set aside safely - it holds another BepInEx plugin too, or it's a link or outside
+        /// BepInEx/plugins - so the mod stays "By hand".
+        internal static List<string> HandFiles(string id)
+        {
+            if (!ModActivation.Allowed(id)) return null;
+            var files = new List<string>();
+            void Add(string f) { if (!string.IsNullOrEmpty(f) && File.Exists(f) && !ModFiles.Managed(InstallDir, f, id) && !files.Exists(x => ModFiles.PathEq(x, f))) files.Add(f); }
+            foreach (var p in BepInEx.Bootstrap.Chainloader.PluginInfos.Values) if (p.Metadata.GUID == id) Add(p.Location);
+            foreach (var m in MpApi.Mods) if (m.Id == id) Add(m.File);
+            foreach (string f in files)
+            {
+                if (!ModFiles.HandReplaceable(BepInEx.Paths.PluginPath, InstallDir, f)) return null;
+                foreach (var p in BepInEx.Bootstrap.Chainloader.PluginInfos.Values)
+                    if (p.Metadata.GUID != id && File.Exists(p.Location) && ModFiles.PathEq(p.Location, f)) return null;
+            }
+            return files;
+        }
 
         internal static List<string> ManagedFiles(string id)
         {

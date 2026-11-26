@@ -59,6 +59,22 @@ static class ModActivationTest
             bool resolved = false;
             Check("odd filenames do not break alias resolution for joining", !Refuses(() => resolved = ModActivation.Resolve(dir, "api.mod") == id) && resolved);
             BrowserChecks(Path.Combine(root, "browser"));
+            // hand-installed copies an install from the Mods list may set aside: plain DLLs in plugins, outside the
+            // managed folder and RevaMP's own
+            string plugins = Path.Combine(root, "BepInEx", "plugins"), handDir = Path.Combine(plugins, "MountAnything");
+            Directory.CreateDirectory(handDir); Directory.CreateDirectory(Path.Combine(plugins, "TLDRevamp"));
+            string hand = Path.Combine(handDir, "MountAnything.dll"), loose = Path.Combine(plugins, "Loose.dll");
+            string revampDll = Path.Combine(plugins, "TLDRevamp", "TLDRevamp.dll"), outside = Path.Combine(root, "Outside.dll");
+            foreach (string f in new[] { hand, loose, revampDll, outside }) File.WriteAllBytes(f, Bytes);
+            Check("a hand-installed DLL in its own folder or loose in plugins can be set aside",
+                ModFiles.HandReplaceable(plugins, dir, hand) && ModFiles.HandReplaceable(plugins, dir, loose));
+            Check("never a managed, RevaMP, outside or missing file",
+                !ModFiles.HandReplaceable(plugins, dir, dll) && !ModFiles.HandReplaceable(plugins, dir, revampDll) &&
+                !ModFiles.HandReplaceable(plugins, dir, outside) && !ModFiles.HandReplaceable(plugins, dir, Path.Combine(handDir, "Gone.dll")) &&
+                !ModFiles.HandReplaceable(plugins, dir, Path.Combine(handDir, "..", "..", "..", "Outside.dll")));
+            ModFiles.SetAsideHand(plugins, dir, hand);
+            Check("set aside as .replaced, nothing deleted", !File.Exists(hand) && File.ReadAllBytes(hand + ".replaced").SequenceEqual(Bytes));
+            Check("RevaMP's own DLL is refused", Refuses(() => ModFiles.SetAsideHand(plugins, dir, revampDll)) && File.Exists(revampDll));
             Check("queue is durable and leaves loaded DLL untouched", File.Exists(dll) && !File.Exists(saved) && ModActivation.Desired(dir, id) == "disabled" && ModActivation.Pending(dir, id));
             Check("pending disable text", ModActivation.Status(dir, id) == "Disabled (takes effect at next start)");
             ModActivation.Apply(dir, id);
