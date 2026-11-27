@@ -570,7 +570,7 @@ namespace TLDRevamp.Net
             }
             if (s.Remove) Small("Remove", ButtonRed, !ModCatalog.Busy, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
-            if (s.Versions) Small("Versions", ButtonGrey, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon());
+            if (s.Versions) Small("Versions", Color.black, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon());   // black, as asked
             if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 

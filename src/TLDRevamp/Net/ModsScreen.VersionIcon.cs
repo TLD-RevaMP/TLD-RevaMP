@@ -7,7 +7,7 @@ namespace TLDRevamp.Net
     public static partial class ModsScreen
     {
         /// The Versions button's picture (asked 2026-11-27): a bold V inside an arrow that circles back, drawn here
-        /// once as a white mask (tinted like a label) so there is no image file to ship. Shapes are in a 470-unit box,
+        /// once as a white mask (tinted black where it's used) so there is no image file to ship. Shapes are in a 470-unit box,
         /// y down: a ring with a gap at the lower left, a chevron at its left end pointing down, and the V's two strokes.
         private static Texture2D _versionIcon;
 
