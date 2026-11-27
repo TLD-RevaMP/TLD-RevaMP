@@ -541,10 +541,10 @@ namespace TLDRevamp.Net
             const float textLeft = height + 26f, textRight = 360f;
             // the small buttons' count and width (Row's end), and the lower lines end clear of them
             bool settings = ModConfig(m.Id) != null;
-            // (Versions is a picture button, 76 wide)
+            // (Versions is only its picture, 56 square)
             int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (settings ? 1 : 0);
             float smallW = smalls + (s.Versions ? 1 : 0) >= 3 ? 98f : 150f;
-            float lowerRight = Mathf.Max(textRight, 24f + smalls * (smallW + 8f) + (s.Versions ? 84f : 0f) + 20f);
+            float lowerRight = Mathf.Max(textRight, 24f + smalls * (smallW + 8f) + (s.Versions ? 64f : 0f) + 20f);
             var head = NewText(rt, _paperStyle, 42f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
             Band(head.rectTransform, textLeft, textRight, 6f, 58f); head.text = s.Head;
             var desc = NewText(rt, _paperStyle, 27f, Body, TextAlignmentOptions.TopLeft, "Description");
@@ -563,14 +563,14 @@ namespace TLDRevamp.Net
             void Small(string label, Color colour, bool on, Action act, Texture2D picture = null)
             {
                 var b = NewButton(rt, label, colour, 30f, () => { act(); _shown = null; RefreshList(); });
-                float w = picture != null ? 76f : smallW;
+                float w = picture != null ? 56f : smallW;
                 TopRight((RectTransform)b.transform, right, 110f, w, 56f); SetButton(b, label, colour, on);
                 if (picture != null) Picture(b, picture, on ? colour : new Color(colour.r, colour.g, colour.b, .45f));
                 right += w + 8f;
             }
             if (s.Remove) Small("Remove", ButtonRed, !ModCatalog.Busy, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
-            if (s.Versions) Small("Versions", Color.black, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon());   // black, as asked
+            if (s.Versions) Small("Versions", VersionInk, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon());
             if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 

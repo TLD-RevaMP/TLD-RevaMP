@@ -15,5 +15,6 @@
     <ProjectReference Include="../TLDRevamp.Preloader/TLDRevamp.Preloader.csproj" ReferenceOutputAssembly="false" />
     <!-- FSR 3.1's compute shaders, built for the game's Unity by tools/fsr3bundle (Fixes/FsrNativeAa.cs) -->
     <EmbeddedResource Include="Assets/Fsr3Upscaler.bundle" LogicalName="TLDRevamp.Fsr3Upscaler.bundle" />
+    <EmbeddedResource Include="Assets/VersionsIcon.png" LogicalName="TLDRevamp.VersionsIcon.png" />
   </ItemGroup>
 </Project>
