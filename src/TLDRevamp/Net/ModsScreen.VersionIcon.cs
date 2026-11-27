@@ -61,7 +61,7 @@ namespace TLDRevamp.Net
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true); if (label != null) label.enabled = false;
             var go = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
             var rt = (RectTransform)go.transform; rt.SetParent(b.transform, false);
-            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f); rt.sizeDelta = new Vector2(42f, 42f); rt.anchoredPosition = Vector2.zero;
+            rt.anchorMin = rt.anchorMax = new Vector2(.5f, .5f); rt.sizeDelta = new Vector2(46f, 46f); rt.anchoredPosition = Vector2.zero;
             var img = go.GetComponent<RawImage>(); img.texture = picture; img.color = colour; img.raycastTarget = false;
         }
 
