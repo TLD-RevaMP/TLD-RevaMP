@@ -29,18 +29,19 @@ namespace TLDRevamp.Net
         {
             var row = new GameObject("Mod loader:" + m.Id, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.transform.SetParent(_rows, false);
-            var img = row.GetComponent<Image>(); img.sprite = _paper; img.type = Image.Type.Sliced; img.color = Paper; img.raycastTarget = true;
-            row.GetComponent<LayoutElement>().preferredHeight = 178f;
+            // the same square row and plain letter square as the catalog rows (Row in ModsScreen.List.cs)
+            var img = row.GetComponent<Image>(); img.sprite = _rowPaper; img.type = Image.Type.Simple; img.color = Paper; img.raycastTarget = true;
+            const float height = 178f, side = height * 0.95f, margin = (height - side) / 2f;
+            row.GetComponent<LayoutElement>().preferredHeight = height;
             var rt = (RectTransform)row.transform;
 
             var tile = (RectTransform)new GameObject("Tile", typeof(RectTransform), typeof(Image)).transform;
-            tile.SetParent(rt, false); TopLeft(tile, 22f, 24f, 130f, 130f);
-            var timg = tile.GetComponent<Image>(); timg.sprite = _buttonSprite; timg.type = Image.Type.Sliced;
-            timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
-            var initials = NewText(tile, _paperStyle, 56f, Color.white, TextAlignmentOptions.Center, "Initials");
+            tile.SetParent(rt, false); TopLeft(tile, margin, margin, side, side);
+            var timg = tile.GetComponent<Image>(); timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
+            var initials = NewText(tile, _paperStyle, 68f, Color.white, TextAlignmentOptions.Center, "Initials");
             Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
 
-            const float textLeft = 178f, textRight = 360f;
+            const float textLeft = height + 26f, textRight = 360f;
             var head = NewText(rt, _paperStyle, 42f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
             Band(head.rectTransform, textLeft, textRight, 6f, 58f);
             head.text = "<b>" + Esc(m.Name ?? m.Id) + "</b>"
