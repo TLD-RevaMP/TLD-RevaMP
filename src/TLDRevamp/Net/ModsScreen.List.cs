@@ -452,7 +452,10 @@ namespace TLDRevamp.Net
             if (manual)
             {
                 // Installed by hand: it updates like any other (asked 2026-11-26), and its own DLL is set aside as
-                // .replaced - unless that DLL holds other mods too, then it stays the player's to manage.
+                // .replaced - unless that DLL holds other mods too, then it stays the player's to manage. A mod the
+                // catalog doesn't list has nothing to update to.
+                bool listed = ModCatalog.Current != null && ModCatalog.Current.Mods.Contains(m);
+                if (!listed) { r.Primary = "By hand"; r.PrimaryColour = ButtonGrey; r.Note = "Installed by hand: manage its files yourself."; return r; }
                 if (ModInstall.HandFiles(m.Id) == null)
                 { r.Primary = "By hand"; r.PrimaryColour = ButtonGrey; r.Note = "Installed by hand in a DLL with other mods: manage its files yourself."; return r; }
                 if (update) { r.Primary = "Update"; r.PrimaryColour = ButtonOrange; r.PrimaryOn = !busy && reason == null; r.PrimaryDo = () => InstallMod(m); }
