@@ -541,9 +541,10 @@ namespace TLDRevamp.Net
             const float textLeft = height + 26f, textRight = 360f;
             // the small buttons' count and width (Row's end), and the lower lines end clear of them
             bool settings = ModConfig(m.Id) != null;
-            int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (s.Versions ? 1 : 0) + (settings ? 1 : 0);
-            float smallW = smalls >= 3 ? 98f : 150f;
-            float lowerRight = Mathf.Max(textRight, 24f + smalls * (smallW + 8f) + 20f);
+            // (Versions is a square picture button, 56 wide)
+            int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (settings ? 1 : 0);
+            float smallW = smalls + (s.Versions ? 1 : 0) >= 3 ? 98f : 150f;
+            float lowerRight = Mathf.Max(textRight, 24f + smalls * (smallW + 8f) + (s.Versions ? 64f : 0f) + 20f);
             var head = NewText(rt, _paperStyle, 42f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
             Band(head.rectTransform, textLeft, textRight, 6f, 58f); head.text = s.Head;
             var desc = NewText(rt, _paperStyle, 27f, Body, TextAlignmentOptions.TopLeft, "Description");
@@ -556,17 +557,20 @@ namespace TLDRevamp.Net
             TopRight((RectTransform)primary.transform, 24f, 18f, 310f, 84f);
             SetButton(primary, s.Primary, s.PrimaryColour, s.PrimaryOn);
             // the small buttons under it, right to left: Remove, Enable/Disable (no Source: asked 2026-11-20), Versions,
-            // Settings (the mod's own, ModsScreen.Settings.cs); three or more share the primary's width
+            // Settings (the mod's own, ModsScreen.Settings.cs); three or more share the primary's width. Versions shows
+            // only its picture (asked 2026-11-27): a V in an arrow that circles back (ModsScreen.VersionIcon.cs)
             float right = 24f;
-            void Small(string label, Color colour, bool on, Action act)
+            void Small(string label, Color colour, bool on, Action act, Texture2D picture = null)
             {
                 var b = NewButton(rt, label, colour, 30f, () => { act(); _shown = null; RefreshList(); });
-                TopRight((RectTransform)b.transform, right, 110f, smallW, 56f); SetButton(b, label, colour, on);
-                right += smallW + 8f;
+                float w = picture != null ? 56f : smallW;
+                TopRight((RectTransform)b.transform, right, 110f, w, 56f); SetButton(b, label, colour, on);
+                if (picture != null) Picture(b, picture, on ? colour : new Color(colour.r, colour.g, colour.b, .45f));
+                right += w + 8f;
             }
             if (s.Remove) Small("Remove", ButtonRed, !ModCatalog.Busy, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
-            if (s.Versions) Small("Versions", ButtonGrey, !ModCatalog.Busy, () => OpenVersions(m));
+            if (s.Versions) Small("Versions", ButtonGrey, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon());
             if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 
