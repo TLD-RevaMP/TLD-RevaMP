@@ -34,18 +34,23 @@ namespace TLDRevamp.Net
             return _versionIcon;
         }
 
-        /// A button that is only its picture: no button face (it sits on the row like the text does), the picture
-        /// fills it and takes the hover and press tint. The label stays (hidden) so the bridge's press=<id>:<label>
-        /// still finds it.
+        /// A button that is its picture on a flat square face: the game buttons' own middle and edge colours, without
+        /// their bevel, which at this size runs over the picture (asked 2026-11-29). The label stays (hidden) so the
+        /// bridge's press=<id>:<label> still finds it.
+        private static readonly Color PictureFace = new Color32(0xBC, 0xB4, 0x8C, 0xFF), PictureEdge = new Color32(0x68, 0x60, 0x4A, 0xFF);
         private static void Picture(Button b, Texture2D picture, Color colour)
         {
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true); if (label != null) label.enabled = false;
-            var face = b.GetComponent<Image>(); if (face != null) face.color = new Color(1f, 1f, 1f, 0f);   // still takes the clicks
+            var face = b.GetComponent<Image>();
+            if (face != null)
+            {
+                face.sprite = null; face.type = Image.Type.Simple; face.color = PictureFace;
+                var edge = face.gameObject.AddComponent<UnityEngine.UI.Outline>(); edge.effectColor = PictureEdge; edge.effectDistance = new Vector2(2f, -2f);
+            }
             var go = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
             var rt = (RectTransform)go.transform; rt.SetParent(b.transform, false);
-            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
+            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = new Vector2(5f, 5f); rt.offsetMax = new Vector2(-5f, -5f);
             var img = go.GetComponent<RawImage>(); img.texture = picture; img.color = colour; img.raycastTarget = false;
-            b.targetGraphic = img;
         }
     }
 }
