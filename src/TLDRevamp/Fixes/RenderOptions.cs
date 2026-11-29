@@ -61,9 +61,19 @@ namespace TLDRevamp.Fixes
         /// Reflection probes (every car, bike, the TV, some buildings: realtime, refreshed every frame, one cube face per
         /// frame): 0 = the game's; otherwise each probe is switched to script refresh and rendered again ProbeInterval
         /// seconds after its last full update finished. Off gives every probe back its own refresh mode.
+        ///
+        /// A probe the game switches off (mainscript.ReflectionDisableDistance keeps the 6 nearest on, every 5 s) while it
+        /// renders never finishes that render, and loses its picture (realtimeTexture null): it then lit its box flat
+        /// grey, for good, and RenderProbe on it only handed back the same unfinished render (a player, 2026-11-29: cars,
+        /// a petrol station, a garage grey at night, with Deferred, where a probe lights all of its box; "Every frame" put
+        /// it right). Now a render that was switched off, or isn't done in RenderWaitS, gives the probe its own refresh
+        /// back for RecoverS (which renders it whole again) before it is scheduled again. A/B: ProbeRestart false =
+        /// before 2026-11-29 (in game: 5 of 5 probes switched off mid-render stayed grey; true: none).
         public static float ProbeInterval = 0f;
-        public static long ProbeRenders;
-        private sealed class ProbeState { public ReflectionProbe P; public ReflectionProbeRefreshMode Mode; public int Id; public float Next; }
+        public static bool ProbeRestart = true;
+        public static float RenderWaitS = 2f, RecoverS = 1f;
+        public static long ProbeRenders, ProbesStuck;
+        private sealed class ProbeState { public ReflectionProbe P; public ReflectionProbeRefreshMode Mode; public int Id; public bool Stuck; public float Next, Started, Until; }
         private static readonly List<ProbeState> Probes = new List<ProbeState>();
         private static readonly HashSet<int> ProbeIds = new HashSet<int>();
         private static float _probeScanAt;
@@ -90,10 +100,20 @@ namespace TLDRevamp.Fixes
             {
                 var q = Probes[i];
                 if (q.P == null) { Probes.RemoveAt(i); continue; }
-                if (!q.P.isActiveAndEnabled || now < q.Next) continue;
+                bool on = q.P.isActiveAndEnabled;
+                if (ProbeRestart && q.Id != 0 && (!on || now - q.Started >= RenderWaitS) && !q.P.IsFinishedRendering(q.Id)) { q.Id = 0; q.Stuck = true; ProbesStuck++; }
+                if (!on) continue;
+                if (q.Stuck) { q.Stuck = false; q.P.refreshMode = q.Mode; q.Until = now + RecoverS; continue; }
+                if (q.Until > 0f)
+                {
+                    if (now < q.Until) continue;
+                    q.Until = 0f; q.P.refreshMode = ReflectionProbeRefreshMode.ViaScripting; q.Next = now;
+                }
+                if (now < q.Next) continue;
                 if (q.Id != 0 && !q.P.IsFinishedRendering(q.Id)) continue;
                 if (q.Id != 0) { q.Id = 0; q.Next = now + ProbeInterval; continue; }   // finished: wait the interval
                 q.Id = q.P.RenderProbe();
+                q.Started = now;
                 ProbeRenders++;
             }
         }
@@ -165,6 +185,6 @@ namespace TLDRevamp.Fixes
         public static string Stats =>
             "{\"shadowCascades\":" + ShadowCascades + ",\"current\":" + QualitySettings.shadowCascades + ",\"smallItemShadows\":" +
             (SmallItemShadows ? "true" : "false") + ",\"changed\":" + Changed.Count + ",\"pending\":" + Pending.Count + ",\"shadowsOff\":" + ShadowsOff +
-            ",\"probeInterval\":" + ProbeInterval.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"probes\":" + Probes.Count + ",\"probeRenders\":" + ProbeRenders + "}";
+            ",\"probeInterval\":" + ProbeInterval.ToString(System.Globalization.CultureInfo.InvariantCulture) + ",\"probes\":" + Probes.Count + ",\"probeRenders\":" + ProbeRenders + ",\"probesStuck\":" + ProbesStuck + "}";
     }
 }
