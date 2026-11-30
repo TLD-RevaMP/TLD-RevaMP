@@ -92,7 +92,8 @@ def tracked():
 
 # Generated images the mod needs, by exact path: each must be a PNG with nothing but image data in it (no text,
 # EXIF or other metadata chunks that could carry a name or a path).
-IMAGES = {"src/TLDRevamp/Assets/WipFont.png"}   # tools/wipfont.py
+IMAGES = {"src/TLDRevamp/Assets/WipFont.png",    # tools/wipfont.py
+          "src/TLDRevamp/Assets/VersionsIcon.png"}  # tools/versionsicon.py
 
 # Programs, by exact path: each must be an ELF or PE file, and its readable strings pass the same checks as text (no
 # home folders, names or addresses). None at the moment: the TV Browser mod and its browser host moved to TLD-Mods.

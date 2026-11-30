@@ -11,7 +11,7 @@ namespace TLDRevamp.Net
         /// the user picked (2026-11-30): the arrowhead sits on the circle line at the upper left, so it doesn't add to
         /// the icon's width and the circle is centred in the picture. The V inside is not in the picture: it is the
         /// button's own text, in the game's button font and grey like "All mods" / "Installed" (asked 2026-11-30).
-        /// Shipped in the DLL (Assets/VersionsIcon.png, drawn by test-scripts/modversions/draw_icon.py) as a white
+        /// Shipped in the DLL (Assets/VersionsIcon.png, drawn by tools/versionsicon.py) as a white
         /// mask and tinted the colour the game's grey labels come out ("All mods", "Close"): their font darkens #828282
         /// to about #48423C.
         private const string VersionIconResource = "TLDRevamp.VersionsIcon.png";
