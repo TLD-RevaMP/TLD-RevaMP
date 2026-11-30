@@ -37,10 +37,10 @@ namespace TLDRevamp.Net
         /// A button that is its picture on the game's own bevelled button face, like the buttons beside it (a flat face
         /// didn't match them, 2026-11-30). The face is the game's 9-slice sprite, whose corners are bigger than a 56 px
         /// square: Unity then squashes them into a lopsided bevel that runs over the picture, so the corners are drawn
-        /// smaller (pixelsPerUnitMultiplier) until they fit. The picture sits on the raised middle, which is right of
-        /// and below centre (the left and top bevel are wider). The label stays (hidden) so the bridge's press=<id>:<label>
-        /// still finds it.
-        private static readonly Vector2 PictureShift = new Vector2(3f, -1f); private const float PictureSize = 36f, CornersShare = .6f;
+        /// smaller (pixelsPerUnitMultiplier) until they fit. The picture is centred across (moved right onto the raised
+        /// middle it looked far too far right) and 1 px low, as the top bevel is wider. The label stays (hidden) so the
+        /// bridge's press=<id>:<label> still finds it.
+        private static readonly Vector2 PictureShift = new Vector2(0f, -1f); private const float PictureSize = 36f, CornersShare = .6f;
         private static void Picture(Button b, Texture2D picture, Color colour)
         {
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true); if (label != null) label.enabled = false;
