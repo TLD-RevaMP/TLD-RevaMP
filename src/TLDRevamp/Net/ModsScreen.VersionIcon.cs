@@ -34,22 +34,27 @@ namespace TLDRevamp.Net
             return _versionIcon;
         }
 
-        /// A button that is its picture on a flat square face: the game buttons' own middle and edge colours, without
-        /// their bevel, which at this size runs over the picture (asked 2026-11-29). The label stays (hidden) so the
-        /// bridge's press=<id>:<label> still finds it.
-        private static readonly Color PictureFace = new Color32(0xBC, 0xB4, 0x8C, 0xFF), PictureEdge = new Color32(0x68, 0x60, 0x4A, 0xFF);
+        /// A button that is its picture on the game's own bevelled button face, like the buttons beside it (a flat face
+        /// didn't match them, 2026-11-30). The face is the game's 9-slice sprite, whose corners are bigger than a 56 px
+        /// square: Unity then squashes them into a lopsided bevel that runs over the picture, so the corners are drawn
+        /// smaller (pixelsPerUnitMultiplier) until they fit. The picture sits on the raised middle, which is right of
+        /// and below centre (the left and top bevel are wider). The label stays (hidden) so the bridge's press=<id>:<label>
+        /// still finds it.
+        private static readonly Vector2 PictureShift = new Vector2(3f, -1f); private const float PictureSize = 36f, CornersShare = .6f;
         private static void Picture(Button b, Texture2D picture, Color colour)
         {
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true); if (label != null) label.enabled = false;
             var face = b.GetComponent<Image>();
-            if (face != null)
+            if (face != null && face.sprite != null && face.type == Image.Type.Sliced && face.pixelsPerUnit > 0f)
             {
-                face.sprite = null; face.type = Image.Type.Simple; face.color = PictureFace;
-                var edge = face.gameObject.AddComponent<UnityEngine.UI.Outline>(); edge.effectColor = PictureEdge; edge.effectDistance = new Vector2(2f, -2f);
+                var size = ((RectTransform)b.transform).sizeDelta; var border = face.sprite.border / face.pixelsPerUnit;
+                float over = Mathf.Max((border.x + border.z) / (size.x * CornersShare), (border.y + border.w) / (size.y * CornersShare));
+                if (over > 1f) face.pixelsPerUnitMultiplier *= over;
             }
             var go = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
             var rt = (RectTransform)go.transform; rt.SetParent(b.transform, false);
-            rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = new Vector2(5f, 5f); rt.offsetMax = new Vector2(-5f, -5f);
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
+            rt.sizeDelta = new Vector2(PictureSize, PictureSize); rt.anchoredPosition = PictureShift;
             var img = go.GetComponent<RawImage>(); img.texture = picture; img.color = colour; img.raycastTarget = false;
         }
     }
