@@ -560,17 +560,17 @@ namespace TLDRevamp.Net
             // Settings (the mod's own, ModsScreen.Settings.cs); three or more share the primary's width. Versions shows
             // only its picture (asked 2026-11-27): a V in an arrow that circles back (ModsScreen.VersionIcon.cs)
             float right = 24f;
-            void Small(string label, Color colour, bool on, Action act, Texture2D picture = null)
+            void Small(string label, Color colour, bool on, Action act, Texture2D picture = null, string letter = null)
             {
                 var b = NewButton(rt, label, colour, 30f, () => { act(); _shown = null; RefreshList(); });
                 float w = picture != null ? 56f : smallW;
                 TopRight((RectTransform)b.transform, right, 110f, w, 56f); SetButton(b, label, colour, on);
-                if (picture != null) Picture(b, picture, on ? colour : new Color(colour.r, colour.g, colour.b, .45f));
+                if (picture != null) Picture(b, picture, on ? colour : new Color(colour.r, colour.g, colour.b, .45f), letter, new Color(ButtonGrey.r, ButtonGrey.g, ButtonGrey.b, on ? 1f : .45f));
                 right += w + 8f;
             }
             if (s.Remove) Small("Remove", ButtonRed, !ModCatalog.Busy, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
-            if (s.Versions) Small("Versions", VersionInk, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon());
+            if (s.Versions) Small("Versions", VersionInk, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon(), "V");
             if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 

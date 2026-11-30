@@ -7,9 +7,13 @@ namespace TLDRevamp.Net
 {
     public static partial class ModsScreen
     {
-        /// The Versions picture (asked 2026-11-27): the user's own icon, a V inside an arrow that circles back, shipped in
-        /// the DLL (Assets/VersionsIcon.png) as a white mask and tinted the colour the game's grey labels come out
-        /// ("All mods", "Close"): their font darkens #828282 to about #48423C.
+        /// The Versions picture: a circle that is an arrow going back (anticlockwise), in the style of a "history" icon
+        /// the user picked (2026-11-30): the arrowhead sits on the circle line at the upper left, so it doesn't add to
+        /// the icon's width and the circle is centred in the picture. The V inside is not in the picture: it is the
+        /// button's own text, in the game's button font and grey like "All mods" / "Installed" (asked 2026-11-30).
+        /// Shipped in the DLL (Assets/VersionsIcon.png, drawn by test-scripts/modversions/draw_icon.py) as a white
+        /// mask and tinted the colour the game's grey labels come out ("All mods", "Close"): their font darkens #828282
+        /// to about #48423C.
         private const string VersionIconResource = "TLDRevamp.VersionsIcon.png";
         private static readonly Color VersionInk = new Color32(0x48, 0x42, 0x3C, 0xFF);
         private static Texture2D _versionIcon;
@@ -39,12 +43,11 @@ namespace TLDRevamp.Net
         /// square: Unity then squashes them into a lopsided bevel that runs over the picture, so the corners are drawn
         /// smaller (pixelsPerUnitMultiplier) until they fit in 45% of the button: edges about 6 px (asked: a little
         /// thinner than 8). The bevel is as wide on both sides; the game lights it from the right, so the left reads dark.
-        /// The circle with the V is what is centred on the button, not the picture: in VersionsIcon.png (256 px) the
-        /// arrowhead pushes the circle's centre to x 146.5, y 127.5. The label stays (hidden) so the bridge's
-        /// press=<id>:<label> still finds it.
-        private const float PictureSize = 38f, CornersShare = .45f, IconCircleX = 146.5f / 256f;
-        private static readonly Vector2 PictureShift = new Vector2((.5f - IconCircleX) * PictureSize, 0f);
-        private static void Picture(Button b, Texture2D picture, Color colour)
+        /// The picture is centred on the button; a letter (optional) is a copy of the button's own text, so the game's
+        /// font and look, centred by its shape inside the picture's circle. The label stays (hidden, first) so the
+        /// bridge's press=<id>:<label> still finds it.
+        private const float PictureSize = 38f, CornersShare = .45f, LetterBox = 22f, LetterMax = 30f;
+        private static void Picture(Button b, Texture2D picture, Color colour, string letter = null, Color letterColour = default)
         {
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true); if (label != null) label.enabled = false;
             var face = b.GetComponent<Image>();
@@ -57,8 +60,15 @@ namespace TLDRevamp.Net
             var go = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
             var rt = (RectTransform)go.transform; rt.SetParent(b.transform, false);
             rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(.5f, .5f);
-            rt.sizeDelta = new Vector2(PictureSize, PictureSize); rt.anchoredPosition = PictureShift;
+            rt.sizeDelta = new Vector2(PictureSize, PictureSize); rt.anchoredPosition = Vector2.zero;
             var img = go.GetComponent<RawImage>(); img.texture = picture; img.color = colour; img.raycastTarget = false;
+            if (letter == null || label == null) return;
+            var t = Object.Instantiate(label.gameObject, b.transform, false).GetComponent<TextMeshProUGUI>();
+            t.name = "Letter"; t.enabled = true; t.raycastTarget = false; t.text = letter; t.color = letterColour;
+            t.enableAutoSizing = true; t.fontSizeMin = 10f; t.fontSizeMax = LetterMax; t.enableWordWrapping = false;
+            t.alignment = TextAlignmentOptions.CenterGeoAligned;
+            var lt = t.rectTransform; lt.anchorMin = lt.anchorMax = lt.pivot = new Vector2(.5f, .5f);
+            lt.sizeDelta = new Vector2(LetterBox, LetterBox); lt.anchoredPosition = Vector2.zero;
         }
     }
 }
