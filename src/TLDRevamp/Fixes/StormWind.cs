@@ -21,14 +21,16 @@ namespace TLDRevamp.Fixes
     /// (quadratic in bodies). Here the same query into a reused buffer and a dictionary from body to its row: the same
     /// bodies, in the same order (first collider seen), the same summed sizes in the same float order.
     ///
-    /// Enabled false: the game's own Wind and WindScan (a storm started while off keeps the game's scan). Verify: every call
-    /// also works out the game's answer and counts differences (WindMismatches, ScanMismatches).
+    /// Enabled false: the game's own Wind, and the game's scan algorithm (GameScan); both follow the switch at once, also
+    /// for storms already up. Verify: every call also works out the game's answer and counts differences (WindMismatches,
+    /// ScanMismatches); the scan timing (ScanMs*) leaves the check out.
     [HarmonyPatch]
     public static class StormWind
     {
         public static bool Enabled = true, Verify;
         public static long WindCalls, WindIdle, WindFallbacks, WindMismatches, Scans, ScanMismatches;
         public static double ScanMsTotal, ScanMsMax;
+        public static string LastScanDiff = "";   // Verify: how the last differing scan differed
 
         private static readonly AccessTools.FieldRef<sandstormscript, float> NextWindTime =
             GameLookups.FieldRefAccess<sandstormscript, float>(typeof(sandstormscript), "nextWindTime");
@@ -83,6 +85,7 @@ namespace TLDRevamp.Fixes
                 if (!inside && st.distanceLerp != 0f)
                     rb.AddForce(st.currentForce * st.windForce * Time.deltaTime * Mathf.Clamp(ext[i], 1f, 30f) * st.distanceLerp);
             }
+            System.Array.Clear(_root, 0, n);   // no references to interiors kept between calls
             return false;
         }
 
@@ -98,44 +101,48 @@ namespace TLDRevamp.Fixes
         [HarmonyPrefix]
         private static bool WindScan(sandstormscript __instance, ref IEnumerator __result)
         {
-            if (!Enabled) return true;
             __result = Scan(__instance);
             return false;
         }
 
+        /// The game's loop (scan, wait 1 s, while the storm is enabled); each pass reads Enabled, so the switch takes
+        /// effect on running storms too (off: the game's own algorithm, copied as GameScan).
         private static IEnumerator Scan(sandstormscript st)
         {
             while (st.enabled)
             {
+                if (!Enabled) { GameScan(st, st.windRbs, st.windExtends); yield return new WaitForSeconds(1f); continue; }
                 long t0 = Stopwatch.GetTimestamp();
                 st.windRbs.Clear();
                 st.windExtends.Clear();
                 int n;
                 while ((n = Physics.OverlapSphereNonAlloc(st.transform.position, st.radius, _hits, st.windLm)) == _hits.Length)
                     _hits = new Collider[_hits.Length * 2];
-                _row.Clear();
                 for (int k = 0; k < n; k++)
                 {
                     var c = _hits[k];
                     var rb = c.attachedRigidbody;
                     if (rb == null) continue;
                     var b = c.bounds;
-                    float e = b.size.x + b.size.y + b.size.z;
-                    if (_row.TryGetValue(rb, out int row)) st.windExtends[row] = st.windExtends[row] + e;
-                    else { _row[rb] = st.windRbs.Count; st.windRbs.Add(rb); st.windExtends.Add(e); }
+                    // the game's expressions as its IL has them, the sum never stored in a float local: Mono keeps
+                    // intermediates wider than float, so a stored partial sum can round differently in the last bit
+                    if (_row.TryGetValue(rb, out int row)) st.windExtends[row] = st.windExtends[row] + (b.size.x + b.size.y + b.size.z);
+                    else { _row[rb] = st.windRbs.Count; st.windRbs.Add(rb); st.windExtends.Add(b.size.x + b.size.y + b.size.z); }
                 }
                 System.Array.Clear(_hits, 0, n);
-                if (Verify && !SameAsGame(st)) ScanMismatches++;
+                _row.Clear();   // no references to bodies kept between scans
                 double ms = (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
                 Scans++; ScanMsTotal += ms; if (ms > ScanMsMax) ScanMsMax = ms;
+                if (Verify && !SameAsGame(st)) ScanMismatches++;   // after the timing: the check's own scan isn't counted
                 yield return new WaitForSeconds(1f);
             }
         }
 
-        /// the game's own scan, compared row by row
-        private static bool SameAsGame(sandstormscript st)
+        /// sandstormscript.WindScan's body, as the game has it: OverlapSphere, List.Contains / IndexOf
+        private static void GameScan(sandstormscript st, List<Rigidbody> rbs, List<float> ext)
         {
-            var rbs = new List<Rigidbody>(); var ext = new List<float>();
+            rbs.Clear();
+            ext.Clear();
             foreach (var c in Physics.OverlapSphere(st.transform.position, st.radius, st.windLm))
             {
                 if (c.attachedRigidbody == null) continue;
@@ -143,9 +150,27 @@ namespace TLDRevamp.Fixes
                 if (!rbs.Contains(c.attachedRigidbody)) { rbs.Add(c.attachedRigidbody); ext.Add(b.size.x + b.size.y + b.size.z); }
                 else { int i = rbs.IndexOf(c.attachedRigidbody); ext[i] = ext[i] + (b.size.x + b.size.y + b.size.z); }
             }
-            if (rbs.Count != st.windRbs.Count) return false;
-            for (int i = 0; i < rbs.Count; i++) if (rbs[i] != st.windRbs[i] || ext[i] != st.windExtends[i]) return false;
-            return true;
+        }
+
+        /// the game's own scan, compared row by row
+        private static bool SameAsGame(sandstormscript st)
+        {
+            var rbs = new List<Rigidbody>(); var ext = new List<float>();
+            GameScan(st, rbs, ext);
+            int order = 0, size = 0, missing = 0; float worst = 0f;
+            var mine = new Dictionary<Rigidbody, int>();
+            for (int i = 0; i < st.windRbs.Count; i++) if (st.windRbs[i] != null) mine[st.windRbs[i]] = i;
+            for (int i = 0; i < rbs.Count; i++)
+            {
+                if (!mine.TryGetValue(rbs[i], out int j)) { missing++; continue; }
+                if (j != i) order++;
+                float d = Mathf.Abs(ext[i] - st.windExtends[j]);
+                if (d != 0f) { size++; if (d > worst) worst = d; }
+            }
+            bool same = rbs.Count == st.windRbs.Count && order == 0 && size == 0 && missing == 0;
+            if (!same)
+                LastScanDiff = "game " + rbs.Count + " mine " + st.windRbs.Count + " missing " + missing + " order " + order + " size " + size + " worst " + worst.ToString("R");
+            return same;
         }
     }
 }

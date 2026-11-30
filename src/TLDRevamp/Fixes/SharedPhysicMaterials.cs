@@ -30,16 +30,22 @@ namespace TLDRevamp.Fixes
         private static readonly MethodInfo Getter = GameLookups.PropertyGetter(typeof(Collider), nameof(Collider.material));
         private static readonly MethodInfo MaterialM = new System.Func<Collider, PhysicMaterial>(Material).Method;
 
+        /// Only the one read the game has today: if FStart ever has none or more than one, it is left as the game wrote it
+        /// (Patched 0) and the log says so.
         [HarmonyTranspiler]
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
         {
+            var code = new List<CodeInstruction>(instructions);
+            int found = code.FindAll(ins => ins.Calls(Getter)).Count;
             Patched = 0;
-            foreach (var ins in instructions)
+            if (found != 1)
             {
-                if (ins.Calls(Getter)) { ins.opcode = OpCodes.Call; ins.operand = MaterialM; Patched++; }
-                yield return ins;
+                Plugin.Log.LogWarning("SharedPhysicMaterials: layerScript.FStart reads Collider.material " + found + " times (expected 1); left unchanged");
+                return code;
             }
-            if (Patched != 1) Plugin.Log.LogWarning("SharedPhysicMaterials: patched " + Patched + " of 1 material reads in layerScript.FStart");
+            foreach (var ins in code)
+                if (ins.Calls(Getter)) { ins.opcode = OpCodes.Call; ins.operand = MaterialM; Patched++; }
+            return code;
         }
 
         private static PhysicMaterial Material(Collider col)
