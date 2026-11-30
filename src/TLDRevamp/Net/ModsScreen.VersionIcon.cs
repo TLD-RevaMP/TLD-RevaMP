@@ -46,16 +46,26 @@ namespace TLDRevamp.Net
         /// The picture is centred on the button; a letter (optional) is a copy of the button's own text, so the game's
         /// font and look, centred by its shape inside the picture's circle. The label stays (hidden, first) so the
         /// bridge's press=<id>:<label> still finds it.
-        private const float PictureSize = 38f, CornersShare = .45f, LetterBox = 22f, LetterMax = 30f;
+        /// The sprite has a see-through margin of about 2 px round the bevel; drawn smaller it shrinks too, so the
+        /// button's visible edge came out 1 px past the full-size button above it ("don't line up", 2026-11-30): the
+        /// button is pulled in by what the margin lost, and both visible right edges end on the same pixel.
+        private const float PictureSize = 42f, CornersShare = .45f, LetterBox = 24f, LetterMax = 32f, SpriteMargin = 2f;
         private static void Picture(Button b, Texture2D picture, Color colour, string letter = null, Color letterColour = default)
         {
             var label = b.GetComponentInChildren<TextMeshProUGUI>(true); if (label != null) label.enabled = false;
             var face = b.GetComponent<Image>();
             if (face != null && face.sprite != null && face.type == Image.Type.Sliced && face.pixelsPerUnit > 0f)
             {
-                var size = ((RectTransform)b.transform).sizeDelta; var border = face.sprite.border / face.pixelsPerUnit;
+                var brt = (RectTransform)b.transform; var size = brt.sizeDelta; var border = face.sprite.border / face.pixelsPerUnit;
                 float over = Mathf.Max((border.x + border.z) / (size.x * CornersShare), (border.y + border.w) / (size.y * CornersShare));
-                if (over > 1f) face.pixelsPerUnitMultiplier *= over;
+                if (over > 1f)
+                {
+                    float lost = SpriteMargin / face.pixelsPerUnit * (1f - 1f / over);
+                    face.pixelsPerUnitMultiplier *= over;
+                    // pulled in on every side about its own centre, whatever the pivot
+                    brt.sizeDelta = size - new Vector2(2f * lost, 2f * lost);
+                    brt.anchoredPosition += new Vector2((brt.pivot.x - .5f) * -2f * lost, (brt.pivot.y - .5f) * -2f * lost);
+                }
             }
             var go = new GameObject("Picture", typeof(RectTransform), typeof(RawImage));
             var rt = (RectTransform)go.transform; rt.SetParent(b.transform, false);
