@@ -89,6 +89,19 @@ namespace TLDRevamp.Net
     }
 
 
+    internal static class EntityHoses   // the siphon hose's rules (HosesTest): no hose here
+    {
+        internal static long SegmentClaims;
+        internal static bool Is(Entities.Ent e) => false;
+        internal static void CopyNow(Entities.Ent e) { }
+        internal static void CopyLimbs(Entities.Ent e) { }
+        internal static void Quiet(Entities.Ent e, bool quiet) { }
+        internal static void OwnedNow(Entities.Ent e) { }
+        internal static bool SkipTouchClaim(Entities.Ent e, Entities.ClaimReason reason) => false;
+    }
+    public static partial class Entities { internal static Ent HoseCopyOf(pickupable p) => null; }
+
+
     internal static partial class EntityPhysics
     {
         internal static void DropPhysical(Entities.Ent e) { }

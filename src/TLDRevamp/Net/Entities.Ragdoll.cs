@@ -224,8 +224,9 @@ namespace TLDRevamp.Net
             var b = _ragBlock;
             if (!RagdollWire.Read(r, b))
             {
-                // none: not limp (any more) - a copy following an earlier pose lets it go (a mod's body back on its feet)
-                if (!r.Bad && RagdollCopies.Contains(e)) { RagdollRelease(e); RagdollReleasedOnNone++; }
+                // none: not limp (any more) - a copy following an earlier pose lets it go (a mod's body back on its feet).
+                // A hose is never stood up: its limbs stay with it (a sender without limbs, the player bots)
+                if (!r.Bad && RagdollCopies.Contains(e) && !EntityHoses.Is(e)) { RagdollRelease(e); RagdollReleasedOnNone++; }
                 return;
             }
             int n = b.N;
@@ -279,6 +280,30 @@ namespace TLDRevamp.Net
             g.Has = true;
             RagdollCopies.Add(e);
             RagdollStatesApplied++;
+        }
+
+        /// A copy whose owner hasn't sent its limbs yet: held where they are now, relative to the item, so they move with it
+        /// (RagdollTick) until the owner's first limb poses take over (ReadRagdoll eases from here). For the siphon hose
+        /// (Entities.Hoses), whose limbs hang on joints from its item: frozen where the copy began, they were metres from it
+        /// once its owner moved it, and a takeover snapped the chain together.
+        internal static void FollowRoot(Ent e)
+        {
+            var ls = Limbs(e);
+            if (ls == null || e.Root == null || !e.Proxy) return;
+            if (e.Rag == null) e.Rag = new Rag();
+            var g = e.Rag;
+            if (g.Has && g.TPos != null && g.TPos.Length == ls.Length) return;   // the owner's poses are here already
+            int n = ls.Length;
+            var t = e.Root.transform;
+            g.TPos = new Vector3[n]; g.TRot = new Quaternion[n];
+            for (int i = 0; i < n; i++)
+            {
+                if (ls[i] == null) { g.TRot[i] = Quaternion.identity; continue; }
+                LocalPose(t, ls[i], out g.TPos[i], out g.TRot[i]);
+            }
+            g.Pos = (Vector3[])g.TPos.Clone(); g.Rot = (Quaternion[])g.TRot.Clone();
+            g.FrameHas = false; g.Has = true;
+            RagdollCopies.Add(e);
         }
 
         /// Per frame: copies' limbs to the owner's poses.

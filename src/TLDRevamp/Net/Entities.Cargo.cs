@@ -59,6 +59,7 @@ namespace TLDRevamp.Net
         /// A loose item's copy that may become this machine's (cooldown, not attached, not a creature): claimed now.
         internal static bool ClaimCargo(Entities.Ent e, bool released = false, Entities.ClaimReason reason = Entities.ClaimReason.CargoNear)
         {
+            if (EntityHoses.SkipTouchClaim(e, reason)) return false;   // a siphon hose changes hands by a pickup only (Entities.Hoses)
             float now = Time.realtimeSinceStartup;
             bool letGo = now - e.LetGoAt < LetGoClaimS;
             if (!released && !letGo && now - e.OwnerAt < CargoClaimCooldownS) return false;   // a holder letting go in our car is no tug-of-war

@@ -236,6 +236,16 @@ namespace TLDRevamp.Net
         public static void DeathReset() => RegistryFakes.Trace.Add("death-reset");
         public static void ReadRagdoll(NetReader r, Entities.Ent e, Vector3d p, Quaternion q) => RegistryFakes.Trace.Add("rag-read");
     }
+    static class EntityHoses   // the siphon hose's rules (HosesTest): no hose here
+    {
+        public static bool Is(Entities.Ent e) => false;
+        public static bool AnyStored(tosaveitemscript it) => false;
+        public static void ShowStored(Entities.Ent e, bool stored) { }
+        public static void CopyNow(Entities.Ent e) { }
+        public static void CopyLimbs(Entities.Ent e) { }
+        public static void Quiet(Entities.Ent e, bool quiet) { }
+        public static void OwnedNow(Entities.Ent e) { }
+    }
     static partial class EntityEffects { public static void ResetSpraying() => RegistryFakes.Trace.Add("spray-reset"); }
     static partial class EntityLocks { public static void ResetGentleBodies() => RegistryFakes.Trace.Add("gentle-reset"); public static void ResetHostSetting() => RegistryFakes.Trace.Add("host-setting-reset"); }
     static partial class EntityWeather { public static void StormReset() => RegistryFakes.Trace.Add("storm-reset"); }

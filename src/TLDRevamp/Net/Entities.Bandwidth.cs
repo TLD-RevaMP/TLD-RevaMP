@@ -30,6 +30,7 @@ namespace TLDRevamp.Net
         internal static Transform RagdollFrame(Ent e)
         {
             if (e.Root.car != null) return e.Root.transform;
+            if (EntityHoses.Is(e)) return e.Root.transform;   // the hose's item is a body of its chain, its middle (Entities.Hoses)
             var limbs = EntityRagdolls.Limbs(e);
             if (limbs == null || !EntityRagdolls.Limp(e)) return e.Root.transform;
             foreach (var limb in limbs) if (limb != null && limb != e.Root.transform && limb.GetComponent<Rigidbody>() != null) return limb;

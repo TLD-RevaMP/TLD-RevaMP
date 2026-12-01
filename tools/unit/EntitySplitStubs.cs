@@ -203,4 +203,11 @@ namespace TLDRevamp.Net
             }
         }
     }
+
+    internal static class EntityHoses   // the siphon hose's rules (HosesTest): no hose here
+    {
+        internal static bool Is(Entities.Ent e) => false;
+        internal static bool Draining(mainscript.fluidcontainer f) => false;
+        internal static bool SkipTouchClaim(Entities.Ent e, Entities.ClaimReason reason) => false;
+    }
 }

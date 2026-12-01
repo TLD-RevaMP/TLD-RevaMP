@@ -475,14 +475,19 @@ namespace TLDRevamp.Net
             [HarmonyLib.HarmonyPrefix]
             private static void Prefix(pickupable __instance)
             {
-                if (!InSession || !IsProxy(__instance)) return;
+                if (!InSession) return;
+                // a segment of a hose copy: a root object of its own, a copy here only once its limbs' poses came in
+                var hose = HoseCopyOf(__instance);
+                if (hose == null && !IsProxy(__instance)) return;
                 var limbOf = EntityRagdolls.RagdollOf(__instance);   // a limb of a dead creature: not under the item any more
                 // the item's own entity first: one under another shared object (stuck on a car or its door, riding in
                 // it) matched that object's root as well, and whichever came first in ByNet won — the car (no claim:
                 // the grabbed copy snapped back to its owner's pose) or nothing
-                Ent hit = null;
-                foreach (var e in ByNet.Values)
-                    if (e.Proxy && e.Root != null && (e == limbOf || e.Root.gameObject == __instance.gameObject)) { hit = e; break; }
+                Ent hit = hose;
+                if (hose != null) EntityHoses.SegmentClaims++;
+                if (hit == null)
+                    foreach (var e in ByNet.Values)
+                        if (e.Proxy && e.Root != null && (e == limbOf || e.Root.gameObject == __instance.gameObject)) { hit = e; break; }
                 if (hit == null)
                     foreach (var e in ByNet.Values)
                         if (e.Proxy && e.Root != null && e.Root.transform == __instance.transform.root) { hit = e; break; }
@@ -527,7 +532,7 @@ namespace TLDRevamp.Net
         {
             var p = mainscript.s != null && mainscript.s.player != null ? mainscript.s.player.pickedUp : null;
             var e = p != null && p.tosave != null ? OwnEntity(p.tosave) : null;
-            if (e == null || !e.Proxy || e.Root == null || e.Root.P != p || e.Root.car != null || HitchTrailer(e)) { _handCopySince = 0f; return; }
+            if (e == null || !e.Proxy || e.Root == null || e.Root.P != p && !EntityHoses.SegmentOf(e, p) || e.Root.car != null || HitchTrailer(e)) { _handCopySince = 0f; return; }
             if (_handCopySince == 0f) _handCopySince = now;
             if (now - _handCopySince < HandCopyS || now < _handCopyNext) return;
             _handCopyNext = now + HandCopyRetryS;

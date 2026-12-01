@@ -153,6 +153,8 @@ namespace TLDRevamp.Net
         internal static bool Limp(Entities.Ent e) => e.IsLimp;
     }
 
+    internal static class EntityHoses { internal static bool Is(Entities.Ent e) => false; }   // the siphon hose's rules: HosesTest
+
     public class MpServer
     {
         public struct PeerSpot { public int Id; public bool HasPos; public Vector3d Pos; }

@@ -378,7 +378,8 @@ namespace TLDRevamp.Net
         internal static bool IsStored(tosaveitemscript it)
         {
             var p = it != null ? it.P : null;
-            return p != null && p.disableThisWhenStored != null && !p.disableThisWhenStored.gameObject.activeSelf && p.inInventory() > 0;
+            return p != null && p.disableThisWhenStored != null && !p.disableThisWhenStored.gameObject.activeSelf && p.inInventory() > 0 ||
+                   EntityHoses.AnyStored(it);   // a hose is stored by the end in the hand (Entities.Hoses)
         }
 
         /// A copy follows its owner's inventory: hidden the way the game hides a stored item, shown again when it comes out.
@@ -387,6 +388,7 @@ namespace TLDRevamp.Net
             e.Stored = stored;
             var p = e.Root != null ? e.Root.P : null;
             if (p != null && p.disableThisWhenStored != null) p.disableThisWhenStored.gameObject.SetActive(!stored);
+            EntityHoses.ShowStored(e, stored);
             ShowCarriedCollisions(e);
             StoredShown++;
         }
@@ -1546,6 +1548,7 @@ namespace TLDRevamp.Net
             // A copy needs its interpolator: states only reach a copy through it (handoff run 1: the host's creature,
             // stored when it was handed away, came back frozen where it was placed — every state dropped).
             if (e.Root == null) { e.Proxy = proxy; e.Ip = proxy ? new PoseInterpolator() : null; return; }
+            if (proxy) EntityHoses.CopyNow(e);   // a hose let go of its caps: a copy's ends can't hold our car or can
             EntityPhysics.DropPhysical(e);
             EntityPhysics.StopBodyMotion(e);
             if (e.PartsColOff) EntityPhysics.SetPartColliders(e, true);
@@ -1616,6 +1619,7 @@ namespace TLDRevamp.Net
                 e.MadeKinematic.Clear();
                 e.Ip = null;
                 EntityPhysics.AttachContact(e);   // simulated here: relay contact impulses to the other machine's entity
+                if (EntityHoses.Is(e)) { EntityHoses.Quiet(e, false); EntityHoses.OwnedNow(e); }   // solid again, its ends on the caps they were shown on
             }
             EntityRabbits.RabbitRole(e, proxy);
             if (proxy && e.PoseLocked && e.ReceivedStateEpoch == e.Epoch) EnsurePoseLock(e);
@@ -1662,6 +1666,7 @@ namespace TLDRevamp.Net
             }
             foreach (var rb in e.Root.GetComponentsInChildren<Rigidbody>(true))
                 if (!rb.isKinematic) { rb.isKinematic = true; e.MadeKinematic.Add(rb); }
+            if (EntityHoses.Is(e)) { EntityHoses.CopyLimbs(e); EntityHoses.Quiet(e, true); }   // its limbs are roots of their own (Entities.Hoses)
             ProxyItems.Add(e.Root.gameObject);
             if (HitchTrailer(e))
             {

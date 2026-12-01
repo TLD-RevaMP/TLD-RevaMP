@@ -343,6 +343,17 @@ items spawned differently, "black shiny cars without anything on them".
   the car then fell through the ground once the car became another player's copy over 50 m away (the playtest's host:
   died in the crash, the car went to the client, the wheel sank into the desert). The LOD now leaves members that came
   off, and what rides on them, alone; a part coming off a copy whose parts' colliders are off turns them all back on.
+- **The siphon hose works between machines** (2026-11-29, `Entities.Hoses`, `tools/unit/HosesTest`; switch
+  `EntityHoses.Rules`): six bodies in a jointed chain, every one a root object. Its item is the middle one (B2), the
+  other five its limbs (shared like a dead body's), and its ends go on tank caps by a joint of the game's own
+  (`tubescript`, not saved). A playtest found it did nothing for the host, could leave the hands when drawn from the
+  inventory, and launched the car or can a joiner set it up on. Now a hose stored by the end in the hand counts as
+  stored (any of its pickupables), so no walk-by claim takes it out of the inventory. A copy is kinematic with
+  trigger colliders: it shoves nothing at the caps, and the pickup ray still finds it (with `detectCollisions` off
+  it doesn't). Its states carry B2's own pose (a dead body's carry its first limb's). Touch claims skip it, and a
+  pickup of any segment claims it. A copy lets go of its caps; becoming ours, each end whose joint anchor is shown on
+  an open cap is mounted again. A drain out of another player's tank is their edit. A building's fixed set freezes
+  every body and the streamer frees item roots only, so its limbs now go with B2.
 - **RecordCodec** instead of JSON/BinaryFormatter: JsonUtility isn't round-trip exact for doubles (printed
   −947.0699462890625 as …0624); BinaryFormatter from the network can run a peer's code. RecordCodec walks the same
   fields BinaryFormatter saves, doubles as raw bits, types only from the local structure; schema hash of the field graph

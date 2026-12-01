@@ -163,6 +163,7 @@ namespace TLDRevamp.Net
             private static bool Prefix(mainscript.fluidcontainer __instance, float amount)
             {
                 if (amount >= 0f || CopyFluidContainers.Count == 0 || !CopyFluidContainers.Contains(__instance)) return true;
+                if (EntityHoses.Draining(__instance)) return true;   // a player's siphon hose drains it: their edit (Entities.Hoses)
                 CopyFluidLossSkipped++;
                 return false;
             }
