@@ -8,18 +8,15 @@ bot tests couldn't show — real latency, a real second game applying attaches/r
     player's hand, theirs; they bolt it back on: the host's game applies it, the host's again (bolted onto its car)
   4 a lost copy: the laptop's game loses its copy of the host's car (the vanilla streaming race, forced there): the
     host's car stays in the world, the laptop gets its copy back (Refetch)
-  tools/buglist2m.py [--no-build] [--relay iad|off] [--only 1,2,3,4] [--car Car06Full] [--set Net.Entities.X=False,...] [--old66]"""
+  tools/buglist2m.py [--no-build] [--relay iad|off] [--only 1,2,3,4] [--car Car06Full] [--set Net.Entities.X=False,...]"""
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
-from mplib import Agent, ensure_both, seeded_both
+from mplib import Agent, ensure_both, seeded_both, join_cmd
 
 RELAY = sys.argv[sys.argv.index("--relay") + 1] if "--relay" in sys.argv else "iad"
-# --set A=v,... : TLDRevamp field values on both machines once joined; --old66: every v0.66.x fix off (A/B)
-OLD66 = ("Net.PoseInterpolator.FreshAfterIdle=False,Net.Entities.FarMoveAttached=False,Net.Entities.StoredAttach=False,"
-         "Net.Entities.ClearHeldOnAttach=False,Net.Entities.ReshareSurvivors=False,Net.Entities.CopyContainersInert=False,"
-         "Net.Entities.ScopedEdits=False,Net.Entities.CopyStartFreezeOff=False")
-SETS = [kv.split("=") for kv in ((sys.argv[sys.argv.index("--set") + 1] if "--set" in sys.argv else "") + ("," + OLD66 if "--old66" in sys.argv else "")).split(",") if kv]
+# --set A=v,... : TLDRevamp field values on both machines once joined
+SETS = [kv.split("=") for kv in ((sys.argv[sys.argv.index("--set") + 1] if "--set" in sys.argv else "") + ("")).split(",") if kv]
 ONLY = (sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else "1,2,3,4").split(",")
 PUSH = float(sys.argv[sys.argv.index("--push") + 1]) if "--push" in sys.argv else 2.0   # 7a: the car's pace, m/s
 CAR = sys.argv[sys.argv.index("--car") + 1] if "--car" in sys.argv else "Car06Full"
@@ -96,11 +93,11 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": h(f"net relay {RELAY}"); L(f"net relay {RELAY}")
-    h("mp host 27070"); L(f"mp joinid {h('net me')['steamId']}")
+    h("mp host 27070"); L(join_cmd(h))
     if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-    L("set TLDRevamp.TestSafety.BlockAutoSave True")
+    L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     for k_, v_ in SETS:
         for s_ in (h, L): print(f"  set {k_}={v_}:", s_(f"set TLDRevamp.{k_} {v_}"), flush=True)
     lid = L("mp status")["client"].get("id")
@@ -205,7 +202,7 @@ with game.ProtectedSession():
             ok, why = calm("the lamp was dropped in and claimed", lamp)
             verdict("2- THE LAMP DROPPED IN AND CLAIMED DOESN'T MOVE OR DAMAGE THE CAR", ok, why)
             eh, el = ents(h)[lamp], ents(L)[lamp]
-            print(f"  lamp: host {eh['owner']}/{eh['proxy']} at {eh['pos']}, laptop {el['owner']}/{el['proxy']} at {el['pos']}; cargo claims {h(f'get {T}.CargoClaimed')['value']}", flush=True)
+            print(f"  lamp: host {eh['owner']}/{eh['proxy']} at {eh['pos']}, laptop {el['owner']}/{el['proxy']} at {el['pos']}; cargo claims {h(f'get TLDRevamp.Net.EntityCargoInteraction.CargoClaimed')['value']}", flush=True)
             verdict("2a THE DROPPED LAMP (BESIDE THE SEAT, WITHIN THE CAR'S MARGIN) BECOMES THE HOST'S", eh["owner"] == 0 and not eh["proxy"] and el["owner"] == 0, f"host owner {eh['owner']}, laptop sees owner {el['owner']}")
             # from outside: the laptop gets out, stands beside the car and throws a second lamp in
             out(L); time.sleep(1.5)
@@ -262,12 +259,12 @@ with game.ProtectedSession():
             print("  laptop wheel-area items:", [x for x in il if any(k in x for k in ("Tire", "Wheel", "Disztarcsa", "Felni", "Gumi"))][:20], flush=True)
             verdict("3- THE LAPTOP'S COPY HAS THE HOST'S WHEELS AND HUBCAPS", [bool(x[1]) for x in sh] == [bool(x[1]) for x in sl], "")
             lb = set(ents(L))
-            L(f"set {T}.TestAsPlayer True")
+            L(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer True")
             try: print("  laptop dismounts the host's hubcap:", L(f"mount off {net} DisztarcsaSlotCol"), flush=True)
             except Exception as ex:
                 print("  dismount failed:", ex, "\n  slots now host", h(f"mount slots {net}")["slots"], "\n  laptop", L(f"mount slots {net}")["slots"], "\n  items laptop", L(f"mount items {net}")["items"], flush=True)
                 raise
-            L(f"set {T}.TestAsPlayer False")
+            L(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer False")
             hub = until(lambda: next((n for n, e in ents(L).items() if n not in lb and "Disztarcsa" in e["name"]), None), 10)
             time.sleep(3)
             try: held = L("get mainscript.s.player.pickedUp.name").get("value")
@@ -282,9 +279,9 @@ with game.ProtectedSession():
             except Exception as ex: print("  drop:", ex)
             time.sleep(1)
             L(f"mount watch {hub}")
-            L(f"set {T}.TestAsPlayer True")   # the player's own bolt (fpscontroller.MountFunc in the game): a copy's goes to its owner
+            L(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer True")   # the player's own bolt (fpscontroller.MountFunc in the game): a copy's goes to its owner
             print("  laptop bolts it back:", L(f"mount on {hub} {net} DisztarcsaSlotCol"), flush=True)
-            L(f"set {T}.TestAsPlayer False"); time.sleep(10)   # 3+ resync passes
+            L(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer False"); time.sleep(10)   # 3+ resync passes
             print("  attach requests: laptop sent", L(f"get {T}.AttachReqsSent")["value"], "host applied", h(f"get {T}.AttachReqsApplied")["value"], "refused", h(f"get {T}.AttachReqsRefused")["value"], flush=True)
             print("  laptop's watch of the hubcap:", L("mount watchlog")["log"], flush=True)
             ih, il = h(f"mount items {net}")["items"], L(f"mount items {net}")["items"]
@@ -311,9 +308,7 @@ with game.ProtectedSession():
 
         if "4" in ONLY:
             L(f"tpground {cp[0] + 4} {cp[2] + 4}"); time.sleep(2)
-            L("set TLDRevamp.Fixes.StreamRace.Enabled False")   # the vanilla race, on the laptop only: its copy is lost
             a = L(f"streamrace arm {net}"); print("  laptop loses its copy:", a, flush=True)
-            L("set TLDRevamp.Fixes.StreamRace.Enabled True")
             time.sleep(6)
             hc = ents(h).get(net); lc = ents(L).get(net)
             print(f"  host car {hc and hc['pos']}; laptop copy {lc and (lc['pos'], lc['proxy'], lc['dormant'])}", flush=True)
@@ -502,7 +497,7 @@ with game.ProtectedSession():
             e9 = ents(h).get(l9)
             print(f"  host after the leave: lamp {e9 and {k: e9[k] for k in ('owner', 'proxy', 'pos', 'dormant')}}; {census(h, lp9)}", flush=True)
             verdict("9a THE LAMP STAYS IN THE WORLD WHEN ITS OWNER LEAVES, THE HOST'S", e9 is not None and e9["owner"] == 0 and not e9["proxy"], f"{e9 and e9['owner']}")
-            print("  laptop joins again:", L(f"mp joinid {h('net me')['steamId']}"), flush=True)
+            print("  laptop joins again:", L(join_cmd(h)), flush=True)
             rj = until(lambda: L("mp status")["client"]["ready"], 150)
             time.sleep(8)
             L(f"tpground {cp[0] + 6} {cp[2] - 6}"); time.sleep(6)
@@ -546,7 +541,7 @@ with game.ProtectedSession():
             print(f"  host after: {ee and {k: ee[k] for k in ('owner', 'proxy', 'pos')}} {pe}", flush=True)
             verdict("9e A LAMP HELD BY A LEAVING PLAYER BECOMES A NORMAL OBJECT ON THE HOST", ee is not None and ee["owner"] == 0 and not ee["proxy"] and pe.get("rb") and pe["rb"].get("det") and not pe["rb"].get("kin") and "0.0" in pe.get("under", "") or (pe.get("under", "").split(" at ")[-1].split(" ")[0] < "0.5"),
                     f"{pe}")
-            print("  laptop joins again:", L(f"mp joinid {h('net me')['steamId']}")["client"]["ready"], flush=True)
+            print("  laptop joins again:", L(join_cmd(h))["client"]["ready"], flush=True)
             until(lambda: L("mp status")["client"]["ready"], 150); time.sleep(8)
 
         if "9f" in ONLY or "9" in ONLY:
@@ -565,7 +560,7 @@ with game.ProtectedSession():
             print(f"  host after: owner {ef and ef['owner']} proxy {ef and ef['proxy']} moved {round(dist(ef['pos'], p0), 1) if ef else None} m; damage {car.get('damageMaxV')} spin {car.get('peakSpinDeg')} rise {car.get('riseM')} upY {car.get('endUpY')} parts lost {car.get('partsLost')}", flush=True)
             verdict("9f A CAR WHOSE DRIVER LEAVES MID-DRIVE IS THE HOST'S, ROLLS OUT, NOT HURT", ef is not None and ef["owner"] == 0 and not ef["proxy"] and dist(ef["pos"], p0) < 60 and (car.get("damageMaxV") or 0) < 10 and (car.get("partsLost") or 0) == 0,
                     f"moved {round(dist(ef['pos'], p0), 1) if ef else None} m, damage {car.get('damageMaxV')}, parts lost {car.get('partsLost')}")
-            print("  laptop joins again:", L(f"mp joinid {h('net me')['steamId']}")["client"]["ready"], flush=True)
+            print("  laptop joins again:", L(join_cmd(h))["client"]["ready"], flush=True)
             until(lambda: L("mp status")["client"]["ready"], 150); time.sleep(5)
 
         if "10" in ONLY:
@@ -594,7 +589,7 @@ with game.ProtectedSession():
 
     finally:
         for s_ in (h, L):
-            for k, v in ((f"{A}.TestHum", False), (f"{A}.TestPiss", False), (f"{A}.TestSleep", False), (f"{T}.TestAsPlayer", False), ("TLDRevamp.Fixes.StreamRace.Enabled", True)):
+            for k, v in ((f"{A}.TestHum", False), (f"{A}.TestPiss", False), (f"{A}.TestSleep", False), (f"TLDRevamp.Net.EntityProxyTools.TestAsPlayer", False), ("TLDRevamp.Fixes.StreamRace.Enabled", True)):
                 try: s_(f"set {k} {v}")
                 except Exception as ex: print("restore", k, ex)
             try: s_("driveout")

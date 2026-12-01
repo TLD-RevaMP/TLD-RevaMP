@@ -3,6 +3,7 @@ using System.Collections;
 using System.Collections.Generic;
 using System.Reflection;
 using UnityEngine;
+using Ent = TLDRevamp.Net.Entities.Ent;
 
 namespace TLDRevamp.Net
 {
@@ -16,9 +17,66 @@ namespace TLDRevamp.Net
     /// 0.5 L of fuel instead of 3.7 — resyncs for stored copies were dropped, and an object arriving far away was
     /// spawned as a GameObject 200 km from the player and streamed straight back out by the game. Both now go to the
     /// records directly.
+    internal static partial class EntityLifetimeStreaming
+    {
+        internal static long FarResyncItems;
+
+        internal static string PrefabName(int prefabID)
+        {
+            var go = itemdatabase.s != null ? itemdatabase.s.Item(prefabID) : null;
+            return go != null ? go.name : "prefab" + prefabID;
+        }
+
+        internal static FieldInfo _idField(object o) => GameLookups.SaveIdField(typeof(itemDataClass), "id", o.GetType());
+
+        /// Is this global point beyond the game's item range of every generation centre here (where the game would
+        /// stream an item out)? Then a received object goes to the far store, not into the scene.
+        internal static bool FarFromHere(Vector3d g)
+        {
+            var ips = itemPlaceRemoveScript.s;
+            var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+            if (ips == null || map == null || map.genArounds == null || map.genArounds.Count == 0) return false;
+            double lim = ips.itemRemoveDist;
+            foreach (var ga in map.genArounds)
+            {
+                var c = mainscript.GlobalFromUnityPos(ga.upos);
+                double dx = c.x - g.x, dz = c.z - g.z;
+                if (dx * dx + dz * dz < lim * lim) return false;
+            }
+            return true;
+        }
+
+        /// A resync for an object stored here: its state lists replace the stored ones, item by item.
+        internal static void FarResync(Ent e, int idx, itemDataClass d)
+        {
+            var data = savedatascript.s.data.itemData;
+            uint id = idx >= 0 && idx < e.ItemIds.Count ? e.ItemIds[idx] : 0;
+            if (id == 0 || !savedatascript.IndexOfID(data.items, id, out _)) return;
+            foreach (var f in ItemSnapshot.ListFields)
+            {
+                // the resync carries all of the item's entries in these lists: none = none (an emptied tank isn't saved)
+                if (!FarStateLists.Contains(f.Name) || !(f.GetValue(d) is IList src)) continue;
+                if (!(f.GetValue(data) is IList dst)) continue;
+                for (int i = dst.Count - 1; i >= 0; i--)
+                {
+                    var o = dst[i]; if (o == null) continue;
+                    var idf = _idField(o);
+                    if (idf != null && (uint)idf.GetValue(o) == id) dst.RemoveAt(i);
+                }
+                foreach (var o in src) if (o != null) dst.Add(o);
+            }
+            FarResyncItems++;
+        }
+
+        /// Lists a resync may replace in the far store (EntityResync.StateOnly's lists). `attachable` stays out: the
+        /// resync carries it stripped of the world attach point (gpos), and the stored one must keep it.
+        private static readonly HashSet<string> FarStateLists = new HashSet<string>
+            { "partconditions", "tanks", "usable", "colors", "door_rots", "car", "ammo", "ginlamp", "busdoorscript", "painting", "food", "rendszam" };
+    }
+
     public static partial class Entities
     {
-        public static long FarAdds, FarResyncs, FarResyncItems, FarShared, InterestSent;
+        public static long FarAdds, FarResyncs, FarShared, InterestSent;
 
         // ------------------------------------------------------------------ server: the whole world, by distance
 
@@ -33,7 +91,7 @@ namespace TLDRevamp.Net
         private static readonly List<KeyValuePair<int, Vector3d>> _peerPos = new List<KeyValuePair<int, Vector3d>>();
         private static float _interestAcc;
 
-        private static HashSet<uint> KnownBy(int playerId)
+        internal static HashSet<uint> KnownBy(int playerId)
         {
             if (!Known.TryGetValue(playerId, out var k)) Known[playerId] = k = new HashSet<uint>();
             return k;
@@ -49,12 +107,19 @@ namespace TLDRevamp.Net
         private static void SendObject(int playerId, SEnt se)
         {
             WriteAdd(W, se); ServerSendTo(playerId, W, true);
-            foreach (var pn in se.Parts) if (Server.TryGetValue(pn, out var part)) { WritePartDetached(W, part); ServerSendTo(playerId, W, true); }
+            foreach (var pn in se.Parts) if (Server.TryGetValue(pn, out var part)) { WritePartDetached(W, part); ServerSendTo(playerId, W, true); KnownBy(playerId).Add(pn); }
             if (se.ItemState.Count > 0) { WriteResyncAll(WS, se); ServerSendTo(playerId, WS, true); }
+            SendSettledState(playerId, se);
+            SendRabbitSnapshot(playerId, se);
+            SendCreatureSnapshots(playerId, se);
+            foreach (var pn in se.Parts) if (Server.TryGetValue(pn, out var part)) SendSettledState(playerId, part);
             SendGoneMembers(playerId, se);   // destroyed since it was shared (Entities.MemberGone)
             KnownBy(playerId).Add(se.NetId);
+            InterestGotAll(playerId, se.NetId);
             if (playerId != 0) ReplayAttaches(playerId, se);   // the host's world has them already
             SendWornTo(playerId, se);   // on someone's head (Entities.Worn)
+            SendBreaksTo(playerId, se);   // broken before they had it
+            EntityCarTuning.SendTuneTo(playerId, se.NetId, se.Tune);   // tuned before they had it (Entities.CarTune)
             InterestSent++;
         }
 
@@ -80,19 +145,23 @@ namespace TLDRevamp.Net
             if (_interestAcc < 0.5f) return;
             _interestAcc = 0f;
             Mp.Server.ReadyPeers(_peerPos);
+            // the locked objects' poses once (it ran for every object, once per player; only locked ones have one to follow)
+            if (_peerPos.Count > 0) foreach (var se in _serverLocked) ServerLockedPose(se);
             foreach (var kv in _peerPos)
             {
                 var known = KnownBy(kv.Key);
                 int n = 0;
                 foreach (var se in Server.Values)
                 {
-                    if (se.PartIndex >= 0 || known.Contains(se.NetId)) continue;   // parts go with their car
+                    if (known.Contains(se.NetId)) { StateInterestCatchUp(kv.Key, se, kv.Value); continue; }
+                    if (se.PartIndex >= 0) continue;   // parts go with their car
                     double dx = kv.Value.x - se.Where.x, dz = kv.Value.z - se.Where.z;
                     if (dx * dx + dz * dz >= InterestM * InterestM) continue;
                     SendObject(kv.Key, se);
                     if (++n >= InterestPerTick) break;
                 }
             }
+            EntityAuthorityInterest.ServerCatchUpTick();   // states that changed while a player was away from an object (Entities.RelayInterest)
         }
 
         /// Hosting starts: everything in the host's far store becomes a shared object too (owned by the server), not
@@ -121,7 +190,7 @@ namespace TLDRevamp.Net
                 foreach (var o in list)
                 {
                     if (o == null) continue;
-                    if (idf == null) idf = _idField(o);
+                    if (idf == null) idf = EntityLifetimeStreaming._idField(o);
                     if (idf == null) break;
                     uint id = (uint)idf.GetValue(o);
                     if (!ix.TryGetValue(id, out var l)) ix[id] = l = new List<object>();
@@ -182,13 +251,13 @@ namespace TLDRevamp.Net
                 if (FarGroupLog && (kv.Value.Count > 1 || parentOf.ContainsKey(kv.Key)))
                 {
                     var names = new List<string>();
-                    foreach (var id in kv.Value) names.Add(PrefabName(recs[id].prefabID));
-                    Plugin.Log.LogInfo($"far group: root {PrefabName(recs[kv.Key].prefabID)} #{kv.Key} at {recs[kv.Key].transform.pos.x:F0},{recs[kv.Key].transform.pos.z:F0} " +
+                    foreach (var id in kv.Value) names.Add(EntityLifetimeStreaming.PrefabName(recs[id].prefabID));
+                    Plugin.Log.LogInfo($"far group: root {EntityLifetimeStreaming.PrefabName(recs[kv.Key].prefabID)} #{kv.Key} at {recs[kv.Key].transform.pos.x:F0},{recs[kv.Key].transform.pos.z:F0} " +
                                        $"{(parentOf.TryGetValue(kv.Key, out var rp) ? "parent #" + rp + (recs.ContainsKey(rp) ? " (stored)" : savedatascript.s.items.ContainsKey(rp) ? " (loaded)" : " (gone)") : "no parent")}, {kv.Value.Count} items: {string.Join(" ", names)}");
                 }
-                var se = new SEnt { NetId = _nextNet++, OwnerId = 0, Epoch = 1, Record = RecordCodec.Encode(d), Where = recs[kv.Key].transform.pos };
+                var se = new SEnt { NetId = _nextNet++, OwnerId = 0, Epoch = 1, Record = RecordCodec.Encode(d), Where = recs[kv.Key].transform.pos, TelemetryCategory = TelemetryPrefabCategory(recs[kv.Key].prefabID) };
                 Server[se.NetId] = se;
-                var e = new Ent { NetId = se.NetId, OwnerId = 0, Epoch = 1, RootId = kv.Key, ItemIds = new List<uint>(kv.Value) };
+                var e = new Ent { NetId = se.NetId, OwnerId = 0, Epoch = 1, RootId = kv.Key, ItemIds = new List<uint>(kv.Value), TelemetryCategory = se.TelemetryCategory };
                 foreach (var id in kv.Value) e.Items.Add(null);
                 ByNet[se.NetId] = e;
                 KnownBy(0).Add(se.NetId);
@@ -200,36 +269,6 @@ namespace TLDRevamp.Net
         }
 
         public static bool FarGroupLog = true;   // diagnostics (farworld B): each multi-item / attached group shared at hosting start
-
-        internal static string PrefabName(int prefabID)
-        {
-            var go = itemdatabase.s != null ? itemdatabase.s.Item(prefabID) : null;
-            return go != null ? go.name : "prefab" + prefabID;
-        }
-
-        /// Lists a resync may replace in the far store (Entities.StateOnly's lists). `attachable` stays out: the
-        /// resync carries it stripped of the world attach point (gpos), and the stored one must keep it.
-        private static readonly HashSet<string> FarStateLists = new HashSet<string>
-            { "partconditions", "tanks", "usable", "colors", "door_rots", "car", "ammo", "ginlamp", "busdoorscript", "painting", "food", "rendszam" };
-
-        private static FieldInfo _idField(object o) => o.GetType().GetField("id", BindingFlags.Public | BindingFlags.Instance);
-
-        /// Is this global point beyond the game's item range of every generation centre here (where the game would
-        /// stream an item out)? Then a received object goes to the far store, not into the scene.
-        internal static bool FarFromHere(Vector3d g)
-        {
-            var ips = itemPlaceRemoveScript.s;
-            var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
-            if (ips == null || map == null || map.genArounds == null || map.genArounds.Count == 0) return false;
-            double lim = ips.itemRemoveDist;
-            foreach (var ga in map.genArounds)
-            {
-                var c = mainscript.GlobalFromUnityPos(ga.upos);
-                double dx = c.x - g.x, dz = c.z - g.z;
-                if (dx * dx + dz * dz < lim * lim) return false;
-            }
-            return true;
-        }
 
         /// An object that arrives far from here: its records into the far store under fresh local ids, a dormant entity
         /// for it. The game places it when someone comes near (Resolve binds it then).
@@ -243,42 +282,23 @@ namespace TLDRevamp.Net
             ItemSnapshot.Remap(d, map);
             data.itemData.Append(d);
             foreach (var it in d.items) savedatascript.s.AddToChunk(it.transform.pos, it.id);
-            var e = new Ent { NetId = net, OwnerId = owner, Epoch = epoch, RootId = map[rootOld], ItemIds = new List<uint>() };
+            var e = new Ent { NetId = net, OwnerId = owner, Epoch = epoch, RootId = map[rootOld], ItemIds = new List<uint>(), TelemetryCategory = TelemetryPrefabCategory(d.items[0].prefabID) };
             foreach (var it in d.items) { e.ItemIds.Add(it.id); e.Items.Add(null); }
             if (owner != MyId) { e.Proxy = true; e.Ip = new PoseInterpolator(); }
             ByNet[net] = e;
+            e.FarPos = hasState ? pos : d.items[0].transform.pos; e.FarRot = hasState ? rot : Quaternion.Euler(d.items[0].transform.rot.Load());
             if (hasState) { e.FarPos = pos; e.FarRot = rot; FlushFarRecords(e); }
             FarAdds++;
+            SessionLog.Event("add-applied", net, from: owner, epoch: epoch, result: "far store");
             if (FarGroupLog && d.items.Count > 1)
             {
                 var names = new List<string>();
-                foreach (var it in d.items) names.Add(PrefabName(it.prefabID));
+                foreach (var it in d.items) names.Add(EntityLifetimeStreaming.PrefabName(it.prefabID));
                 int att = 0; foreach (var a in d.attachable) if (a != null) att++;
                 Plugin.Log.LogInfo($"far add: net {net} root {names[0]} {d.items.Count} items, {att} attach records: {string.Join(" ", names)}");
             }
             return e;
         }
 
-        /// A resync for an object stored here: its state lists replace the stored ones, item by item.
-        private static void FarResync(Ent e, int idx, itemDataClass d)
-        {
-            var data = savedatascript.s.data.itemData;
-            uint id = idx >= 0 && idx < e.ItemIds.Count ? e.ItemIds[idx] : 0;
-            if (id == 0 || !savedatascript.IndexOfID(data.items, id, out _)) return;
-            foreach (var f in ItemSnapshot.ListFields)
-            {
-                // the resync carries all of the item's entries in these lists: none = none (an emptied tank isn't saved)
-                if (!FarStateLists.Contains(f.Name) || !(f.GetValue(d) is IList src)) continue;
-                if (!(f.GetValue(data) is IList dst)) continue;
-                for (int i = dst.Count - 1; i >= 0; i--)
-                {
-                    var o = dst[i]; if (o == null) continue;
-                    var idf = _idField(o);
-                    if (idf != null && (uint)idf.GetValue(o) == id) dst.RemoveAt(i);
-                }
-                foreach (var o in src) if (o != null) dst.Add(o);
-            }
-            FarResyncItems++;
-        }
     }
 }

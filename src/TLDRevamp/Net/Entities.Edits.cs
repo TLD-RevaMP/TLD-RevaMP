@@ -11,6 +11,73 @@ namespace TLDRevamp.Net
     /// tankscript.SyncMulti, partconditionscript.Refresh(multiUpd), colorscript.SColor, …): those run whether or not
     /// the official MP is connected, so they're hooked here. On one's own objects the same hooks bring the resync pass
     /// forward, so a door opened by its owner is seen at once, not up to 3 s later.
+    internal static class EntityEdits
+    {
+        public static long TankAddsApplied;
+        /// Per copy item being poured: its tanks as the owner has been told. Starts from the owner's latest record.
+        private static readonly Dictionary<uint, List<save_tankscript>> _tankTold = new Dictionary<uint, List<save_tankscript>>();
+
+        internal static bool TankChangesNow(tosaveitemscript it, List<TankAdds.Add> adds)
+        {
+            adds.Clear();
+            if (it.tanks == null || !_tankTold.TryGetValue(it.idInSave, out var told)) return false;
+            var now = new List<save_tankscript>();
+            for (int i = 0; i < it.tanks.Count; i++)
+            {
+                var t = it.tanks[i];
+                if (t == null || t.F == null) continue;
+                var rec = new save_tankscript(t, it.idInSave, i);
+                now.Add(rec);
+                save_tankscript before = null;
+                foreach (var b in told) if (b != null && b.ind == i) { before = b; break; }
+                TankAdds.Diff(i, before?.type, before?.amount, rec.type, rec.amount, adds);
+            }
+            _tankTold[it.idInSave] = now;
+            return true;
+        }
+
+        internal static void ApplyTankAdds(tosaveitemscript it, List<TankAdds.Add> adds)
+        {
+            if (it.tanks == null) return;
+            Entities.SetFluidApplyingState(true);
+            try
+            {
+                foreach (var a in adds)
+                {
+                    if (a.Tank >= it.tanks.Count || it.tanks[a.Tank] == null) continue;
+                    var t = it.tanks[a.Tank];
+                    t.FStart();
+                    if (t.F == null) continue;
+                    float have = 0f;
+                    foreach (var fl in t.F.fluids) if (fl != null && (int)fl.type == a.Type) have += fl.amount;
+                    float l = TankAdds.Allowed(a.Litres, have, t.F.maxC - t.F.GetAmount());
+                    if (l != 0f) t.F.ChangeOne(l, (mainscript.fluidenum)a.Type);
+                    t.Upd();
+                    TankAddsApplied++;
+                }
+            }
+            finally { Entities.SetFluidApplyingState(false); }
+        }
+
+        internal static int KindBit(string kind)
+        {
+            switch (kind)
+            {
+                case "usable": return Entities.KindUsable; case "tank": return Entities.KindTank; case "part": return Entities.KindPart; case "color": return Entities.KindColor;
+                case "food": return Entities.KindFood; case "ammo": return Entities.KindAmmo; case "plate": return Entities.KindPlate; case "busdoor": return Entities.KindBusDoor;
+                case "blood": return Entities.KindBlood;
+                default: return Entities.KindAll;
+            }
+        }
+
+        internal static void RememberTankTruth(tosaveitemscript it)
+        {
+            if (it != null && !_tankTold.ContainsKey(it.idInSave) && EntityCarTuning.TryCopyTankTruth(it.idInSave, out var truth)) _tankTold[it.idInSave] = truth;
+        }
+        internal static void ResetTankEditTruth() => _tankTold.Clear();
+        internal static void ForgetTankEditTruth(uint id) => _tankTold.Remove(id);
+    }
+
     public static partial class Entities
     {
         public const byte Edit = 32;
@@ -18,6 +85,7 @@ namespace TLDRevamp.Net
         private static readonly Dictionary<tosaveitemscript, float> EditDirty = new Dictionary<tosaveitemscript, float>();
         private static float _editFlushAt;
         private static bool _applyingState;
+        private static readonly List<tosaveitemscript> _editFlushed = new List<tosaveitemscript>();
         private const float EditHold = 1.5f;   // an editor ignores the owner's older state of that item this long
 
         public static string EditMarks = "";
@@ -29,36 +97,37 @@ namespace TLDRevamp.Net
         /// 3.5 s, the host's cap back open). Now an edit carries the kinds of lists that were changed and the owner
         /// applies only those; a copy's tank change is an edit only right after something poured into it (a player
         /// filling it: tankcapscript.Filling).
-        public const int KindUsable = 1, KindTank = 2, KindPart = 4, KindColor = 8, KindFood = 16, KindAmmo = 32, KindPlate = 64, KindBusDoor = 128, KindAll = 0xFFFF;
-        public static bool ScopedEdits = true;   // A/B: false = before v0.66.2 (whole item, every copy tank change)
+        public const int KindUsable = 1, KindTank = 2, KindPart = 4, KindColor = 8, KindFood = 16, KindAmmo = 32, KindPlate = 64, KindBusDoor = 128, KindBlood = 256, KindAll = 0xFFFF;
         public static long CopyTankSimSkipped;
         private static readonly Dictionary<tosaveitemscript, int> EditKinds = new Dictionary<tosaveitemscript, int>();
         private static readonly Dictionary<tankscript, float> _tankFilledAt = new Dictionary<tankscript, float>();
 
-        private static int KindBit(string kind)
-        {
-            switch (kind)
-            {
-                case "usable": return KindUsable; case "tank": return KindTank; case "part": return KindPart; case "color": return KindColor;
-                case "food": return KindFood; case "ammo": return KindAmmo; case "plate": return KindPlate; case "busdoor": return KindBusDoor;
-                default: return KindAll;
-            }
-        }
+        /// A pour on a copy goes to the owner as a change ("8 L more"), the level beside it. The level alone was how the copy
+        /// saw it: two players at one barrel each sent theirs and the owner took the last, one pour was gone (aud-two-pour:
+        /// the cans lost 16.2 L, the barrel gained 8.2 L). The level still counts when the edit comes back to its sender,
+        /// who has become the owner and has the fluid here already. A/B: false = the level only (before).
+        public static long TankAddsSent, TankAddsRefused;
+        /// Edits with changes on their way: one that comes back is ours (ServerEdit, EditsComeBack).
+        private static readonly HashSet<(uint, int, double)> _tankAddsOut = new HashSet<(uint, int, double)>();
+        private static readonly List<TankAdds.Add> _tankAdds = new List<TankAdds.Add>();
 
         private static void MarkEdit(tosaveitemscript it, bool fromTank = false, string kind = "")
         {
             if (EditMarks.Length < 400) EditMarks += kind + (it == null ? ":null" : IsProxy(it) ? ":proxy" : ":own") + (_applyingState ? ":applying" : "") + " ";
             if (!InSession || _applyingState || it == null) return;
-            if (IsProxy(it))
+            var group = EditEntityOf(it);
+            if (group != null && group.Proxy)
             {
                 EditDirty[it] = Time.realtimeSinceStartup; EditsMarked++;
-                EditKinds.TryGetValue(it, out int k); EditKinds[it] = k | (ScopedEdits ? KindBit(kind) : KindAll);
+                EditKinds.TryGetValue(it, out int k); EditKinds[it] = k | (EntityEdits.KindBit(kind));
                 return;
             }
             if (fromTank) return;   // own tanks change all the time (fuel burn): the regular pass is enough
-            foreach (var e in ByNet.Values)
-                if (!e.Proxy && e.Items != null && e.Items.Contains(it)) { e.ResyncAcc = Mathf.Max(e.ResyncAcc, ResyncInterval - 0.2f); return; }
+            if (group != null && !group.Proxy && ByNet.TryGetValue(group.NetId, out var g) && g == group) group.ResyncAcc = Mathf.Max(group.ResyncAcc, ResyncInterval - 0.2f);
         }
+
+        private sealed class OneGroup { private readonly List<Ent> _l = new List<Ent>(1); public List<Ent> Set(Ent e) { _l.Clear(); if (e != null && ByNet.TryGetValue(e.NetId, out var now) && now == e) _l.Add(e); return _l; } }
+        private static readonly OneGroup _oneGroup = new OneGroup();
 
         private static tosaveitemscript ItemOf(Component c, uint id, bool hasId)
         {
@@ -71,51 +140,107 @@ namespace TLDRevamp.Net
         {
             if (EditDirty.Count == 0 || Time.realtimeSinceStartup < _editFlushAt) return;
             _editFlushAt = Time.realtimeSinceStartup + 0.15f;
+            _editFlushed.Clear();
             foreach (var kv in EditDirty)
             {
                 var it = kv.Key;
+                if (it != null && LiveItemMoving(it)) continue;
+                _editFlushed.Add(it);
                 if (it == null) continue;
-                foreach (var e in ByNet.Values)
+                var group = EditEntityOf(it);
+                foreach (var e in _oneGroup.Set(group))   // the group itself (it walked every object to find it)
                 {
-                    if (!e.Proxy || e.Items == null) continue;
+                    if (e != group || !e.Proxy || e.Items == null) continue;
                     int idx = e.Items.IndexOf(it);
                     if (idx < 0) continue;
-                    byte[] rec = StateRecord(ItemSnapshot.Capture(it), CanonMap(e.Items), out _, withCar: false);
                     int kinds = EditKinds.TryGetValue(it, out int kk) ? kk : KindAll;
-                    W.Reset(); W.U8(Edit); W.U32(e.NetId); W.VarU32((uint)idx); W.VarU32((uint)kinds); W.VarU32((uint)rec.Length); W.Bytes(rec, 0, rec.Length);
+                    // the car record only for a wash of its blood (Entities.Blood): the owner takes nothing else of it
+                    byte[] rec = EntityResync.StateRecord(ItemSnapshot.Capture(it), EntityResync.CanonMap(e.Items), out _, withCar: kinds != KindAll && (kinds & KindBlood) != 0);
+                    bool withChanges = (kinds & KindTank) != 0 && EntityEdits.TankChangesNow(it, _tankAdds);
+                    if ((kinds & KindTank) != 0 && !withChanges) EntityCarTuning.CopyTanksAreNow(it);   // our fill: the owner's record of it may come while we hold it off
+                    double stamp = SessionLog.St;
+                    W.Reset(); W.U8(Edit); W.U32(e.NetId); W.F64(stamp); W.VarU32((uint)idx); W.VarU32((uint)kinds); W.VarU32((uint)rec.Length); W.Bytes(rec, 0, rec.Length);
+                    if (withChanges)
+                    {
+                        TankAdds.Write(W, _tankAdds);
+                        if (_tankAddsOut.Count > 256) _tankAddsOut.Clear();
+                        _tankAddsOut.Add((e.NetId, idx, stamp));
+                        TankAddsSent++;
+                    }
                     ToServer(W, true);
                     if (e.EditHoldUntil == null) e.EditHoldUntil = new Dictionary<int, float>();
                     e.EditHoldUntil[idx] = Time.realtimeSinceStartup + EditHold;
                     EditsSent++;
+                    SessionLog.Event("edit-sent", e.NetId, item: idx, from: MyId, to: e.OwnerId, count: kinds, epoch: e.Epoch);
                     break;
                 }
             }
-            EditDirty.Clear(); EditKinds.Clear();
+            foreach (var it in _editFlushed) { EditDirty.Remove(it); EditKinds.Remove(it); }
         }
-
-        /// Server: to the owner — from a player at the object (EditRangeM, the host counts it from the last state or its
-        /// record) or seated in it or in the car it came off. Any player could otherwise change anything anywhere in the
-        /// world (empty a tank, open every door) by naming its net id. What the edit changes isn't checked here.
-        public static bool EditRangeCheck = true;
+        public static long EditsReturned;
         public static float EditRangeM = 15f;
         public static long EditsOutOfReach;
         private static void ServerEdit(int from, NetReader r)
         {
             uint net = r.U32();
-            if (r.Bad || !Server.TryGetValue(net, out var se) || se.OwnerId == from) { EditsRejected++; return; }
-            if (EditRangeCheck && from != 0 && !AtObject(from, se))
+            double stamp = r.F64();
+            if (!EntityNumbers.Finite(stamp) || Math.Abs(SessionLog.St - stamp) > 10) { SessionLog.Event("edit-refused", net, from: from, result: "timestamp"); EditsRejected++; return; }
+            if (r.Bad || !Server.TryGetValue(net, out var se)) { SessionLog.Event("edit-refused", net, from: from, result: "missing entity"); EditsRejected++; return; }
+            if (se.OwnerId == from)
             {
-                EditsRejected++;
-                if (EditsOutOfReach++ < 5) Plugin.Log.LogWarning($"[anomaly] edit refused: player {from} isn't at net {net}");
+                EditsReturned++;
+                SessionLog.Event("edit-returned", net, from: from, result: "already owner");
+                WS.Reset(); WS.Bytes(r.Buf, 0, r.End);
+                ServerSendTo(from, WS, true);
                 return;
             }
+            int idx = (int)r.VarU32(), kinds = (int)r.VarU32(), len = (int)r.VarU32();
+            if (from != 0 && !EntityEditCheck.TakeEditToken(from))
+            {
+                EditsRejected++;
+                EntityEditCheck.Refuse(ref EntityEditCheck.EditRefusedRate, "edit rate", $"edit from player {from}: over {EntityEditCheck.EditRatePerS:F0} a second");
+                SessionLog.Event("edit-refused", net, from: from, to: se.OwnerId, result: "edit rate");
+                EditBackLater(se, idx, r.Bad);
+                return;
+            }
+            if (from != 0 && !AtObject(from, se))
+            {
+                EditsRejected++;
+                EntityEditCheck.Refuse(ref EditsOutOfReach, "edit reach", $"edit from player {from}: they aren't at net {net}");
+                SessionLog.Event("edit-refused", net, from: from, to: se.OwnerId, result: "edit reach");
+                EditBackLater(se, idx, r.Bad);
+                return;
+            }
+            if (r.Bad || len < 0 || len > r.Remaining || idx < 0) { SessionLog.Event("edit-refused", net, item: idx, from: from, result: "malformed record"); EditsRejected++; return; }
+            if (from != 0)
+            {
+                var rec = new byte[len]; Buffer.BlockCopy(r.Buf, r.Pos, rec, 0, len);
+                string why = CheckEdit(se, idx, kinds, rec);
+                if (why == null && r.Remaining > len)
+                {
+                    r.Pos += len;
+                    why = !TankAdds.Read(r, _tankAdds) ? "tank changes" : CheckTankAdds(se, idx, _tankAdds);
+                }
+                if (why != null)
+                {
+                    SessionLog.Event("edit-refused", net, item: idx, from: from, to: se.OwnerId, result: why, count: kinds);
+                    EditsRejected++;
+                    if (why.StartsWith("kinds")) EntityEditCheck.Refuse(ref EntityEditCheck.EditRefusedKinds, "edit kinds", $"edit from player {from} of net {net} item {idx}: {why}");
+                    else EntityEditCheck.Refuse(ref EntityEditCheck.EditRefusedValues, "edit values", $"edit from player {from} of net {net} item {idx} (kinds {kinds}): {why}");
+                    EditBackLater(se, idx, false);
+                    return;
+                }
+            }
+            if ((kinds & KindUsable) != 0) SetLiveRecordFloor(new UsableKey { Net = net, Epoch = se.Epoch, Item = idx }, stamp);
             r.Pos = 0;
             WS.Reset(); WS.Bytes(r.Buf, 0, r.End);
             ServerSendTo(se.OwnerId, WS, true);
+            EditBackAfterHold(se, idx);
         }
 
         private static bool AtObject(int player, SEnt se)
         {
+            se = EditReachEntity(se);
             uint seat = RemotePlayers.SeatNetOf(player);
             if (seat != 0 && (seat == se.NetId || (se.ParentNet != 0 && seat == se.ParentNet))) return true;
             if (Mp.Server == null || !Mp.Server.PeerPos(player, out var p)) return false;
@@ -126,17 +251,27 @@ namespace TLDRevamp.Net
         /// Owner: apply, and bring the resync pass forward so everyone sees it.
         private static void ApplyEdit(NetReader r)
         {
-            uint net = r.U32(); int idx = (int)r.VarU32(), kinds = (int)r.VarU32(), len = (int)r.VarU32();
-            if (r.Bad || len < 0 || len > r.Remaining || idx < 0 || !ByNet.TryGetValue(net, out var e) || e.Proxy || !Resolve(e) || idx >= e.Items.Count || e.Items[idx] == null) { EditsRejected++; return; }
+            uint net = r.U32(); double stamp = r.F64(); int idx = (int)r.VarU32(), kinds = (int)r.VarU32(), len = (int)r.VarU32();
+            if (r.Bad || len < 0 || len > r.Remaining || idx < 0 || !ByNet.TryGetValue(net, out var e) || e.Proxy || !Resolve(e) || idx >= e.Items.Count || e.Items[idx] == null)
+            { SessionLog.Event("edit-refused", net, item: idx, to: MyId, result: "malformed, missing item or no longer owner"); EditsRejected++; return; }
             var rec = new byte[len]; Buffer.BlockCopy(r.Buf, r.Pos, rec, 0, len);
             var d = RecordCodec.Decode(rec);
-            if (d == null) { EditsRejected++; return; }
+            if (d == null) { SessionLog.Event("edit-refused", net, item: idx, to: MyId, result: "record decode failed"); EditsRejected++; return; }
+            r.Pos += len;
+            // ours come back (we own it now): the level, the fluid is here already. Someone else's: the change alone
+            bool changes = r.Remaining > 0 && !_tankAddsOut.Remove((net, idx, stamp));
+            if (changes && !TankAdds.Read(r, _tankAdds)) { TankAddsRefused++; changes = false; }
+            if (changes) kinds &= ~KindTank;
             var map = new Dictionary<uint, uint>();
             for (int i = 0; i < e.Items.Count; i++) if (e.Items[i] != null) map[CanonBase + (uint)i] = e.Items[i].idInSave;
             ItemSnapshot.Remap(d, map);
-            ApplyState(e.Items[idx], d, kinds);
+            bool useUsables = LiveRecordUsables(e, idx, stamp);
+            if ((kinds & KindUsable) != 0) LiveRecordApplied(e, idx, stamp);
+            ApplyState(e.Items[idx], d, kinds, useUsables);
+            if (changes) EntityEdits.ApplyTankAdds(e.Items[idx], _tankAdds);
             e.ResyncAcc = Mathf.Max(e.ResyncAcc, ResyncInterval - 0.05f);
             EditsApplied++;
+            SessionLog.Event("edit-applied", net, item: idx, to: MyId, count: kinds, epoch: e.Epoch);
         }
 
         // ------------------------------------------------------------------ the game's "a player changed this" points
@@ -146,7 +281,7 @@ namespace TLDRevamp.Net
         {
             [HarmonyLib.HarmonyPostfix]
             private static void Postfix(usablescript __instance, bool syncinmulti)
-            { if (syncinmulti && InSession && !__instance.setidPoi) MarkEdit(ItemOf(__instance, __instance.tosaveid, __instance.setid), kind: "usable"); }
+            { if (syncinmulti && InSession && !__instance.setidPoi && !MarkLiveUsable(__instance)) MarkEdit(ItemOf(__instance, __instance.tosaveid, __instance.setid), kind: "usable"); }
         }
 
         [HarmonyLib.HarmonyPatch(typeof(tankscript), nameof(tankscript.SyncMulti))]
@@ -155,10 +290,10 @@ namespace TLDRevamp.Net
             [HarmonyLib.HarmonyPostfix]
             private static void Postfix(tankscript __instance)
             {
-                if (!InSession || __instance.setpoi || _displayPour) return;
+                if (!InSession || __instance.setpoi || EntityEffects.DisplayPour) return;
                 var it = ItemOf(__instance, __instance.tosaveid, __instance.setid);
                 // a copy's own simulation (its fluid flowing out of an open cap) is the owner's too: only a fill is an edit
-                if (ScopedEdits && it != null && IsProxy(it) && !(_tankFilledAt.TryGetValue(__instance, out float at) && Time.realtimeSinceStartup - at < 2f))
+                if (it != null && IsProxy(it) && !(_tankFilledAt.TryGetValue(__instance, out float at) && Time.realtimeSinceStartup - at < 2f))
                 { CopyTankSimSkipped++; return; }
                 MarkEdit(it, fromTank: true, kind: "tank");
             }
@@ -171,9 +306,42 @@ namespace TLDRevamp.Net
             private static void Postfix(tankcapscript __instance)
             {
                 if (!InSession || __instance.Tank == null) return;
-                if (_tankFilledAt.Count > 256) _tankFilledAt.Clear();
-                _tankFilledAt[__instance.Tank] = Time.realtimeSinceStartup;
+                PouredHere(__instance.Tank);
             }
+        }
+
+        /// A player here pours into or out of a tank. On a copy every such change goes to the owner, also one too small
+        /// for the game's own sync mark (SyncMulti only past syncTankChangeLimit), and a can filled from a copy's barrel
+        /// takes the fluid from the owner's barrel too: a copy's tank is put back to the owner's record otherwise
+        /// (Entities.CopyFluids).
+        private static void PouredHere(tankscript t)
+        {
+            if (_tankFilledAt.Count > 256) _tankFilledAt.Clear();
+            _tankFilledAt[t] = Time.realtimeSinceStartup;
+            if (t.setpoi || !IsProxy(t)) return;
+            var it = ItemOf(t, t.tosaveid, t.setid);
+            EntityEdits.RememberTankTruth(it);
+            MarkEdit(it, fromTank: true, kind: "tank");
+        }
+
+        [HarmonyLib.HarmonyPatch(typeof(fpscontroller), nameof(fpscontroller.DrinkFill))]
+        private static class PouredFromHand
+        {
+            [HarmonyLib.HarmonyPrefix]
+            private static void Prefix(tankscript t1, out float __state) { __state = t1 != null && t1.F != null ? t1.F.GetAmount() : 0f; }
+            [HarmonyLib.HarmonyPostfix]
+            private static void Postfix(tankscript t1, float __state)
+            { if (InSession && t1 != null && t1.F != null && t1.F.GetAmount() != __state) PouredHere(t1); }   // the source: the cap filled is Filling's
+        }
+
+        [HarmonyLib.HarmonyPatch(typeof(tubescript), nameof(tubescript.Fill))]
+        private static class PouredThroughTube
+        {
+            [HarmonyLib.HarmonyPrefix]
+            private static void Prefix(tankcapscript t2, out float __state) { __state = t2 != null && t2.Tank != null && t2.Tank.F != null ? t2.Tank.F.GetAmount() : 0f; }
+            [HarmonyLib.HarmonyPostfix]
+            private static void Postfix(tankcapscript t2, float __state)
+            { if (InSession && t2 != null && t2.Tank != null && t2.Tank.F != null && t2.Tank.F.GetAmount() != __state) PouredHere(t2.Tank); }
         }
 
         [HarmonyLib.HarmonyPatch(typeof(partconditionscript), nameof(partconditionscript.Refresh), new[] { typeof(bool) })]
@@ -197,7 +365,25 @@ namespace TLDRevamp.Net
         }
 
         [HarmonyLib.HarmonyPatch(typeof(ediblescript), nameof(ediblescript.UpdMulti))]
-        private static class EditFood { [HarmonyLib.HarmonyPostfix] private static void Postfix(ediblescript __instance) { if (InSession) MarkEdit(__instance.tosave, kind: "food"); } }
+        private static class EditFood
+        {
+            [HarmonyLib.HarmonyPostfix]
+            private static void Postfix(ediblescript __instance)
+            {
+                if (!InSession) return;
+                if (__instance == _foodStarting) { FoodStartsSkipped++; return; }
+                MarkEdit(__instance.tosave, kind: "food");
+            }
+        }
+        public static long FoodStartsSkipped;
+        private static ediblescript _foodStarting;
+
+        [HarmonyLib.HarmonyPatch(typeof(ediblescript), "Start")]
+        private static class FoodStart
+        {
+            [HarmonyLib.HarmonyPrefix] private static void Prefix(ediblescript __instance) { _foodStarting = __instance; }
+            [HarmonyLib.HarmonyFinalizer] private static void Finalizer() { _foodStarting = null; }
+        }
 
         [HarmonyLib.HarmonyPatch(typeof(ammoscript), nameof(ammoscript.SendAmmoMulti))]
         private static class EditAmmo { [HarmonyLib.HarmonyPostfix] private static void Postfix(ammoscript __instance) { if (InSession) MarkEdit(__instance.tosave, kind: "ammo"); } }
@@ -215,5 +401,6 @@ namespace TLDRevamp.Net
             [HarmonyLib.HarmonyPrefix]
             private static bool Prefix(busdoorscripts __instance) { if (!InSession) return true; MarkEdit(__instance.tosave, kind: "busdoor"); return false; }
         }
+
     }
 }

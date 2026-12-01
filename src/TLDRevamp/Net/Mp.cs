@@ -16,33 +16,82 @@ namespace TLDRevamp.Net
     {
         public static MpServer Server;
         public static MpClient Client;
-        public static readonly List<MpClient> Bots = new List<MpClient>();
+
+        /// The game's built-in multiplayer is on (its lobby): a RevaMP session would sync the same world a second time.
+        private static void NotWithGameMultiplayer()
+        {
+            if (MpScreen.GameMultiplayerOn) throw new InvalidOperationException("The game's own multiplayer is on: leave its lobby first");
+        }
 
         public static string Host(ushort port, string password = "")
         {
+            NotWithGameMultiplayer();
             Stop();
+            // a port another program holds: Steam would host on it anyway, and joiners would reach the other one
+            if (JoinChecks.PortTaken(port))
+            {
+                Plugin.Log.LogWarning("Not hosting: " + JoinChecks.PortTakenReason(port));
+                throw new InvalidOperationException(JoinChecks.PortTakenReason(port));
+            }
             Session.Lines.Clear();   // a new session: the last one's chat and notices are gone
-            Server = new MpServer(port) { Password = password ?? "" };
+            Server = new MpServer(port) { Password = SessionSettingsRules.CleanPassword(password) };
+            var sid = new byte[8];
+            using (var random = System.Security.Cryptography.RandomNumberGenerator.Create()) random.GetBytes(sid);
+            SessionLog.Sid = BitConverter.ToString(sid).Replace("-", "").ToLowerInvariant();
+            SessionLog.SessionDate = TelemetryPrivacy.UtcDate();
+            SessionSettingsDefaults.ResetSessionPolicy();
+            Server.BeginSessionSettings();
+            // a rehost starts with no death state: no anchor from the last session, and the anchor that follows
+            // belongs to this session only
+            SessionRules.DeathSession = SessionRules.NextSessionId();
+            SessionRules.DeathReset();
+            MpServer.LoadBans(); AdminConsole.Reset();
             Entities.ResetCounters();
             Entities.HostStarted();   // the host's world becomes the session's: its buildings are done, its items shared
+            WorldCheck.SessionBegins(host: true);
+            SteamOfflineNotice();
             return Status();
+        }
+
+        /// Hosting while this machine's Steam is signed out of Steam's servers (another sign-in of the same account
+        /// elsewhere ends it: "Logged In Elsewhere"): joining by Steam then times out for everyone, with no word why
+        /// here. Said at once.
+        private static void SteamOfflineNotice()
+        {
+            bool online;
+            try { online = Steamworks.SteamUser.BLoggedOn(); } catch { return; }
+            if (online) return;
+            Plugin.Log.LogWarning("Hosting while Steam is offline on this computer: nobody can join by Steam until it is online again");
+            Session.Show(1, "", "Steam is offline on this computer: nobody can join until Steam is online again (Steam's window says why).");
         }
 
         public static string Join(string address, string password = "")
         {
+            NotWithGameMultiplayer();
             Stop();
+            SessionRules.DeathSession = SessionRules.NextSessionId();   // the anchor belongs to this session only
+            SessionRules.DeathReset();
             Entities.ResetCounters();
             Session.EndReason = null; Session.EndCode = 0; Session.Lines.Clear();   // a new try: the last one's ending and chat no longer apply
-            Client = new MpClient(SteamTransport.ConnectIP(address), null) { Password = password ?? "" };
+            SessionLog.BeginLoad("join");
+            JoinLoading.Begin();
+            try { Client = new MpClient(SteamTransport.ConnectIP(address), null) { Password = password ?? "", JoinAddress = address }; }
+            catch { JoinLoading.End("error"); throw; }
             return Status();
         }
 
         public static string JoinFriend(ulong steamId, string password = "")
         {
+            NotWithGameMultiplayer();
             Stop();
+            SessionRules.DeathSession = SessionRules.NextSessionId();   // the anchor belongs to this session only
+            SessionRules.DeathReset();
             Entities.ResetCounters();
             Session.EndReason = null; Session.EndCode = 0; Session.Lines.Clear();   // a new try: the last one's ending and chat no longer apply
-            Client = new MpClient(SteamTransport.ConnectP2P(steamId, P2PPort), null) { Password = password ?? "", HostSteamId = steamId };
+            SessionLog.BeginLoad("join");
+            JoinLoading.Begin();
+            try { Client = new MpClient(SteamTransport.ConnectP2P(steamId, P2PPort), null) { Password = password ?? "", HostSteamId = steamId }; }
+            catch { JoinLoading.End("error"); throw; }
             return Status();
         }
 
@@ -109,7 +158,7 @@ namespace TLDRevamp.Net
                          ",\"queueUs\":" + q.QueueTimeUsec + "}");
             }
             return "{\"role\":" + Json.Str(Client != null ? "client" : "host") + ",\"bytesIn\":" + t.BytesIn + ",\"bytesOut\":" + t.BytesOut + ",\"msgIn\":" + t.MessagesIn +
-                   ",\"msgOut\":" + t.MessagesOut + ",\"sendErrors\":" + t.SendErrors + ",\"line\":" + Json.Str(NetStatsLine() ?? "") + ",\"conns\":[" + string.Join(",", rows) + "]}";
+                   ",\"msgOut\":" + t.MessagesOut + ",\"sendErrors\":" + t.SendErrors + ",\"sendQueued\":" + t.Outbox.Queued + ",\"sendFlushed\":" + t.Outbox.Flushed + ",\"line\":" + Json.Str(NetStatsLine() ?? "") + ",\"conns\":[" + string.Join(",", rows) + "]}";
         }
 
         private static string Between(string s, string a, string b)
@@ -120,130 +169,41 @@ namespace TLDRevamp.Net
 
         public const int P2PPort = 0;
 
-        /// radius < 0: spread the bots over distance tiers (|radius|·{0.01, 0.1, 1}: e.g. −200000 → 2 km, 20 km, 200 km).
-        /// Load test: bots that drive — each shares a copy of BotCarRecord (bridge `mp botcar`: the car nearest the player)
-        /// and sends that car's state at the players' rate, wheels and engine included (torques too when BotTorques: as
-        /// a car within 40 m of another player's). To the host and every client they cost what a driving player costs.
-        public static byte[] BotCarRecord;
-        public static bool BotCars, BotTorques = true;
-        /// bots report themselves seated in their car's driver seat, as a driving player does (before v0.57.89 they were
-        /// "standing" players: their positions went out at 20 Hz instead of a seated player's 2 Hz — at 16 players
-        /// ~4,500 extra messages a second in the load test that real sessions don't have)
-        public static bool BotsSeated = true;
-        /// Test: bots send the host player's own pose (limbs, hum, pee) as theirs — what the host does shows on every bot's model.
-        public static bool BotPoses;
-        /// Test (Entities.Cargo): a bot that owns a loose item and keeps it at Offset in the car nearest the host's
-        /// player, Lag seconds late (a remote owner's view of it), Held = in its hands.
-        public static byte[] BotItemRecord; public static tosaveitemscript BotItemCar; public static Vector3 BotItemOffset;
-        public static float BotItemLag = 0.2f; public static bool BotItemHeld;
-        /// Test: every item bot bolts its item onto `slot` of `carNet` (the AttachSync a remote player's attach key sends).
-        public static string BotAttach(uint carNet, string slot)
-        {
-            if (!Entities.SlotRef(carNet, slot, out int parentIdx, out int index, out var lpos, out var gpos)) return "{\"error\":\"no such slot\"}";
-            int n = 0;
-            foreach (var b in Bots) if (b.SendItemAttach(carNet, parentIdx, index, lpos, gpos)) n++;
-            return "{\"sent\":" + n + ",\"parentIdx\":" + parentIdx + ",\"index\":" + index + "}";
-        }
-
-        public static string AddItemBot(string[] a)
-        {
-            if (Server == null) return "{\"error\":\"host first\"}";
-            var ic = System.Globalization.CultureInfo.InvariantCulture;
-            var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (pl == null) return "{\"error\":\"no player\"}";
-            tosaveitemscript item = null; float best = 15f;
-            if (a.Length > 5) item = Entities.RootOfNet(uint.Parse(a[5], ic));   // a given shared item
-            if (item == null) foreach (var it in savedatascript.s.items.Values)
-            {
-                if (it == null || it.car != null || it.transform.parent != null || it.P == null || (it.attachable != null && it.attachable.attached)) continue;
-                float d = (it.transform.position - pl.transform.position).magnitude;
-                if (d < best) { best = d; item = it; }
-            }
-            if (item == null) return "{\"error\":\"no loose item within 15 m\"}";
-            BotItemCar = Entities.NearestCar();
-            if (BotItemCar == null) return "{\"error\":\"no car near\"}";
-            BotItemRecord = Entities.CaptureRecord(item);
-            BotItemOffset = new Vector3(float.Parse(a[0], ic), float.Parse(a[1], ic), float.Parse(a[2], ic));
-            if (a.Length > 3) BotItemLag = float.Parse(a[3], ic);
-            if (a.Length > 4) BotItemHeld = a[4] == "1" || a[4] == "True" || a[4] == "true";
-            var home = LocalGlobal();
-            Bots.Add(new MpClient(SteamTransport.ConnectIP("127.0.0.1:" + Server.Port), new BotMotion(home, 4f, 0f, 0f)) { ItemRecord = BotItemRecord });
-            return "{\"item\":" + Json.Str(item.name) + ",\"car\":" + Json.Str(BotItemCar.name) + ",\"bytes\":" + BotItemRecord.Length + "}";
-        }
-        public static int BotDriverSeat;
-        public static string CaptureBotCar()
-        {
-            var root = Entities.NearestCar();
-            if (root == null) return "{\"error\":\"no car near\"}";
-            BotCarRecord = Entities.CaptureRecord(root);
-            var seats = root.GetComponentsInChildren<seatscript>(true);
-            BotDriverSeat = System.Array.FindIndex(seats, x => x.driverSeat0);
-            return "{\"car\":" + Json.Str(root.name) + ",\"bytes\":" + BotCarRecord.Length + ",\"driverSeat\":" + BotDriverSeat + "}";
-        }
-
-        public static string AddBots(int n, float radius, float speed)
-        {
-            if (Server == null) return "{\"error\":\"host first\"}";
-            if (BotCars && BotCarRecord == null) return "{\"error\":\"mp botcar first\"}";
-            var home = LocalGlobal();
-            for (int i = 0; i < n; i++)
-            {
-                float a = (Bots.Count + i) * Mathf.PI * 2f / Mathf.Max(1, Bots.Count + n);
-                float r = radius >= 0 ? radius : -radius * (i % 3 == 0 ? 0.01f : i % 3 == 1 ? 0.1f : 1f);
-                Bots.Add(new MpClient(SteamTransport.ConnectIP("127.0.0.1:" + Server.Port), new BotMotion(home, r, a, speed / Mathf.Max(1f, r))) { CarRecord = BotCars ? BotCarRecord : null });
-            }
-            return Status();
-        }
-
-        /// Bots on ANOTHER machine (§9a: the host's own loopback bots cost it nothing on the network): this game connects
-        /// n bot players to a host over Steam (relay included), each circling its own spot. spreadKm > 0: the spots are
-        /// spread around this player up to that far (players far apart). Runs in a joiner's game or one in no session.
-        public static string AddRemoteBots(int n, ulong hostSteamId, float radius, float speed, float spreadKm)
-        {
-            if (Server != null) return "{\"error\":\"not on the host: mp bots\"}";
-            var home = LocalGlobal();
-            var rnd = new System.Random(Bots.Count * 7919 + n);
-            for (int i = 0; i < n; i++)
-            {
-                var c = home;
-                if (spreadKm > 0f)
-                {
-                    double ang = rnd.NextDouble() * Math.PI * 2, d = Math.Sqrt(rnd.NextDouble()) * spreadKm * 1000.0;
-                    c = new Vector3d(home.x + Math.Cos(ang) * d, home.y, home.z + Math.Sin(ang) * d);
-                }
-                float a = (Bots.Count + i) * Mathf.PI * 2f / Mathf.Max(1, Bots.Count + n);
-                Bots.Add(new MpClient(SteamTransport.ConnectP2P(hostSteamId, P2PPort), new BotMotion(c, radius, a, speed / Mathf.Max(1f, radius))) { HostSteamId = hostSteamId });
-            }
-            return Status();
-        }
-
-        /// Bots leave (joins and leaves during a long session): the last n.
-        public static string DropBots(int n)
-        {
-            for (int i = 0; i < n && Bots.Count > 0; i++) { var b = Bots[Bots.Count - 1]; Bots.RemoveAt(Bots.Count - 1); b.Dispose(); }
-            return Status();
-        }
-
         public static string Stop(bool fromSceneLoad = false)
         {
+            JoinLoading.End(Session.EndReason ?? "stopped");
             bool wasHost = Server != null;
-            foreach (var b in Bots) b.Dispose();
-            Bots.Clear();
+            DevHooks.SessionStopped?.Invoke();
             if (Client != null) { TestSafety.InHostWorld = false; GameMode.RestoreOwn(); }   // leaving the host's world: the player's own saving rules and game mode again (a test's block stays)
             if (Client != null) { try { if (!fromSceneLoad) PlayerSave.ClientLeaving(); Client.Leave(); } catch (Exception e) { Plugin.Log.LogWarning("player save on leave: " + e.Message); } }
             if (Server != null) { try { var ps = new List<Session.Player>(); Server.Players(ps); PlayerSave.ServerStopping(ps); } catch (Exception e) { Plugin.Log.LogWarning("player save on stop: " + e.Message); } }
             Client?.Dispose(); Client = null;
             Server?.Dispose(); Server = null;
+            PlayerSave.ClientSessionEnded();
+            DeveloperAccess.ResetClient();
+            SessionSettingsSnapshot.UnbindHost();   // no host to trust any more
+            SessionSettingsDefaults.ResetSessionPolicy();
+            // The death anchor and the record budget belong to the session that ended. Without this a death that
+            // never respawned would keep the anchor, and the next session's death would drop its things where the
+            // last one fell.
+            SessionRules.DeathAbandoned();   // the death screen is given up: the periodic record resumes
+            SessionRules.DeathReset();
             RemotePlayers.Clear();
             Entities.Reset(wasHost);
+            // The session is over: the game gets its own far-mesh heights back (the horizon correction edited
+            // the game's mesh, and the correction must not outlive the session that made it).
+            try { Fixes.TerrainHorizon.RestoreFarMeshes(); } catch { /* best effort: terrain meshes may already be destroyed during teardown */ }
             ModObjects.Reset(wasHost);
+            WorldCheck.SessionEnds();
             Reports.Reset();
             Session.Reset();
             // the server owns the save: a host that ends a session keeps the tail (lease-spawned buildings, client
             // edits — all of it lives in the host's world). Vanilla has no final save on quit, so it would lose
             // everything since the last autosave. Skipped for scene loads (vanilla loses that tail too, and saving
             // mid-transition risks writing half-reset state).
-            if (wasHost && !fromSceneLoad && !TestSafety.BlockAutoSave) SaveTail(sessionEnd: true);
+            if (wasHost && !fromSceneLoad && !(DevHooks.SaveVeto?.Invoke() ?? false)) SaveTail(sessionEnd: true);
+            TelemetryHooks.DrainSaves(); SessionLog.EndWorld(fromSceneLoad); SessionLog.Sid = null;
+            ModObjects.ResetClock(); TelemetryMarks.Reset();
             return "{\"stopped\":true}";
         }
 
@@ -253,18 +213,17 @@ namespace TLDRevamp.Net
         public static float LastSaveMs; public static int LastSaveItems;
         // togglable diagnostics: `set TLDRevamp.Net.Mp.RemoteTrace True` (bridge) — logs remote-player lifecycle
         public static bool RemoteTrace;
-        /// Test only (savetail.py): treat the player's Autosave setting as off — the real setting is never touched (the
-        /// game writes settings.tldc when its menu closes: a test's "off" once reached the player's real settings).
-        public static bool TestAutosaveOff;
         public static long SaveTailSkipped;
+        internal static bool AutoSaving;
 
-        public static string SaveTail(bool sessionEnd = false)
+        public static string SaveTail(bool sessionEnd = false, bool automatic = false)
         {
+            bool previous = AutoSaving; AutoSaving = sessionEnd || automatic;
             try
             {
                 // ending a session is an autosave: only if the player has autosave on (it overwrote autosave1 for players
                 // who had turned it off); `mp save` is an explicit save
-                bool autosaveOn = !TestAutosaveOff && (settingsscript.s == null || settingsscript.s.S == null || settingsscript.s.S.BAutoSave);
+                bool autosaveOn = !(DevHooks.AutosaveOff?.Invoke() ?? false) && (settingsscript.s == null || settingsscript.s.S == null || settingsscript.s.S.BAutoSave);
                 if (sessionEnd && !autosaveOn) { SaveTailSkipped++; Plugin.Log.LogInfo("session end: no save (the player's autosave is off)"); return "{\"saved\":false,\"why\":\"autosave off\"}"; }
                 var scr = savedatascript.s != null ? savedatascript.s.saveScreen : null;
                 if (scr == null) scr = UnityEngine.Object.FindObjectOfType<newSaveScreenScript>(true);
@@ -277,7 +236,7 @@ namespace TLDRevamp.Net
                 scr.Save(new savedata(savedatascript.s.data), mainscript.s.menuBackGroundSaveSprite, pathscript.autosaveName1, _async: false);
                 sw.Stop();
                 LastSaveMs = (float)sw.Elapsed.TotalMilliseconds; LastSaveItems = items;
-                Entities.SaveLeases();
+                EntityWorldLeases.SaveLeases();
                 return "{\"saved\":true,\"sync\":true,\"rotated\":" + (rotated ? "true" : "false") + ",\"items\":" + items + ",\"ms\":" + LastSaveMs.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "}";
             }
             catch (System.Exception e)
@@ -285,17 +244,15 @@ namespace TLDRevamp.Net
                 Plugin.Log.LogWarning("save tail: " + e.Message);
                 return "{\"error\":" + Json.Str(e.Message) + "}";
             }
+            finally { AutoSaving = previous; }
         }
-
-        public static bool RotateOnSaveTail = true;   // A/B: false = before v0.65.57
         private static bool RotateAutosaves()
         {
-            if (!RotateOnSaveTail) return false;
             string d1 = pathscript.SaveDataName(pathscript.autosaveName1), p1 = pathscript.SavePropertiesName(pathscript.autosaveName1), t1 = pathscript.SaveThumbnailName(pathscript.autosaveName1);
             string d2 = pathscript.SaveDataName(pathscript.autosaveName2), p2 = pathscript.SavePropertiesName(pathscript.autosaveName2), t2 = pathscript.SaveThumbnailName(pathscript.autosaveName2);
             string d3 = pathscript.SaveDataName(pathscript.autosaveName3), p3 = pathscript.SavePropertiesName(pathscript.autosaveName3), t3 = pathscript.SaveThumbnailName(pathscript.autosaveName3);
             if (!System.IO.File.Exists(d1)) return false;
-            Entities.RotateLeaseFiles();   // before the saves move: it decides by the same files
+            EntityWorldLeases.RotateLeaseFiles();   // before the saves move: it decides by the same files
             if (System.IO.File.Exists(d3) && System.IO.File.Exists(d2)) { System.IO.File.Delete(d3); pathscript.Delete(p3); pathscript.Delete(t3); }
             if (System.IO.File.Exists(d2) && System.IO.File.Exists(d1)) { System.IO.File.Move(d2, d3); pathscript.Move(p2, p3); pathscript.Move(t2, t3); }
             if (System.IO.File.Exists(d1)) { System.IO.File.Move(d1, d2); pathscript.Move(p1, p2); pathscript.Move(t1, t2); }
@@ -338,12 +295,13 @@ namespace TLDRevamp.Net
             catch (Exception e)
             {
                 Plugin.Log.LogWarning("Scene-load session stop failed, forcing: " + e);
-                try { Client?.Dispose(); } catch { }
-                try { Server?.Dispose(); } catch { }
+                bool wasHost = Server != null;   // asked after Server = null it was always false: a host got the client's reset
+                try { Client?.Dispose(); } catch { /* best effort: forced teardown follows an already logged stop failure */ }
+                try { Server?.Dispose(); } catch { /* best effort: forced teardown follows an already logged stop failure */ }
                 Client = null; Server = null;
-                try { RemotePlayers.Clear(); } catch { }
-                try { Entities.Reset(Server != null); } catch { }
-                try { ModObjects.Reset(Server != null); } catch { }
+                try { RemotePlayers.Clear(); } catch { /* best effort: forced teardown follows an already logged stop failure */ }
+                try { Entities.Reset(wasHost); } catch { /* best effort: forced teardown follows an already logged stop failure */ }
+                try { ModObjects.Reset(wasHost); } catch { /* best effort: forced teardown follows an already logged stop failure */ }
             }
         }
 
@@ -362,10 +320,10 @@ namespace TLDRevamp.Net
             Guard(0, "server", () => Server?.Tick());
             Guard(1, "client", () => Client?.Tick());
             Guard(2, "session", Session.Tick);
-            Guard(3, "bots", () => { for (int i = 0; i < Bots.Count; i++) Bots[i].Tick(); });
+            Guard(3, "bots", () => { DevHooks.BotsTick?.Invoke(); });
             Guard(4, "players", RemotePlayers.Tick);
             Guard(5, "entities", Entities.Tick);
-            Guard(7, "mods", () => { Server?.UploadTick(); ModObjects.Tick(); });
+            Guard(7, "mods", () => { ModObjects.Tick(); });
             Guard(6, "flush", () => Server?.FlushBatches());   // everything relayed this frame (players' states, the host's own) in one message per peer
         }
 
@@ -395,7 +353,7 @@ namespace TLDRevamp.Net
                     Plugin.Log.LogError($"Mp.Tick {name}: failing every frame for {StopAfterFaultsS:F0} s — the session stops");
                     _faultSince[part] = 0f;
                     Stop();
-                    try { Session.Show(1, "", "Multiplayer stopped: an error kept repeating (see the log)"); } catch { }
+                    try { Session.Show(1, "", "Multiplayer stopped: an error kept repeating (see the log)"); } catch { /* best effort: the tick failure and stop reason are already logged */ }
                 }
             }
         }
@@ -405,18 +363,8 @@ namespace TLDRevamp.Net
             var parts = new List<string>();
             if (Server != null) parts.Add("\"server\":" + Server.StatusJson());
             if (Client != null) parts.Add("\"client\":" + Client.StatusJson());
-            if (Bots.Count > 0)
-            {
-                int ready = 0; long inB = 0, outB = 0; int pingSum = 0, pingN = 0, pingMax = 0;
-                foreach (var b in Bots)
-                {
-                    if (b.MyId > 0) ready++;
-                    inB += b.T.BytesIn; outB += b.T.BytesOut;
-                    if (b.T.Connections.Count > 0) { int pg = b.T.Status(b.T.Connections[0]).Ping; if (pg >= 0) { pingSum += pg; pingN++; if (pg > pingMax) pingMax = pg; } }
-                }
-                parts.Add("\"bots\":{\"count\":" + Bots.Count + ",\"ready\":" + ready + ",\"bytesIn\":" + inB + ",\"bytesOut\":" + outB +
-                          ",\"pingAvg\":" + (pingN > 0 ? pingSum / pingN : -1) + ",\"pingMax\":" + pingMax + ",\"lag\":" + Json.Str(NetLab.LagInfo) + "}");
-            }
+            string bots = DevHooks.BotStatus?.Invoke();
+            if (bots != null) parts.Add(bots);
             parts.Add("\"remotePlayers\":" + RemotePlayers.Count);
             return "{" + string.Join(",", parts) + "}";
         }
@@ -436,23 +384,11 @@ namespace TLDRevamp.Net
         internal static ulong MySteamId() => SteamTransport.SteamReady ? SteamUser.GetSteamID().m_SteamID : 0;
     }
 
-    /// A bot's movement: a circle around a centre (global coordinates), like MpLab's fake players.
-    public sealed class BotMotion
-    {
-        private readonly Vector3d _center;
-        private readonly float _radius, _omega;
-        private float _angle;
-        public BotMotion(Vector3d center, float radius, float angle, float omega) { _center = center; _radius = radius; _angle = angle; _omega = omega; }
-        public Vector3d Step(float dt, out float yaw)
-        {
-            _angle += _omega * dt;
-            yaw = -_angle * Mathf.Rad2Deg;
-            return new Vector3d(_center.x + Math.Cos(_angle) * _radius, _center.y, _center.z + Math.Sin(_angle) * _radius);
-        }
-    }
-
     public sealed partial class MpServer : IDisposable
     {
+        internal static Action<MpServer, int, byte, NetReader> DiagnosticMessage;
+        internal static Action<MpServer, int> DiagnosticPeerLeft;
+        internal IEnumerable<int> DiagnosticPlayers() { foreach (var p in _peers.Values) if (p.Ready) yield return p.Id; }
         private sealed class Peer
         {
             public HSteamNetConnection Conn;
@@ -460,6 +396,7 @@ namespace TLDRevamp.Net
             public ulong SteamId;   // as Steam authenticated the connection (Identify); the claimed one only without that
             public bool Saved;      // has a player save (an authenticated Steam account other than the host's own)
             public ulong SaveId => Saved ? SteamId : 0;
+            public ulong ReportAccount;  // authenticated even for same-account test copies without player saves
             public string Name;
             public bool Ready;
             public bool HasPos;
@@ -468,6 +405,7 @@ namespace TLDRevamp.Net
             public ushort Seq; public double Stamp;
             public byte[] Outfit;   // latest outfit payload, for newcomers
             public string GameBuild = "";   // Plugin.GameBuild of the player's game (Hello)
+            public string BuildHash = "";   // Plugin.BuildIdentity of the player's TLD Revamp, "" from a build before BuildCheck (Hello)
             public readonly Queue<float> ChatTimes = new Queue<float>();   // flood limit (Session.cs)
             public uint SeatNet; public int SeatIdx; public Protocol.Footing Foot;
             public float HeardAt; public bool SilentTaken;   // last message from them (realtime); their moving things taken (Entities.ServerTakeSilent)
@@ -486,7 +424,7 @@ namespace TLDRevamp.Net
         private int _hostOutfitHash;
         private float _outfitCheck;
         private readonly NetWriter _pose = new NetWriter();
-        public long StatesRelayed, StatesSkipped, Rejected, PosesRelayed, GameBuildMismatches;
+        public long StatesRelayed, StatesSkipped, Rejected, PosesRelayed, GameBuildMismatches, BuildMismatches, BuildRefused;
         public long[] TierSends = new long[3];
 
         /// What the host takes from one player in a frame (SteamTransport.Poll): the rest the next frame.
@@ -514,165 +452,293 @@ namespace TLDRevamp.Net
             }
             switch (type)
             {
-                case Protocol.Hello:
-                {
-                    ushort ver = r.U16(); string mod = r.Str(); ulong sid = r.U64(); string name = r.Str();
-                    if (r.Bad || ver != Protocol.Version || mod != Plugin.Version)
-                    {
-                        Reject(c, "The host plays TLD Revamp " + Plugin.Version + ", you " + mod + ". Both need the same version.", Protocol.RejectOther);
-                        return;
-                    }
-                    string pw = r.Remaining > 0 ? r.Str() : "";
-                    string gameBuild = r.Remaining > 0 ? r.Str() : "";
-                    var mods = ModObjects.CheckModList(r);
-                    if (!Identify(c, p, sid, name, out ulong steamId, out bool saved)) return;
-                    if (!Admit(c, p, steamId, pw)) return;
-                    // mods using the multiplayer API must match. Unlike the game's build (announced, not refused): a mod
-                    // object a player can't build, or reads with another record layout, is a broken world for them. What
-                    // the host can send, it offers (ModTransfer: the joiner checks each file against its approved list).
-                    if (mods.Problems.Count > 0)
-                    {
-                        Plugin.Log.LogWarning($"[anomaly] mods differ: {Session.CleanName(name)} refused: {mods.Describe()}");
-                        Reject(c, mods.Describe(), Protocol.RejectOther);
-                        return;
-                    }
-                    if (p == null) { p = new Peer { Conn = c, Id = _nextId++ }; _peers[c.m_HSteamNetConnection] = p; }
-                    p.SteamId = steamId; p.Saved = saved; p.Name = Session.CleanName(name); p.Ready = false; p.GameBuild = gameBuild;
-                    if (!mods.Same)
-                    {
-                        OfferMods(p, mods.Send);
-                        return;
-                    }
-                    // the client now loads the host's world (seed + start car + map) and sends Ready when it stands in it
-                    _w.Reset(); _w.U8(Protocol.Welcome); _w.VarU32((uint)p.Id); _w.I32(Mp.Seed()); _w.U16(Protocol.StateHz);
-                    _w.I32((int)mainscript.s.StartCar); _w.I32(Mp.MapType());
-                    _w.F32(mainscript.s != null ? mainscript.s.GetCurrentT() : 0f);   // world time: a joiner must not land at dawn in the host's dusk
-                    _w.F32(savedatascript.s.data.sandstormLastTime); _w.F32(savedatascript.s.data.sandstormNextTime);   // E5: the storm schedule rides along
-                    GameMode.Write(_w);   // the host's game mode: the joiner plays by it (GameMode)
-                    T.Send(c, _w, SteamTransport.SendReliable);
-                    break;
-                }
-                case Protocol.SpotReq:
-                {
-                    // a joiner whose world is loaded asks where to stand: next to the host (4 m to its right), not at the
-                    // world's start — the host may be 50 km down the road (v0.65.35). Off, or a dedicated server: the start.
-                    if (p == null) return;
-                    var pl = mainscript.s != null ? mainscript.s.player : null;
-                    bool back = PlayerSave.ServerSpot(p.SaveId, out double bx, out double bz);   // a returning player: where they left
-                    bool has = back || (JoinAtHost && !DedicatedServer.Enabled && pl != null);
-                    _w.Reset(); _w.U8(Protocol.JoinSpot); _w.U8((byte)(has ? 1 : 0));
-                    if (back) { _w.F64(bx); _w.F64(bz); }
-                    else if (has)
-                    {
-                        var hg = Mp.LocalGlobal(); float yaw = Mp.LocalYaw() * Mathf.Deg2Rad;
-                        _w.F64(hg.x + Math.Cos(yaw) * 4.0); _w.F64(hg.z - Math.Sin(yaw) * 4.0);
-                    }
-                    T.Send(c, _w, SteamTransport.SendReliable);
-                    PlayerSave.ServerSendRestore(p.Id, p.SaveId, w => T.Send(c, w, SteamTransport.SendReliable));
-                    break;
-                }
-                case Protocol.Ready:
-                {
-                    if (p == null || p.Ready) return;
-                    p.Ready = true;
-                    // the newcomer learns about everyone (host = id 0), everyone learns about the newcomer.
-                    // Dedicated server: the phantom is not a player — no announcement, no ghost in the list.
-                    if (!DedicatedServer.Enabled) Joined(c, 0, Mp.MySteamId(), Session.MyName());
-                    foreach (var o in _peers.Values) if (o != p && o.Ready) Joined(c, o.Id, o.SteamId, o.Name);
-                    foreach (var o in _peers.Values) if (o != p && o.Ready) Joined(o.Conn, p.Id, p.SteamId, p.Name);
-                    RemotePlayers.Joined(p.Id, p.Name, p.SteamId);
-                    Entities.ServerOnJoin(p.Id);
-                    ModObjects.ServerOnJoin(p.Id);
-                    Notice(p.Name + " joined the game");
-                    if (p.GameBuild != Plugin.GameBuild)
-                    {
-                        // not refused: a test build or a patched copy may still play; but the worlds can differ (buildings)
-                        GameBuildMismatches++;
-                        Plugin.Log.LogWarning($"[anomaly] game build differs: {p.Name} has The Long Drive {(p.GameBuild.Length > 0 ? p.GameBuild : "(unknown)")}, the host {Plugin.GameBuild}");
-                        Notice(p.Name + " has a different version of The Long Drive than the host. Buildings and other parts of the world can differ between you; update the game on both (Steam beta branch).");
-                    }
-                    // what everyone looks like
-                    if (PlayerLook.LocalOutfit(out int sel, out var en, out var col))
-                    {
-                        _w.Reset(); _w.U8(Protocol.OtherOutfit); _w.VarU32(0); PlayerLook.WriteOutfit(_w, sel, en, col);
-                        T.Send(c, _w, SteamTransport.SendReliable);
-                    }
-                    foreach (var o in _peers.Values)
-                        if (o != p && o.Ready && o.Outfit != null)
-                        {
-                            _w.Reset(); _w.U8(Protocol.OtherOutfit); _w.VarU32((uint)o.Id); _w.Bytes(o.Outfit, 0, o.Outfit.Length);
-                            T.Send(c, _w, SteamTransport.SendReliable);
-                        }
-                    break;
-                }
-                case Protocol.State:
-                {
-                    if (p == null || !p.Ready) return;
-                    ushort seq = r.U16(); double stamp = Protocol.ReadStamp(r); var pos = Protocol.ReadPos(r); float yaw = Protocol.ReadYaw(r);
-                    Protocol.ReadSeat(r, out uint seatNet, out int seatIdx, out var foot);
-                    if (r.Bad) return;
-                    if (!Plausibility.PlayerState(p.Id, p.Name, pos, seatNet != 0, foot.Net != 0)) return;
-                    p.Pos = pos; p.Yaw = yaw; p.Seq = seq; p.Stamp = stamp; p.HasPos = true; p.SeatNet = seatNet; p.SeatIdx = seatIdx; p.Foot = foot;
-                    HitCheck.Record(p.Id, pos);
-                    RemotePlayers.State(p.Id, seq, pos, yaw, seatNet, seatIdx, stamp, foot);
-                    // relayed in Tick by interest tier
-                    break;
-                }
-                case Protocol.Pose:
-                {
-                    if (p == null || !p.Ready || !p.HasPos) return;
-                    int start = r.Pos, len = r.Remaining;
-                    var pose = PlayerLook.ReadPose(r);
-                    if (pose == null) return;
-                    RemotePlayers.Pose(p.Id, pose);
-                    // limbs only matter to players who can see them
-                    _w.Reset(); _w.U8(Protocol.OtherPose); _w.VarU32((uint)p.Id); _w.Bytes(r.Buf, start, len);
-                    var host = Mp.LocalGlobal();
-                    foreach (var o in _peers.Values)
-                    {
-                        if (o == p || !o.Ready) continue;
-                        var v = o.HasPos ? o.Pos : host;
-                        double dx = v.x - p.Pos.x, dz = v.z - p.Pos.z;
-                        if (dx * dx + dz * dz > PlayerLook.PoseRangeM * PlayerLook.PoseRangeM) continue;
-                        Queue(o, _w);
-                        PosesRelayed++;
-                    }
-                    break;
-                }
-                case Entities.Share: case Entities.State: case Entities.Claim: case Entities.PartOff: case Entities.Resync: case Entities.Edit: case Entities.ShotgunIn: case Entities.PushIn:
-                case Entities.RemoveItem: case Entities.SleepSync: case Entities.ContactImpulse: case Entities.DetachReq: case Entities.AttachSync: case Entities.AttachReq: case Entities.CensusAsk: case Entities.CensusReply: case Entities.DetachSync: case PlayerCombat.PlayerDamage: case Entities.ShotFx: case Entities.ExplodeReq: case Entities.ExplosionFx: case Entities.PlayerSound: case Entities.BreakHit: case Entities.BreakFx: case Entities.AiState: case Entities.AiSound: case Entities.PoiUsable:
-                case Entities.RabbitState: case Entities.RabbitFx:
-                case Entities.CrashClaim: case Entities.CrashRelease: case Entities.Refetch: case Entities.HandoverState: case Entities.PoiCensus: case Entities.Worn: case Entities.MemberGone:
-                    // one path for everything from players: the host's own messages enter ServerReceive directly
-                    if (p != null && p.Ready) { r.Pos = 0; r.U8(); Entities.ServerReceive(p.Id, type, r); }
-                    break;
-                case ModTransfer.ModFetch: if (p != null && !p.Ready) ModFetchFrom(p, r); break;   // a joiner getting a mod, before its world
+                case Protocol.Hello: MessageHello(c, p, r); return;
+                case Protocol.SpotReq: MessageSpotReq(c, p); return;
+                case Protocol.Ready: MessageReady(c, p, r); return;
+                case Protocol.State: MessageState(p, r); return;
+                case Protocol.Pose: MessagePose(p, r); return;
+                case Entities.Share: case Entities.State: case Entities.CompactState: case Entities.Claim: case Entities.PartOff: case Entities.Resync: case Entities.Edit: case Entities.ShotgunIn: case Entities.PushIn:
+                case Entities.RemoveItem: case Entities.SleepSync: case Entities.ContactImpulse: case Entities.DetachReq: case Entities.AttachSync: case Entities.HitchRequest: case Entities.HitchCommand: case Entities.HitchFreeze: case Entities.HitchFrozen: case Entities.HitchResult: case Entities.AttachReq: case Entities.CensusRepair: case Entities.CensusAsk: case Entities.CensusReply: case Entities.DetachSync: case PlayerCombat.PlayerDamage: case Entities.ShotFx: case Entities.ExplodeReq: case Entities.ExplosionFx: case Entities.PlayerSound: case Entities.BreakHit: case Entities.BreakFx: case Entities.CarTune: case Entities.WorldBreak: case Entities.AiState: case Entities.AiSound: case Entities.PoiUsable:
+                case Protocol.LiveUsable: case Entities.RabbitState: case Entities.RabbitFx: case Entities.IgnitionKey:
+                case Entities.CrashClaim: case Entities.CrashRelease: case Entities.Refetch: case Entities.HandoverState: case Entities.PoiCensus: case Entities.Worn: case Entities.MemberGone: MessageEntities(p, type, r); return;
                 case ModObjects.ModShare: case ModObjects.ModRecord: case ModObjects.ModEdit: case ModObjects.ModRemove: case ModObjects.ModPose:
-                case ModObjects.ModEvent: case ModObjects.ModClaim: case ModObjects.ModClock:
-                    if (p != null && p.Ready) ModObjects.ServerReceive(p.Id, type, r);
-                    break;
-                case Entities.LeaseReq: case Entities.LeaseDone:
-                    // lease traffic is valid before Ready: the gate fires while the client's world is still loading
-                    // (it asked then, was dropped, and its LeaseAsked set would keep it from ever asking again)
-                    if (p != null) { r.Pos = 0; r.U8(); Entities.ServerReceive(p.Id, type, r); }
-                    break;
-                case Protocol.Chat: if (p != null && p.Ready) ChatFrom(p, r); break;
-                case PlayerSave.Record: if (p != null && p.Ready) PlayerSave.ServerRecord(p.Id, p.SaveId, p.Name, r); break;
-                case Reports.ReportChunk: if (p != null && p.Ready) Reports.ServerChunk(p.Id, p.SaveId, p.Name, r); break;
-                case Protocol.Voice: if (p != null && p.Ready) VoiceFrom(p, r); break;
-                case Protocol.Outfit:
-                {
-                    if (p == null || !p.Ready) return;
-                    int start = r.Pos, len = r.Remaining;
-                    if (!PlayerLook.ReadOutfit(r, out int sel, out var en, out var col)) return;
-                    p.Outfit = new byte[len];
-                    Buffer.BlockCopy(r.Buf, start, p.Outfit, 0, len);
-                    RemotePlayers.Outfit(p.Id, sel, en, col);
-                    _w.Reset(); _w.U8(Protocol.OtherOutfit); _w.VarU32((uint)p.Id); _w.Bytes(p.Outfit, 0, len);
-                    foreach (var o in _peers.Values) if (o != p && o.Ready) T.Send(o.Conn, _w, SteamTransport.SendReliable);
-                    break;
-                }
+                case ModObjects.ModEvent: case ModObjects.ModClaim: case ModObjects.ModClock: case ModObjects.ModState: case ModObjects.ModEdited: case ModObjects.ModResync: MessageModObjects(p, type, r); return;
+                case Entities.LeaseReq: case Entities.LeaseDone: MessageLeases(p, type, r); return;
+                case Protocol.Chat: MessageChat(p, r); return;
+                case PlayerSave.Record: MessagePlayerSaveRecord(p, r); return;
+                case Reports.ShareState: MessageReportsShareState(p, r); return;
+                case Reports.ReportChunk: MessageReportsReportChunk(p, r); return;
+                case TelemetryMarks.Message: MessageTelemetryMarksMessage(p, r); return;
+                case Reports.MarkRename: MessageReportsMarkRename(p, r); return;
+                // Object comparison keeps its wire ids reserved when the optional handler is absent.
+                case 105:
+                case 107: MessageDiagnostic(p, type, r); return;
+                case Protocol.Voice: MessageVoice(p, r); return;
+                case Protocol.Outfit: MessageOutfit(p, r); return;
             }
+        }
+
+        private void MessageHello(HSteamNetConnection c, Peer p, NetReader r)
+        {
+            ushort ver = r.U16(); string mod = r.Str(); ulong sid = r.U64(); string name = r.Str();
+            string refusal = JoinChecks.HelloRefusal(r.Bad, ver, mod, Protocol.Version, Plugin.Version, sourceIdentity: true);
+            if (refusal != null)
+            {
+                Plugin.Log.LogWarning($"[anomaly] join refused: {Session.CleanName(name)}: {refusal}");
+                Reject(c, refusal, Protocol.RejectOther);
+                return;
+            }
+            string pw = r.Remaining > 0 ? r.Str() : "";
+            string gameBuild = r.Remaining > 0 ? r.Str() : "";
+            var mods = ModObjects.CheckModList(r);
+            string build = BuildCheck.Read(r);   // after the mod list: older hosts never read it
+            WorldCheckRules.Read(r, out string gameData, out string genPatches);
+            var loaderMods = LoaderModCheck.Read(r);   // last: hosts before this check never read it
+            if (!Identify(c, p, sid, name, out ulong steamId, out bool saved)) return;
+            if (!Admit(c, p, steamId, pw)) return;
+            // mods using the multiplayer API must match. Unlike the game's build (announced, not refused): a mod
+            // object a player can't build, or reads with another record layout, is a broken world for them. What
+            // the host lists the differences; the joiner gets files only from the catalog.
+            if (!mods.Same)
+            {
+                Plugin.Log.LogWarning($"[anomaly] mods differ: {Session.CleanName(name)} refused: {mods.Describe()}");
+                _w.Reset(); _w.U8(Protocol.ModsNeeded);
+                ModsNeeded.Write(_w, Session.MyName(), mods.Needed, mods.Problems);
+                T.Send(c, _w, SteamTransport.SendReliable);
+                Reject(c, mods.Describe(), Protocol.RejectOther);
+                return;
+            }
+            // same version and protocol, other code: the records it decodes can differ (BuildCheck). No mod
+            // download fixes that, so it is checked before entering the world.
+            var bc = BuildCheck.Compare(build, Plugin.BuildIdentity);
+            if (bc == BuildCheck.Result.Differs)
+            {
+                BuildRefused++;
+                Plugin.Log.LogWarning(BuildCheck.AnomalyLine(Session.CleanName(name), bc, build, Plugin.BuildIdentity) + " - refused");
+                Reject(c, BuildCheck.Refusal(Plugin.Version, build, Plugin.BuildIdentity), Protocol.RejectOther);
+                return;
+            }
+            if (BuildCheck.RefuseUnknown(bc, mod, Plugin.Version))
+            {
+                BuildRefused++;
+                Plugin.Log.LogWarning(BuildCheck.AnomalyLine(Session.CleanName(name), bc, build, Plugin.BuildIdentity) + " - other version, refused");
+                Reject(c, JoinChecks.HelloRefusal(false, ver, mod, Protocol.Version, Plugin.Version), Protocol.RejectOther);
+                return;
+            }
+            // TLD Loader mods: their items are shared as game items, right only when both have the same mods.
+            // Before the world check: a mod patching the generators is named here, not as "other generator patches".
+            string loader = LoaderModCheck.Refusal(loaderMods == null ? null : LoaderModCheck.Differences(ModHost.JoinList(), loaderMods));
+            if (loader != null)
+            {
+                if (ModHost.MustMatch)
+                {
+                    ModHost.JoinsRefused++;
+                    Plugin.Log.LogWarning($"[anomaly] TLD Loader mods differ: {Session.CleanName(name)} refused: {loader}");
+                    Reject(c, loader, Protocol.RejectOther);
+                    return;
+                }
+                ModHost.JoinsAdmittedDiffering++;
+                Plugin.Log.LogWarning($"[anomaly] TLD Loader mods differ: {Session.CleanName(name)} admitted (Mods.LoaderModsMustMatch off): {loader}");
+            }
+            // every machine generates the world itself: another game, or other mods patching the generators, give
+            // another world. The patches only once the API mods match: a missing mod is listed first.
+            string world = WorldCheck.Check(gameBuild, gameData, genPatches, comparePatches: mods.Same);
+            if (world != null)
+            {
+                Reject(c, world, Protocol.RejectOther);
+                return;
+            }
+            if (p == null) { p = new Peer { Conn = c, Id = _nextId++ }; _peers[c.m_HSteamNetConnection] = p; }
+            TelemetryPrivacy.Identity(steamId);
+            if (SteamTransport.SteamReady && steamId != 0) Session.Persona(new Steamworks.CSteamID(steamId));
+            p.SteamId = steamId; p.Saved = saved; p.Name = Session.CleanName(name); p.Ready = false; p.GameBuild = gameBuild; p.BuildHash = build;
+            p.ReportAccount = SteamCompat.RemoteSteamId(c, out _);
+            // the client now loads the host's world (seed + start car + map) and sends Ready when it stands in it
+            if (!DedicatedServer.Enabled) Joined(c, 0, Mp.MySteamId(), Session.MyName());
+            _w.Reset(); _w.U8(Protocol.Welcome); _w.VarU32((uint)p.Id); _w.I32(Mp.Seed()); _w.U16(Protocol.StateHz);
+            _w.I32((int)mainscript.s.StartCar); _w.I32(Mp.MapType());
+            _w.F32(mainscript.s != null ? mainscript.s.GetCurrentT() : 0f);   // world time: a joiner must not land at dawn in the host's dusk
+            _w.F32(savedatascript.s.data.sandstormLastTime); _w.F32(savedatascript.s.data.sandstormNextTime);   // E5: the storm schedule rides along
+            GameMode.Write(_w);   // the host's game mode: the joiner plays by it (GameMode)
+            _w.Str(SessionLog.Sid); _w.F64(Time.realtimeSinceStartupAsDouble); _w.Str(SessionLog.SessionDate);
+            SessionSettings.Write(_w);
+            // The host's terrain mode is the LAST byte of Welcome, so the protocol 50 settings snapshot
+            // keeps its exact place in the message (protocol 51).
+            _w.U8(TerrainModeSync.HostModeFor(WorldGen.TerrainChoice.Active));
+            T.Send(c, _w, SteamTransport.SendReliable);
+        }
+
+        private void MessageSpotReq(HSteamNetConnection c, Peer p)
+        {
+            // a joiner whose world is loaded asks where to stand: next to the host (4 m to its right), not at the
+            // world's start — the host may be 50 km down the road (v0.65.35). Off, or a dedicated server: the start.
+            if (p == null) return;
+            var pl = mainscript.s != null ? mainscript.s.player : null;
+            bool back = PlayerSave.ServerSpot(p.SaveId, out double bx, out double bz);   // a returning player: where they left
+            bool has = back || (JoinAtHost && !DedicatedServer.Enabled && pl != null);
+            _w.Reset(); _w.U8(Protocol.JoinSpot); _w.U8((byte)(has ? 1 : 0));
+            if (back) { _w.F64(bx); _w.F64(bz); }
+            else if (has)
+            {
+                var hg = Mp.LocalGlobal(); float yaw = Mp.LocalYaw() * Mathf.Deg2Rad;
+                _w.F64(hg.x + Math.Cos(yaw) * 4.0); _w.F64(hg.z - Math.Sin(yaw) * 4.0);
+            }
+            T.Send(c, _w, SteamTransport.SendReliable);
+            PlayerSave.ServerSendRestore(p.Id, p.SaveId, w => T.Send(c, w, SteamTransport.SendReliable));
+        }
+
+        private void MessageReady(HSteamNetConnection c, Peer p, NetReader r)
+        {
+            if (p == null || p.Ready) return;
+            // The joiner was admitted before it was ready: a settings change published while it was loading
+            // its world never reached it. It gets the current snapshot now, before it starts playing.
+            SendSessionSettingsTo(p);
+            p.Ready = true;
+            // the newcomer learns about everyone (host = id 0), everyone learns about the newcomer.
+            // Dedicated server: the phantom is not a player — no announcement, no ghost in the list.
+            if (!DedicatedServer.Enabled) Joined(c, 0, Mp.MySteamId(), Session.MyName());
+            foreach (var o in _peers.Values) if (o != p && o.Ready) Joined(c, o.Id, o.SteamId, o.Name);
+            foreach (var o in _peers.Values) if (o != p && o.Ready) Joined(o.Conn, p.Id, p.SteamId, p.Name);
+            RemotePlayers.Joined(p.Id, p.Name, p.SteamId);
+            Entities.ServerOnJoin(p.Id);
+            if (r.Remaining > 0 && r.U8() == 1)
+            {
+                var at = Protocol.ReadPos(r);
+                if (!r.Bad) Entities.ServerJoinLoading(p.Id, at);
+            }
+            ModObjects.ServerOnJoin(p.Id);
+            Notice(p.Name + " joined the game");
+            if (p.GameBuild != Plugin.GameBuild)
+            {
+                // older joiners may not have supplied a world hash: the worlds can differ (buildings)
+                GameBuildMismatches++;
+                Plugin.Log.LogWarning($"[anomaly] game build differs: {p.Name} has The Long Drive {(p.GameBuild.Length > 0 ? p.GameBuild : "(unknown)")}, the host {Plugin.GameBuild}");
+                Notice(p.Name + " has a different version of The Long Drive than the host. Buildings and other parts of the world can differ between you; update the game on both (Steam beta branch).");
+            }
+            var bres = BuildCheck.Compare(p.BuildHash, Plugin.BuildIdentity);
+            if (bres != BuildCheck.Result.Same)
+            {
+                // a joiner from before the check (no hash), or a different build let in with BuildCheck.Refuse off
+                BuildMismatches++;
+                Plugin.Log.LogWarning(BuildCheck.AnomalyLine(p.Name, bres, p.BuildHash, Plugin.BuildIdentity));
+                Notice(BuildCheck.Announcement(p.Name, bres));
+            }
+            // what everyone looks like
+            if (PlayerLook.LocalOutfit(out int sel, out var en, out var col))
+            {
+                _w.Reset(); _w.U8(Protocol.OtherOutfit); _w.VarU32(0); PlayerLook.WriteOutfit(_w, sel, en, col);
+                T.Send(c, _w, SteamTransport.SendReliable);
+            }
+            foreach (var o in _peers.Values)
+                if (o != p && o.Ready && o.Outfit != null)
+                {
+                    _w.Reset(); _w.U8(Protocol.OtherOutfit); _w.VarU32((uint)o.Id); _w.Bytes(o.Outfit, 0, o.Outfit.Length);
+                    T.Send(c, _w, SteamTransport.SendReliable);
+                }
+        }
+
+        private void MessageState(Peer p, NetReader r)
+        {
+            if (p == null || !p.Ready) return;
+            ushort seq = r.U16(); double stamp = Protocol.ReadStamp(r); var pos = Protocol.ReadPos(r); float yaw = Protocol.ReadYaw(r);
+            Protocol.ReadSeat(r, out uint seatNet, out int seatIdx, out var foot);
+            if (r.Bad) return;
+            if (!Plausibility.PlayerState(p.Id, p.Name, pos, seatNet != 0, foot.Net != 0)) return;
+            p.Pos = pos; p.Yaw = yaw; p.Seq = seq; p.Stamp = stamp; p.HasPos = true; p.SeatNet = seatNet; p.SeatIdx = seatIdx; p.Foot = foot;
+            HitCheck.Record(p.Id, pos);
+            RemotePlayers.State(p.Id, seq, pos, yaw, seatNet, seatIdx, stamp, foot);
+            // relayed in Tick by interest tier
+        }
+
+        private void MessagePose(Peer p, NetReader r)
+        {
+            if (p == null || !p.Ready || !p.HasPos) return;
+            int start = r.Pos, len = r.Remaining;
+            var pose = PlayerLook.ReadPose(r);
+            if (pose == null) return;
+            RemotePlayers.Pose(p.Id, pose);
+            // limbs only matter to players who can see them
+            _w.Reset(); _w.U8(Protocol.OtherPose); _w.VarU32((uint)p.Id); _w.Bytes(r.Buf, start, len);
+            var host = Mp.LocalGlobal();
+            foreach (var o in _peers.Values)
+            {
+                if (o == p || !o.Ready) continue;
+                var v = o.HasPos ? o.Pos : host;
+                double dx = v.x - p.Pos.x, dz = v.z - p.Pos.z;
+                if (dx * dx + dz * dz > PlayerLook.PoseRangeM * PlayerLook.PoseRangeM) continue;
+                Queue(o, _w);
+                PosesRelayed++;
+            }
+        }
+
+        private void MessageEntities(Peer p, byte type, NetReader r)
+        {
+            // one path for everything from players: the host's own messages enter ServerReceive directly
+            if (p != null && p.Ready) { r.Pos = 0; r.U8(); Entities.ServerReceive(p.Id, type, r); }
+        }
+
+        private void MessageModObjects(Peer p, byte type, NetReader r)
+        {
+            if (p != null && (p.Ready || type == ModObjects.ModClock && p.Id > 0)) ModObjects.ServerReceive(p.Id, type, r);
+        }
+
+        private void MessageLeases(Peer p, byte type, NetReader r)
+        {
+            // lease traffic is valid before Ready: the gate fires while the client's world is still loading
+            // (it asked then, was dropped, and its LeaseAsked set would keep it from ever asking again)
+            if (p != null) { r.Pos = 0; r.U8(); Entities.ServerReceive(p.Id, type, r); }
+        }
+
+        private void MessageChat(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) ChatFrom(p, r);
+        }
+
+        private void MessagePlayerSaveRecord(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) PlayerSave.ServerRecord(p.Id, p.SaveId, p.Name, r);
+        }
+
+        private void MessageReportsShareState(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) Reports.ServerConsent(p.Id, r);
+        }
+
+        private void MessageReportsReportChunk(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) Reports.ServerChunk(p.Id, p.ReportAccount, p.Name, r);
+        }
+
+        private void MessageTelemetryMarksMessage(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) MarkRequest(p.Id, p.SaveId, r);
+        }
+
+        private void MessageReportsMarkRename(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) Reports.ServerRename(p.Id, r);
+        }
+
+        private void MessageDiagnostic(Peer p, byte type, NetReader r)
+        {
+            if (p != null && p.Ready) DiagnosticMessage?.Invoke(this, p.Id, type, r);
+        }
+
+        private void MessageVoice(Peer p, NetReader r)
+        {
+            if (p != null && p.Ready) VoiceFrom(p, r);
+        }
+
+        private void MessageOutfit(Peer p, NetReader r)
+        {
+            if (p == null || !p.Ready) return;
+            int start = r.Pos, len = r.Remaining;
+            if (!PlayerLook.ReadOutfit(r, out int sel, out var en, out var col)) return;
+            p.Outfit = new byte[len];
+            Buffer.BlockCopy(r.Buf, start, p.Outfit, 0, len);
+            RemotePlayers.Outfit(p.Id, sel, en, col);
+            _w.Reset(); _w.U8(Protocol.OtherOutfit); _w.VarU32((uint)p.Id); _w.Bytes(p.Outfit, 0, len);
+            foreach (var o in _peers.Values) if (o != p && o.Ready) T.Send(o.Conn, _w, SteamTransport.SendReliable);
         }
 
         private void Joined(HSteamNetConnection to, int id, ulong sid, string name)
@@ -706,13 +772,13 @@ namespace TLDRevamp.Net
         {
             if (!_peers.TryGetValue(c.m_HSteamNetConnection, out var p)) return;
             _peers.Remove(c.m_HSteamNetConnection);
+            DiagnosticPeerLeft?.Invoke(this, p.Id);
             RemotePlayers.Left(p.Id);
             HitCheck.Forget(p.Id);
             PlayerSave.ServerOnLeave(p.Id, p.SaveId);   // before the hand-over: their pocket leaves the world with them
             Entities.ServerOnLeave(p.Id);
             Plausibility.Forget(p.Id);
             ModObjects.ServerOnLeave(p.Id);
-            ModsForgetPeer(p.Id);
             Reports.ServerLeft(p.Id);
             _w.Reset(); _w.U8(Protocol.PlayerLeft); _w.VarU32((uint)p.Id);
             foreach (var o in _peers.Values) if (o.Ready) T.Send(o.Conn, _w, SteamTransport.SendReliable);
@@ -732,7 +798,7 @@ namespace TLDRevamp.Net
             if (!DedicatedServer.Enabled) HitCheck.Record(0, host);
             float hostYaw = Mp.LocalYaw();
             double hostStamp = Time.realtimeSinceStartupAsDouble;
-            Entities.LocalSeat(out uint hostSeatNet, out int hostSeatIdx);
+            EntitySeats.LocalSeat(out uint hostSeatNet, out int hostSeatIdx);
             Entities.LocalFooting(out var hostFoot);
             _seq++;
             _tick++;
@@ -796,10 +862,28 @@ namespace TLDRevamp.Net
             TierSends[tier]++;
         }
 
-        internal void SendToPlayer(int id, NetWriter w, bool reliable)
+        /// Ready players, with their position if known (Entities.RelayInterest).
+        internal struct PeerSpot { public int Id; public bool HasPos; public Vector3d Pos; }
+        internal void ReadySpots(List<PeerSpot> into)
+        {
+            into.Clear();
+            foreach (var o in _peers.Values) if (o.Ready) into.Add(new PeerSpot { Id = o.Id, HasPos = o.HasPos, Pos = o.Pos });
+        }
+
+        /// The player on a connection (NetMeter), -1 if none.
+        internal int PlayerOfConn(uint conn) => _peers.TryGetValue(conn, out var p) ? p.Id : -1;
+
+        internal bool SendToPlayer(int id, NetWriter w, bool reliable)
         {
             foreach (var o in _peers.Values)
-                if (o.Id == id && o.Ready) { if (reliable) T.Send(o.Conn, w, SteamTransport.SendReliable); else Queue(o, w); return; }
+                if (o.Id == id && o.Ready) { if (reliable) return T.Send(o.Conn, w, SteamTransport.SendReliable); Queue(o, w); return true; }
+            return false;
+        }
+
+        internal bool SendReport(int id, NetWriter w)
+        {
+            foreach (var p in _peers.Values) if (p.Id == id && p.Ready) return T.SendBackground(p.Conn, w);
+            return false;
         }
 
         /// To every ready player except `except`; with `near`, only players within `range` metres of it.
@@ -858,6 +942,13 @@ namespace TLDRevamp.Net
             pos = default; return false;
         }
 
+        /// Ready players seated in shared object `net` (from their player states): id, seat index.
+        internal void SeatedIn(uint net, List<KeyValuePair<int, int>> into)
+        {
+            into.Clear();
+            foreach (var o in _peers.Values) if (o.Ready && o.HasPos && o.SeatNet == net) into.Add(new KeyValuePair<int, int>(o.Id, o.SeatIdx));
+        }
+
         internal void ReadyPeers(List<KeyValuePair<int, Vector3d>> into)
         {
             into.Clear();
@@ -875,30 +966,41 @@ namespace TLDRevamp.Net
         /// every far player's stored copy where the car was when it last came near them: arriving there showed a parked
         /// ghost of a car that was 50 km away, and their save kept it there. ~60 bytes per car per 5 s per player.
         public static float CarBeyondInterval = 5f;
-        public static bool CarTiers = true;   // A/B: false = every state to everyone within CarFarM (before v0.57.89)
         public long CarStatesSent, CarStatesThinned;
         public readonly long[] CarTierSends = new long[4];
-        internal void SendCarState(NetWriter w, int except, uint net, Vector3d pos, bool force)
+        internal void SendCreatureState(NetWriter w, int except, uint net, Vector3d pos)
+        {
+            foreach (var o in _peers.Values)
+                if (o.Ready && o.Id != except && Entities.CreatureVisible(o.Id, net, o.HasPos, o.Pos, pos)) Queue(o, w);
+        }
+
+        internal void SendCarState(NetWriter w, int except, uint net, Vector3d pos, bool force, bool reliable = false, bool fullRate = false)
         {
             float now = Time.realtimeSinceStartup;
             foreach (var o in _peers.Values)
             {
                 if (!o.Ready || o.Id == except) continue;
+                if (!Entities.PoseReceiverDue(o.Id, net, o.HasPos, o.Pos, pos, force, now,
+                    o.LastCarState.TryGetValue(net, out float sent) ? sent : double.NegativeInfinity)) continue;
                 int tier = 0;
                 if (o.HasPos)
                 {
                     double dx = o.Pos.x - pos.x, dz = o.Pos.z - pos.z, d2 = dx * dx + dz * dz;
                     tier = d2 < CarNearM * CarNearM ? 0 : d2 < CarMidM * CarMidM ? 1 : d2 < CarFarM * CarFarM ? 2 : 3;
                 }
-                if (tier == 3 && !CarTiers && !force) continue;   // A/B: the old cut-off
-                if (CarTiers && tier > 0 && !force)
+                // Compact animals and limb-only movement kept every pose before interest filtering.
+                // Preserve that cadence for relevant viewers; it is not a far-store maintenance requirement.
+                bool forceHere = force || fullRate && (tier < 3);
+                if (tier == 3 && false && !forceHere) continue;   // A/B: the old cut-off
+                if (tier > 0 && !forceHere)
                 {
                     float iv = tier == 1 ? CarMidInterval : tier == 2 ? CarFarInterval : CarBeyondInterval;
                     // states arrive ~50 ms apart with jitter: due a little early rather than a whole state late
                     if (o.LastCarState.TryGetValue(net, out float last) && now - last < iv - 0.025f) { CarStatesThinned++; continue; }
                 }
                 o.LastCarState[net] = now;
-                Queue(o, w);
+                if (reliable) T.Send(o.Conn, w, SteamTransport.SendReliable);
+                else Queue(o, w);
                 CarStatesSent++; CarTierSends[tier]++;
             }
         }
@@ -917,7 +1019,7 @@ namespace TLDRevamp.Net
                    ",\"skipped\":" + StatesSkipped + ",\"tiers\":[" + TierSends[0] + "," + TierSends[1] + "," + TierSends[2] + "]" +
                    ",\"carStatesSent\":" + CarStatesSent + ",\"carStatesThinned\":" + CarStatesThinned + ",\"carTiers\":[" + CarTierSends[0] + "," + CarTierSends[1] + "," + CarTierSends[2] + "," + CarTierSends[3] + "]" +
                    ",\"rejected\":" + Rejected + ",\"bytesIn\":" + T.BytesIn + ",\"bytesOut\":" + T.BytesOut + ",\"msgIn\":" + T.MessagesIn +
-                   ",\"msgOut\":" + T.MessagesOut + ",\"sendErrors\":" + T.SendErrors + ",\"last\":" + Json.Str(T.LastEvent) + "}";
+                   ",\"msgOut\":" + T.MessagesOut + ",\"sendErrors\":" + T.SendErrors + ",\"sendQueued\":" + T.Outbox.Queued + ",\"sendFlushed\":" + T.Outbox.Flushed + ",\"last\":" + Json.Str(T.LastEvent) + "}";
         }
 
         public void Dispose() => T.Dispose();
@@ -925,14 +1027,39 @@ namespace TLDRevamp.Net
 
     public sealed partial class MpClient : IDisposable
     {
+        internal static Action<byte, NetReader> DiagnosticMessage;
         public readonly SteamTransport T;
-        public readonly BotMotion Bot;   // null = the local player
+        internal interface IClientController
+        {
+            string Name { get; }
+            bool Silent { get; }
+            Vector3d Position { get; }
+            float Yaw { get; }
+            uint SeatNet { get; }
+            int SeatIndex { get; }
+            bool Wants(byte type);
+            void Receive(byte type, NetReader reader);
+            void Tick(int myId);
+        }
+        internal Action ControllerStateSent;
+        internal IClientController Player;       // a player bot (PlayerBotCore): its own moves, seat and claims instead of Bot's circle
+        internal string JoinAddress;     // joined by IP: where (a player bot made in this game joins the same way)
         public int MyId = -1;
         public int ServerSeed;
         public string RejectReason;
         public byte RejectCode;
-        public string Password = "";
+        private string _password = "";
+
+        /// The password sent to the host. Cleaned on the way in, so every route into it behaves the same
+        /// (the panel, the join-by-address path, the join-by-friend path and the dedicated server).
+        public string Password
+        {
+            get { return _password; }
+            set { _password = SessionSettingsRules.CleanPassword(value); }
+        }
+
         public ulong HostSteamId;
+        internal string HostName;
         public bool Lost;   // the connection closed (host left, kicked, network)
         public static float ServerWorldTime = -1f;
         public static float StormLast = -1f, StormNext = -1f;
@@ -942,46 +1069,47 @@ namespace TLDRevamp.Net
         private bool _helloSent;
         private float _sendAcc;
         private ushort _seq;
-        private Vector3d _botPos;
-        private float _botYaw;
         private int _outfitHash;
         private float _outfitCheck;
         public long PosesIn;
-        // load-test bots that drive (Mp.BotCars): the shared car and its state stream
-        public byte[] ItemRecord; private bool _itemShared; private uint _itemNet, _itemEpoch; private ushort _itemSeq;
-        private readonly List<KeyValuePair<double, Vector3d>> _itemHistP = new List<KeyValuePair<double, Vector3d>>();
-        private readonly List<Quaternion> _itemHistQ = new List<Quaternion>();
-        public byte[] CarRecord; private bool _carShared; private uint _carNet, _carEpoch; private ushort _carSeq; private Vector3d _carPrev; private double _carPrevT; private bool _carHasPrev;
-        private Vector3d _gA, _gB; private bool _gSeg;   // ground under the bot's path: a sample behind, one 3 m ahead
         private bool _readySent;
         private float _loadStarted = -1f, _worldSeenAt = -1f;
         private int _spotState; private float _spotAt;   // 0 ask, 1 asked, 2 placing, 3 done (Ready may go)
         public static long JoinPlaced; public static string JoinSpotLast = "";
         private readonly NetWriter W2 = new NetWriter();
         public bool Ready => _readySent;
+        internal bool ConnectedToHost => _helloSent;
+        internal bool SpotPlaced => _spotState == 3;
+        internal bool WorldLoaded => _loadStarted >= 0 && !Mp.HostWorldLoad && DataFromMenuScript.s != null && !DataFromMenuScript.s.mainmenu && !DataFromMenuScript.s.load && mainscript.s != null && mainscript.s.player != null && mainscript.s.player.loadedmove && menuhandler.s != null && menuhandler.s.currentMainMap != null && menuhandler.s.currentMainMap.firstRun && Mp.Seed() == ServerSeed;
 
-        public MpClient(SteamTransport transport, BotMotion bot)
+        internal MpClient(SteamTransport transport, IClientController controller)
         {
-            Bot = bot;
+            Player = controller;
             T = transport;
             _conn = T.Connections[0];
-            T.Connected = _ => SendHello();
+            T.Connected = _ => { if (Player == null) SessionLog.JoinStage("connect"); SendHello(); };
             T.Message = OnTransport;
-            T.Disconnected = _ => { Lost = true; if (RejectReason == null) RejectReason = "Lost connection to the host."; };
+            T.Disconnected = _ => { Lost = true; if (RejectReason == null) RejectReason = JoinChecks.LostReason(T.LastEndUnreached, T.LastEnd); };
         }
 
         /// Tests (tools/oct17.py): the Hello claims this Steam ID instead of this machine's own (a forged identity).
-        public static ulong TestClaimSteamId;
+
 
         private void SendHello()
         {
             if (_helloSent) return;
             _helloSent = true;
-            _w.Reset(); _w.U8(Protocol.Hello); _w.U16(Protocol.Version); _w.Str(Plugin.Version); _w.U64(TestClaimSteamId != 0 ? TestClaimSteamId : Mp.MySteamId());
-            _w.Str(Bot != null ? "bot" : Session.MyName());
-            _w.Str(Password ?? "");
+            _w.Reset(); _w.U8(Protocol.Hello); _w.U16(Protocol.Version); _w.Str(Plugin.Version); _w.U64((DevHooks.ClaimSteamId?.Invoke() ?? 0) is ulong claimed && claimed != 0 ? claimed : Mp.MySteamId());
+            _w.Str(Player != null ? Player.Name : Session.MyName());
+            // The password goes on the wire cleaned, whatever route it took to get here: the host's side is
+            // cleaned when it is stored, so a raw value here would never match and the joiner would be told
+            // the password is wrong for typing exactly what the host set.
+            _w.Str(SessionSettingsRules.CleanPassword(Password));
             _w.Str(Plugin.GameBuild);   // the game's own build: compared by the host (a mismatch is announced, not refused)
             ModObjects.WriteModList(_w);   // mods using the multiplayer API: must match the host's (ids, versions, file hashes)
+            _w.Str(Plugin.BuildIdentity);   // this DLL's own build: other code under the same version is refused (BuildCheck)
+            WorldCheck.Write(_w);   // what the world is generated from here: the game's data files, other mods' generator patches
+            LoaderModCheck.Write(_w, ModHost.JoinList());   // TLD Loader mods: must match the host's (ids, versions, DLL hashes)
             T.Send(_conn, _w, SteamTransport.SendReliable);
         }
 
@@ -992,62 +1120,18 @@ namespace TLDRevamp.Net
         public static float HostSilentNoticeS = 5f;
         private void SilenceCheck()
         {
-            if (Bot != null || !Ready || _heardAt <= 0f || _silentShown || HostSilentNoticeS <= 0f) return;
+            if (Player != null || !Ready || _heardAt <= 0f || _silentShown || HostSilentNoticeS <= 0f) return;
             if (Time.realtimeSinceStartup - _heardAt < HostSilentNoticeS) return;
             _silentShown = true;
             Session.Show(1, "", "The host isn't responding...");
         }
 
-        /// Test (`mp stall <s>`): what a Wi-Fi stall looks like from here — every message from the host held for that long,
-        /// then handled all at once, in order (the stall in twocars A, 2026-10-08: ~1 s without states on the laptop).
-        public static float StallUntil;
-        public static long StalledMessages;
-        private readonly Queue<byte[]> _stalled = new Queue<byte[]>();
-        private readonly NetReader _replay = new NetReader();
-        /// Test (`mp lag <ms>`): a lasting extra delay on every message from the host (a new, longer route), in order;
-        /// 0 ends it (what is queued still comes when due).
-        public static float LagS;
-        public static long LaggedMessages;
-        private readonly Queue<KeyValuePair<float, byte[]>> _lagged = new Queue<KeyValuePair<float, byte[]>>();
-        private void OnTransport(HSteamNetConnection c, NetReader r)
+        private void OnTransport(HSteamNetConnection connection, NetReader reader)
         {
-            if (Time.realtimeSinceStartup < StallUntil)
-            {
-                var b = new byte[r.Remaining]; Array.Copy(r.Buf, r.Pos, b, 0, b.Length);
-                _stalled.Enqueue(b); StalledMessages++;
-                return;
-            }
-            ReplayStalled(c);
-            if (LagS > 0f || _lagged.Count > 0)
-            {
-                var b = new byte[r.Remaining]; Array.Copy(r.Buf, r.Pos, b, 0, b.Length);
-                _lagged.Enqueue(new KeyValuePair<float, byte[]>(Time.realtimeSinceStartup + LagS, b)); LaggedMessages++;
-                return;
-            }
-            OnMessage(c, r);
+            if (DevHooks.ClientMessage?.Invoke(this, reader) ?? false) return;
+            OnMessage(connection, reader);
         }
-
-        private void ReleaseLagged(HSteamNetConnection c)
-        {
-            float now = Time.realtimeSinceStartup;
-            while (_lagged.Count > 0 && _lagged.Peek().Key <= now)
-            {
-                var b = _lagged.Dequeue().Value;
-                _replay.Load(b.Length); Array.Copy(b, 0, _replay.Buf, 0, b.Length);
-                try { OnMessage(c, _replay); } catch (Exception e) { Plugin.Log.LogError("net message handler (lagged): " + e); }
-            }
-        }
-
-        private void ReplayStalled(HSteamNetConnection c)
-        {
-            while (_stalled.Count > 0)
-            {
-                var b = _stalled.Dequeue();
-                _replay.Load(b.Length); Array.Copy(b, 0, _replay.Buf, 0, b.Length);
-                try { OnMessage(c, _replay); } catch (Exception e) { Plugin.Log.LogError("net message handler (replayed): " + e); }
-            }
-        }
-
+        internal void DeliverObservedMessage(NetReader reader) => OnMessage(_conn, reader);
         private readonly NetReader _sub = new NetReader();
         public static long BatchSubErrors;
         private void OnMessage(HSteamNetConnection c, NetReader r)
@@ -1055,237 +1139,251 @@ namespace TLDRevamp.Net
             _heardAt = Time.realtimeSinceStartup;
             if (_silentShown) { _silentShown = false; Session.Show(1, "", "The host is back."); }
             byte type = r.U8();
+            if (Player != null && Player.Wants(type)) { Player.Receive(type, r); return; }
             if (type == Protocol.Batch)
             {
                 // the server's per-tick bundle: each message as if it came alone (a message's handler may read to its end)
                 while (r.Remaining > 0 && !r.Bad)
                 {
+                    int at = r.Pos;
                     int n = (int)r.VarU32();
                     if (r.Bad || n <= 0 || n > r.Remaining) break;
                     _sub.Load(n); System.Buffer.BlockCopy(r.Buf, r.Pos, _sub.Buf, 0, n); r.Pos += n;
                     if (_sub.Buf[0] == Protocol.Batch) continue;   // never nested
+                    byte subType = _sub.Buf[0]; long t0 = NetMeter.Now();
                     // one bad message is dropped, not the rest of the bundle (the transport's own guard is per Steam message)
                     try { OnMessage(c, _sub); }
                     catch (Exception e) { BatchSubErrors++; if (BatchSubErrors <= 20) Plugin.Log.LogError($"net message handler (in a batch, {BatchSubErrors} so far): " + e); }
+                    NetMeter.Received(subType, r.Buf, r.Pos - n, n, r.Pos - at, c.m_HSteamNetConnection, t0, T.ServerSide);
                 }
                 return;
             }
             switch (type)
             {
-                case Protocol.Welcome:
-                {
-                    MyId = (int)r.VarU32(); ServerSeed = r.I32(); r.U16(); int car = r.I32(), map = r.I32();
-                    ServerWorldTime = !r.Bad ? r.F32() : -1f;   // -1: an old server without the field
-                    StormLast = !r.Bad ? r.F32() : -1f; StormNext = !r.Bad ? r.F32() : -1f;
-                    if (!Entities.Finite(ServerWorldTime)) ServerWorldTime = -1f;   // infinity passed the `>= 0` checks
-                    if (!Entities.Finite(StormLast) || !Entities.Finite(StormNext)) StormLast = StormNext = -1f;
-                    var hostMode = !r.Bad && r.Remaining >= 16 ? GameMode.Read(r) : default;
-                    _outfitCheck = 99f;
-                    if (Bot != null) { _readySent = true; W2.Reset(); W2.U8(Protocol.Ready); T.Send(_conn, W2, SteamTransport.SendReliable); break; }
-                    if (map != Mp.MapType()) { RejectReason = "the host plays map type " + map + ", you " + Mp.MapType() + " — change it in the game mode settings"; break; }
-                    // load the host's world: a fresh game with its seed and start car (the connection survives the scene
-                    // load); the host owns the save, so this world never autosaves
-                    TestSafety.InHostWorld = true;
-                    GameMode.TakeHost(hostMode);   // before the world loads: survival, enemies, biome as the host has them
-                    RemotePlayers.Clear();
-                    Entities.ClientWorldReload();
-                    DataFromMenuScript.s.seed = ServerSeed;
-                    DataFromMenuScript.s.startcar = (itemdatabase.CarType)car;
-                    _loadStarted = Time.realtimeSinceStartup;
-                    Mp.HostWorldLoad = true;
-                    if (DataFromMenuScript.s.mainmenu) menuhandler.s.PressedStart(); else menuhandler.s.PressedRestart();
-                    break;
-                }
-                case Protocol.JoinSpot:
-                {
-                    bool has = r.U8() == 1; double gx = has ? r.F64() : 0, gz = has ? r.F64() : 0;
-                    if (r.Bad || _spotState != 1) break;
-                    if (!has) { _spotState = 3; JoinSpotLast = "start"; break; }
-                    DebugBridge.PlaceAt(gx, gz); JoinPlaced++;
-                    JoinSpotLast = gx.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "," + gz.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
-                    _spotState = 2; _spotAt = Time.realtimeSinceStartup;
-                    break;
-                }
-                case Protocol.Reject: RejectReason = r.Str(); RejectCode = r.Remaining > 0 ? r.U8() : Protocol.RejectOther; break;
-                case Protocol.Chat: if (Bot == null) Session.ChatIn(r); break;
+                case Protocol.Welcome: MessageWelcome(r); return;
+                case Protocol.JoinLoading: MessageJoinLoading(r); return;
+                case Protocol.SessionSettings: MessageSessionSettings(r); return;
+                case Protocol.JoinSpot: MessageJoinSpot(r); return;
+                case Protocol.Reject: MessageReject(r); return;
+                case Protocol.Chat: MessageChat(r); return;
                 case PlayerSave.Restore: PlayerSave.ClientRestoreIn(r); break;
-                case Tpa.GoMsg: if (Bot == null) Tpa.GoIn(r); break;
-                case Reports.ReportAsk: if (Bot == null) Reports.ClientAsk(r); break;
-                case Protocol.Roster: if (Bot == null) Session.RosterIn(r); break;
-                case Protocol.Voice: if (Bot == null) Voice.In(r); break;
-                case Protocol.PlayerJoined: { int id = (int)r.VarU32(); ulong sid = r.U64(); string name = Session.CleanName(r.Str()); if (Bot == null) RemotePlayers.Joined(id, name, sid); break; }
-                case Protocol.OtherPose:
-                {
-                    int id = (int)r.VarU32(); var pose = PlayerLook.ReadPose(r);
-                    if (pose == null) return;
-                    PosesIn++;
-                    if (Bot == null) RemotePlayers.Pose(id, pose);
-                    break;
-                }
-                case Entities.DetachReq when Bot != null:
-                {
-                    // test: a bot owns its car — a removal request is answered as the owner's game does (the part off, PartOff)
-                    uint net = r.U32(); int idx = (int)r.VarU32();
-                    if (r.Bad || net != _carNet || _carNet == 0) return;
-                    _w.Reset(); _w.U8(Entities.PartOff); _w.U32(_carNet); _w.U32(_carEpoch); _w.VarU32((uint)idx);
-                    var gp = _carPrev; _w.F64(gp.x); _w.F64(gp.y + 1.0); _w.F64(gp.z); _w.F32(0); _w.F32(0); _w.F32(0); _w.F32(1);
-                    T.Send(_conn, _w, SteamTransport.SendReliable);
-                    break;
-                }
-                case Entities.Assigned when Bot != null:
-                {
-                    uint local = r.U32(), net = r.U32(), ep = r.U32();
-                    if (local == 0xB1700000u + (uint)MyId) { _itemNet = net; _itemEpoch = ep; }   // our item's network id
-                    else { _carNet = net; _carEpoch = ep; }                                         // our car's
-                    break;
-                }
+                case Tpa.GoMsg: MessageTpaGoMsg(r); return;
+                case Reports.SharedChunk: MessageReportsSharedChunk(r); return;
+                case Reports.ReportAsk: MessageReportsReportAsk(r); return;
+                case TelemetryMarks.Message: MessageTelemetryMarksMessage(r); return;
+                case Reports.MarkRename: MessageReportsMarkRename(r); return;
+                // The developer plugin supplies these diagnostic replies; normal clients need no handler.
+                case 106:
+                case 108:
+                case 109: MessageDiagnostic(type, r); return;
+                case Protocol.Roster: MessageRoster(r); return;
+                case Protocol.Voice: MessageVoice(r); return;
+                case Protocol.PlayerJoined: MessagePlayerJoined(r); return;
+                case Protocol.OtherPose: MessageOtherPose(r); return;
                 case Entities.HandoverState:
-                case Entities.RadioSync: case Entities.PhysLockSync: case Entities.StormSync: case Entities.Assigned: case Entities.Add: case Entities.RemoveItem: case Entities.SleepSync: case Entities.ContactImpulse: case Entities.DetachReq: case Entities.State: case Entities.Owner: case Entities.PartDetached: case Entities.LeaseGrant: case Entities.LeaseTaken: case Entities.LeaseFreed: case Entities.Resync: case Entities.Edit: case Entities.ShotgunIn: case Entities.PushIn: case Entities.AttachSync: case Entities.AttachReq: case Entities.CensusAsk: case Entities.CensusReply: case Entities.DetachSync: case PlayerCombat.PlayerDamage: case Entities.ShotFx: case Entities.ExplodeReq: case Entities.ExplosionFx: case Entities.PlayerSound: case Entities.BreakHit: case Entities.BreakFx: case Entities.AiState: case Entities.AiSound: case Entities.PoiUsable:
-                case Entities.RabbitState: case Entities.RabbitFx: case Entities.Worn: case Entities.MemberGone:
-                    if (Bot == null) Entities.ClientReceive(type, r);
-                    break;
-                case Protocol.OtherOutfit:
-                {
-                    int id = (int)r.VarU32();
-                    if (PlayerLook.ReadOutfit(r, out int sel, out var en, out var col) && Bot == null) RemotePlayers.Outfit(id, sel, en, col);
-                    break;
-                }
-                case ModTransfer.ModOffer: ModOfferIn(r); break;
-                case ModTransfer.ModChunk: ModChunkIn(r); break;
+                case Entities.WorldClock: case Entities.RadioSync: case Entities.PhysLockSync: case Entities.StormSync: case Entities.Assigned: case Entities.Add: case Entities.RemoveItem: case Entities.SleepSync: case Entities.ContactImpulse: case Entities.DetachReq: case Entities.State: case Entities.CompactState: case Entities.Owner: case Entities.PartDetached: case Entities.LeaseGrant: case Entities.LeaseTaken: case Entities.LeaseFreed: case Entities.Resync: case Entities.Edit: case Entities.ShotgunIn: case Entities.PushIn: case Entities.AttachSync: case Entities.HitchRequest: case Entities.HitchCommand: case Entities.HitchFreeze: case Entities.HitchFrozen: case Entities.HitchResult: case Entities.AttachReq: case Entities.CensusRepair: case Entities.CensusAsk: case Entities.CensusReply: case Entities.DetachSync: case PlayerCombat.PlayerDamage: case Entities.ShotFx: case Entities.ExplodeReq: case Entities.ExplosionFx: case Entities.PlayerSound: case Entities.BreakHit: case Entities.BreakFx: case Entities.CarTune: case Entities.WorldBreak: case Entities.AiState: case Entities.AiSound: case Entities.PoiUsable:
+                case Protocol.LiveUsable: case Entities.RabbitState: case Entities.RabbitFx: case Entities.Worn: case Entities.MemberGone: case Entities.IgnitionKey: MessageEntities(type, r); return;
+                case Protocol.OtherOutfit: MessageOtherOutfit(r); return;
+                case Protocol.ModsNeeded: if (MyId <= 0 && NeededMods == null) NeededMods = ModsNeeded.Read(r); break;
                 case ModObjects.ModAssigned: case ModObjects.ModAdd: case ModObjects.ModRecord: case ModObjects.ModEdit: case ModObjects.ModOwner:
                 case ModObjects.ModRemove: case ModObjects.ModPose: case ModObjects.ModEvent: case ModObjects.ModClock:
-                    if (Bot == null) ModObjects.ClientReceive(type, r);
-                    break;
-                case Protocol.PlayerLeft: { int id = (int)r.VarU32(); if (Bot == null) RemotePlayers.Left(id); break; }
-                case Protocol.OtherState:
-                {
-                    int id = (int)r.VarU32(); ushort seq = r.U16(); double stamp = Protocol.ReadStamp(r); var pos = Protocol.ReadPos(r); float yaw = Protocol.ReadYaw(r);
-                    Protocol.ReadSeat(r, out uint seatNet, out int seatIdx, out var foot);
-                    if (r.Bad) return;
-                    StatesIn++;
-                    if (Bot == null) RemotePlayers.State(id, seq, pos, yaw, seatNet, seatIdx, stamp, foot);
-                    break;
-                }
+                case ModObjects.ModState: case ModObjects.ModStore: case ModObjects.ModSetting: case ModObjects.ModEdited: case ModObjects.ModResync: MessageModObjects(type, r); return;
+                case Protocol.PlayerLeft: MessagePlayerLeft(r); return;
+                case Protocol.OtherState: MessageOtherState(r); return;
             }
         }
 
-        /// A driving bot: share the car once, then its state with every player tick (the same message a real owner sends).
-        private Vector3d OnGround(Vector3d g, Vector3d travel)
+        private void MessageWelcome(NetReader r)
         {
-            var dir = new Vector3d(travel.x, 0, travel.z);
-            double len = Math.Sqrt(dir.x * dir.x + dir.z * dir.z);
-            if (len < 1e-4) return _gSeg ? new Vector3d(g.x, _gA.y, g.z) : g;
-            dir = new Vector3d(dir.x / len, 0, dir.z / len);
-            double t = 0;
-            if (_gSeg)
+            MyId = (int)r.VarU32(); ServerSeed = r.I32(); r.U16(); int car = r.I32(), map = r.I32();
+            ServerWorldTime = !r.Bad ? r.F32() : -1f;   // -1: an old server without the field
+            StormLast = !r.Bad ? r.F32() : -1f; StormNext = !r.Bad ? r.F32() : -1f;
+            if (!EntityNumbers.Finite(ServerWorldTime)) ServerWorldTime = -1f;   // infinity passed the `>= 0` checks
+            if (!EntityNumbers.Finite(StormLast) || !EntityNumbers.Finite(StormNext)) StormLast = StormNext = -1f;
+            var hostMode = !r.Bad && r.Remaining >= 16 ? GameMode.Read(r) : default;
+            string telemetrySid = r.Str(); double hostClock = r.F64(); string telemetryDate = r.Str();
+            if (r.Bad || !MarkFiles.Date(telemetryDate) || telemetrySid == null || telemetrySid.Length != 16 || !ulong.TryParse(telemetrySid, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out _) || double.IsNaN(hostClock) || double.IsInfinity(hostClock)) return;
+            if (!SessionSettingsSnapshot.TryRead(r, out var hostSettings))
             {
-                double ax = _gB.x - _gA.x, az = _gB.z - _gA.z;
-                t = ((g.x - _gA.x) * ax + (g.z - _gA.z) * az) / Math.Max(1e-6, ax * ax + az * az);
-            }
-            if (!_gSeg || t >= 1.0 || t < -0.5)
-            {
-                if (!_gSeg || t < -0.5 || t > 2.0) { if (!GroundAt(g, out _gA)) return g; }   // start / lost the segment
-                else _gA = _gB;
-                if (!GroundAt(new Vector3d(g.x + dir.x * 3.0, 0, g.z + dir.z * 3.0), out _gB)) { _gB = _gA; _gB.x += dir.x * 3.0; _gB.z += dir.z * 3.0; }
-                _gSeg = true;
-                double ax = _gB.x - _gA.x, az = _gB.z - _gA.z;
-                t = ((g.x - _gA.x) * ax + (g.z - _gA.z) * az) / Math.Max(1e-6, ax * ax + az * az);
-            }
-            if (t < 0) t = 0; else if (t > 1) t = 1;
-            return new Vector3d(g.x, _gA.y + (_gB.y - _gA.y) * t, g.z);
-        }
-
-        private static bool GroundAt(Vector3d g, out Vector3d onGround)
-        {
-            var u = mainscript.UnityPosFromGlobal(g);
-            var hit = DebugBridge.GroundHit(u.x, u.z);
-            onGround = hit != null ? new Vector3d(g.x, mainscript.GlobalFromUnityPos(hit.Value.point).y, g.z) : g;
-            return hit != null;
-        }
-
-        /// The item bot: share the item once, then states keeping it at Mp.BotItemOffset in Mp.BotItemCar as the car was
-        /// Mp.BotItemLag seconds ago.
-        private void BotItemTick()
-        {
-            if (ItemRecord == null) return;
-            if (!_itemShared)
-            {
-                _itemShared = true;
-                _w.Reset(); _w.U8(Entities.Share); _w.U32(0xB1700000u + (uint)MyId); _w.VarU32((uint)ItemRecord.Length); _w.Bytes(ItemRecord, 0, ItemRecord.Length);
-                T.Send(_conn, _w, SteamTransport.SendReliable);
+                // A malformed session-settings snapshot is REFUSED, and the join ends with a REASON the
+                // joiner can see. It used to `return` silently: the join then hung with no message at
+                // all (the joiner's "Connecting to the host" never ended and nothing said why).
+                RejectReason = SessionSettingsPolicy.MalformedSnapshotReason();
+                RejectCode = Protocol.RejectOther;
+                Plugin.Log.LogWarning("join refused: " + RejectReason);
                 return;
             }
-            var car = Mp.BotItemCar;
-            if (_itemNet == 0 || car == null) return;
-            double now = Time.unscaledTimeAsDouble;
-            _itemHistP.Add(new KeyValuePair<double, Vector3d>(now, mainscript.GlobalFromUnityPos(car.transform.TransformPoint(Mp.BotItemOffset))));
-            _itemHistQ.Add(car.transform.rotation);
-            int k = 0;
-            while (k < _itemHistP.Count - 1 && _itemHistP[k + 1].Key <= now - Mp.BotItemLag) k++;
-            if (k > 0) { _itemHistP.RemoveRange(0, k); _itemHistQ.RemoveRange(0, k); }
-            var g = _itemHistP[0].Value; var q = _itemHistQ[0];
-            _w.Reset();
-            Entities.WriteStateHead(_w, _itemNet, _itemEpoch, ++_itemSeq, now - Mp.BotItemLag, g, q, Vector3.zero, false, false, Mp.BotItemHeld);
-            _w.U8(0);   // no wheels
-            _w.U8(0);   // engine: none
-            _w.U8(0);   // no car signals
-            _w.U8(0);   // no limbs
-            T.Send(_conn, _w, SteamTransport.SendUnreliable);
-        }
-
-        internal bool SendItemAttach(uint carNet, int parentIdx, int index, Vector3d lpos, Vector3d gpos)
-        {
-            if (ItemRecord == null || _itemNet == 0) return false;
-            _w.Reset(); _w.U8(Entities.AttachSync); _w.U32(_itemNet); _w.U8(1); _w.U8(2); _w.VarU32((uint)(index + 1));
-            _w.U32(carNet); _w.VarU32((uint)parentIdx); _w.VarU32(0);
-            _w.F64(0); _w.F64(0); _w.F64(0);
-            _w.F64(lpos.x); _w.F64(lpos.y); _w.F64(lpos.z);
-            _w.F64(gpos.x); _w.F64(gpos.y); _w.F64(gpos.z);
-            T.Send(_conn, _w, SteamTransport.SendReliable);
-            ItemRecord = null;   // bolted on: no more states from the bot (the car's owner simulates it now)
-            return true;
-        }
-
-        private void BotCarTick(Vector3d g)
-        {
-            if (CarRecord == null) return;
-            if (!_carShared)
+            // the host's terrain mode (protocol 51): an old host sends none, then the joiner keeps the game's own terrain
+            bool hasTerrain = TerrainModeSync.Read(r, out var hostTerrain);
+            if (r.Remaining != 0) return;
+            // The 2023 world is made on every machine by the 2023 build's own code: without its files here the
+            // joiner would build a different world, so the join ends with how to get them
+            string oldRefusal = hasTerrain ? WorldGen.Old2023.OldBuildFiles.JoinRefusal(hostTerrain, WorldGen.Old2023.OldBuild.Available) : null;
+            if (oldRefusal != null)
             {
-                _carShared = true;
-                _w.Reset(); _w.U8(Entities.Share); _w.U32(0xB0700000u + (uint)MyId); _w.VarU32((uint)CarRecord.Length); _w.Bytes(CarRecord, 0, CarRecord.Length);
-                T.Send(_conn, _w, SteamTransport.SendReliable);
+                RejectReason = oldRefusal;
+                RejectCode = Protocol.RejectOther;
+                Plugin.Log.LogWarning("join refused: " + RejectReason);
                 return;
             }
-            if (_carNet == 0) return;
-            // on the ground, as a player's car is: a circle at the host player's height ran through hills — near the
-            // host's own cars such a copy turns physical (Entities.Physical) and was fought out of the terrain until a
-            // 16.9 s frame hung the host (loadtest --radius 30, v0.57.78). Height between two ground samples on the path
-            // (behind / 3 m ahead): continuous, one ray per 3 m of travel.
-            if (_carHasPrev) g = OnGround(g, g - _carPrev);
-            else if (GroundAt(g, out var g0)) g = g0;
-            // the real time since the last state: sends fall on frame boundaries (40/60 ms apart at a 20 ms host frame),
-            // a fixed 1/20 s gave the copies velocities up to ±20 % off their positions
-            double tNow = Time.unscaledTimeAsDouble;
-            float dt = _carHasPrev ? Mathf.Max(1e-3f, (float)(tNow - _carPrevT)) : 1f / Protocol.StateHz;
-            Vector3 v = _carHasPrev ? (Vector3)(g - _carPrev) / dt : Vector3.zero;
-            _carPrev = g; _carPrevT = tNow; _carHasPrev = true;
-            var rot = v.sqrMagnitude > 0.01f ? Quaternion.LookRotation(v) : Quaternion.identity;   // pitched with the slope
-            _w.Reset();
-            Entities.WriteStateHead(_w, _carNet, _carEpoch, ++_carSeq, tNow /* the frame start: the bot's position is integrated to it */, new Vector3d(g.x, g.y + 0.6, g.z), rot, v, true);
-            _w.U8((byte)(4 | (Mp.BotTorques ? 0x80 : 0)));                   // 4 wheels (+ torques), the owner's layout
-            short rpm = (short)Mathf.Clamp(v.magnitude / 0.33f * 60f / (2f * Mathf.PI), 0f, 32767f);
-            for (int i = 0; i < 4; i++) { _w.U8(0); _w.U8(0); _w.U16((ushort)rpm); }
-            if (Mp.BotTorques) for (int i = 0; i < 4; i++) { _w.U8(0); _w.U8(8); }
-            _w.U8(1 | 2); _w.U16(2200);                                      // engine running at 2200 rpm
-            _w.U8(0);                                                        // no car signals (Entities.CarSignals)
-            _w.U8(0);                                                        // no limbs (Entities.Ragdoll)
-            T.Send(_conn, _w, SteamTransport.SendUnreliable);
+            // The client is now bound to this host's session token: a later snapshot that carries a
+            // different token did not come from this session's host and is refused.
+            SessionSettingsSnapshot.BindToHost(hostSettings.SessionToken);
+            DeveloperAccess.ApplyClientSnapshot(hostSettings, true);
+            if (hasTerrain) WorldGen.TerrainHooks.TakeHost(hostTerrain);
+            if (Player == null) WorldCheck.SessionBegins(host: false);   // before the host's world loads here
+            if (Player == null)
+            {
+                SessionLog.Sid = telemetrySid;
+                SessionLog.SessionDate = telemetryDate;
+                ModObjects.ResetClock(hostClock - Time.realtimeSinceStartupAsDouble);
+                SessionLog.JoinStage("worldData");
+            }
+            _outfitCheck = 99f;
+            if (Player != null) { _readySent = true; W2.Reset(); W2.U8(Protocol.Ready); T.Send(_conn, W2, SteamTransport.SendReliable); return; }
+            if (map != Mp.MapType()) { RejectReason = "the host plays map type " + map + ", you " + Mp.MapType() + " — change it in the game mode settings"; return; }
+            // load the host's world: a fresh game with its seed and start car (the connection survives the scene
+            // load); the host owns the save, so this world never autosaves
+            TestSafety.InHostWorld = true;
+            GameMode.TakeHost(hostMode);   // before the world loads: survival, enemies, biome as the host has them
+            RemotePlayers.Clear();
+            Entities.ClientWorldReload();
+            DataFromMenuScript.s.seed = ServerSeed;
+            DataFromMenuScript.s.startcar = (itemdatabase.CarType)car;
+            _loadStarted = Time.realtimeSinceStartup;
+            Mp.HostWorldLoad = true;
+            if (DataFromMenuScript.s.mainmenu) menuhandler.s.PressedStart(); else menuhandler.s.PressedRestart();
+        }
+
+        private void MessageJoinLoading(NetReader r)
+        {
+            if (Player == null) JoinLoading.Manifest(r);
+        }
+
+        private void MessageSessionSettings(NetReader r)
+        {
+            if (SessionSettingsSnapshot.TryRead(r, out var updated) && r.Remaining == 0 && Player == null &&
+                SessionSettingsSnapshot.AcceptFromBoundHost(updated))
+            {
+                DeveloperAccess.ApplyClientSnapshot(updated, false);
+                // The panel's rows are filled on every refresh now, but the host may have changed a
+                // setting while this client's panel was closed: the rows are refreshed here so the
+                // panel never shows a stale value.
+                MpScreen.RefreshSessionRows();
+            }
+        }
+
+        private void MessageJoinSpot(NetReader r)
+        {
+            bool has = r.U8() == 1; double gx = has ? r.F64() : 0, gz = has ? r.F64() : 0;
+            if (r.Bad || _spotState != 1) return;
+            if (!has) { _spotState = 3; JoinSpotLast = "start"; return; }
+            GroundPlacement.PlaceAt(gx, gz); JoinPlaced++;
+            JoinSpotLast = gx.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "," + gz.ToString("F1", System.Globalization.CultureInfo.InvariantCulture);
+            _spotState = 2; _spotAt = Time.realtimeSinceStartup;
+        }
+
+        internal ModsNeeded.List NeededMods;
+
+        private void MessageReject(NetReader r)
+        {
+            RejectReason = r.Str(); RejectCode = r.Remaining > 0 ? r.U8() : Protocol.RejectOther;
+        }
+
+        private void MessageChat(NetReader r)
+        {
+            if (Player == null) Session.ChatIn(r);
+        }
+
+        private void MessageTpaGoMsg(NetReader r)
+        {
+            if (Player == null) Tpa.GoIn(r);
+        }
+
+        private void MessageReportsSharedChunk(NetReader r)
+        {
+            if (Player == null) Reports.ClientChunk(r);
+        }
+
+        private void MessageReportsReportAsk(NetReader r)
+        {
+            if (Player == null) Reports.ClientAsk(r);
+        }
+
+        private void MessageTelemetryMarksMessage(NetReader r)
+        {
+            if (Player == null) TelemetryMarks.Client(r);
+        }
+
+        private void MessageReportsMarkRename(NetReader r)
+        {
+            if (Player == null) Reports.ClientRename(r);
+        }
+
+        private void MessageDiagnostic(byte type, NetReader r)
+        {
+            if (Player == null) DiagnosticMessage?.Invoke(type, r);
+        }
+
+        private void MessageRoster(NetReader r)
+        {
+            if (Player == null) Session.RosterIn(r);
+        }
+
+        private void MessageVoice(NetReader r)
+        {
+            if (Player == null) Voice.In(r);
+        }
+
+        private void MessagePlayerJoined(NetReader r)
+        {
+ int id = (int)r.VarU32(); ulong sid = r.U64(); string name = Session.CleanName(r.Str()); if (id == 0) HostName = name; if (Player == null) RemotePlayers.Joined(id, name, sid);
+        }
+
+        private void MessageOtherPose(NetReader r)
+        {
+            int id = (int)r.VarU32(); var pose = PlayerLook.ReadPose(r);
+            if (pose == null) return;
+            PosesIn++;
+            if (Player == null) RemotePlayers.Pose(id, pose);
+        }
+
+        private void MessageEntities(byte type, NetReader r)
+        {
+            if (Player == null) Entities.ClientReceive(type, r);
+        }
+
+        private void MessageOtherOutfit(NetReader r)
+        {
+            int id = (int)r.VarU32();
+            if (PlayerLook.ReadOutfit(r, out int sel, out var en, out var col) && Player == null) RemotePlayers.Outfit(id, sel, en, col);
+        }
+
+        private void MessageModObjects(byte type, NetReader r)
+        {
+            if (Player == null) ModObjects.ClientReceive(type, r);
+        }
+
+        private void MessagePlayerLeft(NetReader r)
+        {
+ int id = (int)r.VarU32(); if (Player == null) RemotePlayers.Left(id);
+        }
+
+        private void MessageOtherState(NetReader r)
+        {
+            int id = (int)r.VarU32(); ushort seq = r.U16(); double stamp = Protocol.ReadStamp(r); var pos = Protocol.ReadPos(r); float yaw = Protocol.ReadYaw(r);
+            Protocol.ReadSeat(r, out uint seatNet, out int seatIdx, out var foot);
+            if (r.Bad) return;
+            StatesIn++;
+            if (Player == null) SessionLog.JoinStage("firstState");
+            if (Player == null) RemotePlayers.State(id, seq, pos, yaw, seatNet, seatIdx, stamp, foot);
         }
 
         public void Tick()
         {
-            if (_stalled.Count > 0 && Time.realtimeSinceStartup >= StallUntil) ReplayStalled(_conn);
-            if (_lagged.Count > 0) ReleaseLagged(_conn);
+            if (Player != null && Player.Silent) return;   // a crashed player bot: nothing read, nothing sent
+            DevHooks.ClientTick?.Invoke(this);
+            T.MaxPollMs = Player == null && Fixes.StreamReceiveBudget.Enabled ? Fixes.StreamReceiveBudget.BudgetMs : 0;
             T.Poll();
             if (MyId <= 0) return;
             SilenceCheck();
@@ -1298,7 +1396,7 @@ namespace TLDRevamp.Net
                 if (_worldSeenAt < 0) _worldSeenAt = Time.realtimeSinceStartup;
                 if (Time.realtimeSinceStartup - _worldSeenAt < 3f) return;
                 TestSafety.InHostWorld = true;
-                if (ServerWorldTime >= 0f) { try { Entities.ApplyWorldTime(ServerWorldTime, true); } catch { } ServerWorldTime = -1f; }   // relative shift (SetStartTime is for before the clock starts); the Ready reply corrects the load time
+                if (ServerWorldTime >= 0f) { try { EntityWorldClock.ApplyWorldTime(ServerWorldTime, true); } catch (System.Exception quietError) { Diagnostics.QuietErrors.Once("Mp.ApplyJoinWorldTime", quietError); } ServerWorldTime = -1f; }   // relative shift (SetStartTime is for before the clock starts); the Ready reply corrects the load time
                 if (StormLast >= 0f && StormNext >= 0f && mainscript.s.sandStormSpawn != null)
                 {
                     try
@@ -1306,40 +1404,38 @@ namespace TLDRevamp.Net
                         mainscript.s.sandStormSpawn.lastTime = Time.time + StormLast;   // the same conversion the world load uses
                         mainscript.s.sandStormSpawn.nextTime = StormNext;
                     }
-                    catch { }
+                    catch (System.Exception quietError) { Diagnostics.QuietErrors.Once("Mp.ApplyJoinStorm", quietError); }
                     StormLast = StormNext = -1f;
                 }
                 // where to stand: asked of the host, placed on the ground there (held until it is generated), then Ready —
                 // so "ready" means standing where the player will play (tests teleport the moment they see it)
                 float nowS = Time.realtimeSinceStartup;
                 if (_spotState == 0) { W2.Reset(); W2.U8(Protocol.SpotReq); T.Send(_conn, W2, SteamTransport.SendReliable); _spotState = 1; _spotAt = nowS; return; }
-                if (_spotState == 1) { if (nowS - _spotAt < 6f) return; _spotState = 3; JoinSpotLast = "no answer"; }
-                if (_spotState == 2) { if (DebugBridge.TpBusy && nowS - _spotAt < 30f) return; _spotState = 3; }
-                W2.Reset(); W2.U8(Protocol.Ready); T.Send(_conn, W2, SteamTransport.SendReliable);
+                if (_spotState == 1) { if (JoinLoading.Visible || nowS - _spotAt < 6f) return; _spotState = 3; JoinSpotLast = "no answer"; }
+                if (_spotState == 2) { if (GroundPlacement.TpBusy && (JoinLoading.Visible || nowS - _spotAt < 30f)) return; _spotState = 3; }
+                if (JoinLoading.Visible && !JoinLoading.GeometryReady) return;
+                W2.Reset(); W2.U8(Protocol.Ready);
+                W2.U8((byte)(JoinLoading.Visible ? 1 : 0));
+                if (JoinLoading.Visible) Protocol.WritePos(W2, Mp.LocalGlobal());
+                T.Send(_conn, W2, SteamTransport.SendReliable);
                 _readySent = true; _heardAt = Time.realtimeSinceStartup;   // silence counts from here: the world load before it was long (a false notice at every join)
                 PlayerSave.ClientReady();
                 return;
             }
             _sendAcc += Time.unscaledDeltaTime;
-            if (Bot != null) _botPos = Bot.Step(Time.unscaledDeltaTime, out _botYaw);
+            Player?.Tick(MyId);
             if (_sendAcc < 1f / Protocol.StateHz) return;
             _sendAcc -= 1f / Protocol.StateHz;
             if (_sendAcc > 1f / Protocol.StateHz) _sendAcc = 0;
-            var g = Bot != null ? _botPos : Mp.LocalGlobal();
-            float yaw = Bot != null ? _botYaw : Mp.LocalYaw();
+            var g = Player != null ? Player.Position : Mp.LocalGlobal();
+            float yaw = Player != null ? Player.Yaw : Mp.LocalYaw();
             _w.Reset(); _w.U8(Protocol.State); _w.U16(++_seq); Protocol.WriteStamp(_w, Time.realtimeSinceStartupAsDouble); Protocol.WritePos(_w, g); Protocol.WriteYaw(_w, yaw);
             uint sNet = 0; int sIdx = 0; var foot = default(Protocol.Footing);
-            if (Bot == null) { Entities.LocalSeat(out sNet, out sIdx); Entities.LocalFooting(out foot); }
-            else if (Mp.BotsSeated && _carNet != 0 && Mp.BotDriverSeat >= 0) { sNet = _carNet; sIdx = Mp.BotDriverSeat; }
+            if (Player == null) { EntitySeats.LocalSeat(out sNet, out sIdx); Entities.LocalFooting(out foot); }
+            else if (Player != null) { sNet = Player.SeatNet; sIdx = Player.SeatIndex; }
             Protocol.WriteSeat(_w, sNet, sIdx, foot);
             T.Send(_conn, _w, SteamTransport.SendUnreliable);
-            if (Bot != null)
-            {
-                BotCarTick(g);
-                BotItemTick();
-                if (Mp.BotPoses) { _w.Reset(); _w.U8(Protocol.Pose); if (PlayerLook.WriteLocalPose(_w)) T.Send(_conn, _w, SteamTransport.SendUnreliable); }
-                return;
-            }
+            if (Player != null) { ControllerStateSent?.Invoke(); return; }
             _w.Reset(); _w.U8(Protocol.Pose);
             if (PlayerLook.WriteLocalPose(_w)) T.Send(_conn, _w, SteamTransport.SendUnreliable);
             _outfitCheck += 1f / Protocol.StateHz;
@@ -1357,13 +1453,15 @@ namespace TLDRevamp.Net
         }
 
         internal void SendRaw(NetWriter w, int flags) => T.Send(_conn, w, flags);
+        internal bool SendReport(NetWriter w) => T.SendBackground(_conn, w);
+        internal bool SendReportState(NetWriter w) => T.Send(_conn, w, SteamTransport.SendReliable);
         /// Leaving: close with linger, so what was just sent (the last player record) still goes out.
         internal void Leave() => T.Close(_conn, "left");
 
         public string StatusJson() =>
-            "{\"id\":" + MyId + ",\"ready\":" + (_readySent ? "true" : "false") + ",\"serverSeed\":" + ServerSeed + ",\"mySeed\":" + Mp.Seed() + ",\"reject\":" + Json.Str(RejectReason) +
+            "{\"id\":" + MyId + ",\"name\":" + Json.Str(Session.MyName()) + ",\"ready\":" + (_readySent ? "true" : "false") + ",\"serverSeed\":" + ServerSeed + ",\"mySeed\":" + Mp.Seed() + ",\"reject\":" + Json.Str(RejectReason) +
             ",\"statesIn\":" + StatesIn + ",\"posesIn\":" + PosesIn + ",\"bytesIn\":" + T.BytesIn + ",\"bytesOut\":" + T.BytesOut + ",\"last\":" + Json.Str(T.LastEvent) +
-            ",\"ping\":" + (T.Connections.Count > 0 ? T.Status(T.Connections[0]).Ping : -1) + ",\"lag\":" + Json.Str(NetLab.LagInfo) + "}";
+            ",\"ping\":" + (T.Connections.Count > 0 ? T.Status(T.Connections[0]).Ping : -1) + ",\"lag\":" + Json.Str(DevHooks.LagInfo?.Invoke() ?? "off") + "}";
 
         public void Dispose() => T.Dispose();
     }
@@ -1372,19 +1470,50 @@ namespace TLDRevamp.Net
     /// it: IK started, multiplayer outfit, name tag) — without the official MP's world-generation centre per player
     /// and without its dynamic rigidbody (docs §4c). Placed from global coordinates through this machine's own
     /// floating origin; limbs from PlayerLook poses, clothes from outfits. Capsule only if the prefab is missing.
-    public static class RemotePlayers
+    public static partial class RemotePlayers
     {
+        internal readonly struct ReproObservation
+        {
+            internal readonly bool Has;
+            internal readonly Vector3d Target;
+            internal readonly uint SeatNet;
+            internal readonly int SeatIdx;
+            internal ReproObservation(bool has, Vector3d target, uint net, int seat) { Has = has; Target = target; SeatNet = net; SeatIdx = seat; }
+        }
+        internal static IReadOnlyList<ReproObservation> ObservedReproPlayers
+        {
+            get
+            {
+                var rows = new List<ReproObservation>();
+                foreach (var p in All.Values) rows.Add(new ReproObservation(p.Has, p.Target, p.SeatNet, p.SeatIdx));
+                return rows;
+            }
+        }
         private sealed class Rp
         {
             public int Id; public GameObject Go; public mpplayerscript Mp; public playermodeloutfitscript Look;
             public Collider[] Cols; public CharacterController[] Ccs;   // mpplayerscript.Start() re-enables colliders 3 s after spawn — keep them dead
             public Vector3d Target; public float Yaw; public ushort Seq; public bool Has; public string Name; public ulong SteamId;
             public uint SeatNet; public int SeatIdx; public Transform SeatedOn;
+            public double TelemetryStamp = -1;
             public uint CachedSeatNet; public int CachedSeatIdx; public Transform CachedCarRoot, CachedSeat;   // SeatTransformCached
             public bool FarHidden;   // seated in a car not loaded here, far away: hidden with it (RemotePlayers.Tick)
+            /// The player is dead (the host learned it from the player's own record: the record's dead flag). The
+            /// remote body is hidden while it is dead: the corpse that is shared stands there instead, so the other
+            /// machines do not see a body standing upright next to its own corpse.
+            public bool Dead;
             public PoseInterpolator Ip; public double LastStamp = -1; public Vector3d LastPos;   // walking: played back from the sender's clock
             public Protocol.Footing Foot; public PoseInterpolator FootIp; public double FootLastStamp = -1; public Vector3 FootLast;   // standing on a shared object: in its frame
             public readonly Queue<PlayerLook.Pose> PoseQ = new Queue<PlayerLook.Pose>(); public bool PosePlaying; public float PoseNext, LastPoseAt;
+            public readonly RidingPose Riding = new RidingPose();
+            public readonly PlayerLook.Pose RidingSample = new PlayerLook.Pose();
+            public int RidingShownFrame = -1;
+            // a driver's hands placed here (RemotePlayers.DriverHands): current target, glide start, the last drawn pose
+            public readonly object[] HandId = new object[2]; public readonly float[] HandSince = new float[2]; public readonly int[] HandShownFrame = new int[2];
+            public readonly Vector3[] HandFromPos = new Vector3[2], HandShownPos = new Vector3[2];
+            public readonly Quaternion[] HandFromRot = new Quaternion[2], HandShownRot = new Quaternion[2];
+            public Transform ReachTo; public float ReachUntil; public int ReachHand;
+            public double RidingShownClock;
             public readonly float[] PoseGaps = new float[60]; public int PoseGapN;   // ms between poses handed to the game (diagnostics)
             public readonly float[] Speeds = new float[240]; public int SpeedN; public Vector3d LastShown; public bool HasShown;   // body speed per frame (diagnostics: smoothness)
         }
@@ -1393,6 +1522,12 @@ namespace TLDRevamp.Net
         private sealed class Look { public int Sel; public bool[] En; public Color[] Col; }
         private static readonly Dictionary<int, Look> Looks = new Dictionary<int, Look>();
         public static long OutfitsReapplied;
+        internal static void ObserveRiders(Action<Transform, int, uint, bool, Transform> observe)
+        {
+            foreach (var rp in All.Values)
+                if (rp.Go != null && rp.Go.activeInHierarchy)
+                    observe(rp.Go.transform, rp.Id, rp.SeatNet != 0 ? rp.SeatNet : rp.Foot.Net, rp.SeatNet != 0, rp.SeatedOn);
+        }
         private static readonly Dictionary<int, Rp> All = new Dictionary<int, Rp>();
         /// Test (mp relplayers): every remote body shown here.
         public static IEnumerable<KeyValuePair<int, Transform>> ShownBodies()
@@ -1400,11 +1535,42 @@ namespace TLDRevamp.Net
             foreach (var kv in All) if (kv.Value.Go != null && kv.Value.Go.activeInHierarchy) yield return new KeyValuePair<int, Transform>(kv.Key, kv.Value.Go.transform);
         }
         public static int Count => All.Count;
+
+        /// The host learned that a player died (its own per-player record says so). The remote body is hidden: the
+        /// corpse that is shared is what the other machines see where the player fell.
+        public static void SetDead(int id, bool dead)
+        {
+            if (!All.TryGetValue(id, out var rp)) return;
+            if (rp.Dead == dead) return;
+            rp.Dead = dead;
+            DeadStates++;
+            if (rp.Go != null) rp.Go.SetActive(!dead);
+        }
+
+        /// How many times a remote body's dead state changed (the host's view of the other players' deaths).
+        public static long DeadStates;
+        // Use received global positions, including hidden seated players and players without a model.
+        // Start the owner's live stream in the add range, before a viewer reaches the pose range.
+        internal static bool EntityViewerNear(Vector3d at, double range)
+        {
+            foreach (var rp in All.Values)
+                if (InterestRules.Within(rp.Has, rp.Target.x - at.x, rp.Target.z - at.z, range)) return true;
+            return false;
+        }
+        internal static void CaptureTelemetry(TelemetryState s)
+        {
+            foreach (var rp in All.Values)
+            {
+                TelemetryPrivacy.Name(rp.Name);
+                s.Add(new StatePlayer { Id = rp.Id, Name = rp.Name, HasPos = rp.Has, X = rp.Target.x, Y = rp.Target.y, Z = rp.Target.z, St = s.St, PoseSt = rp.TelemetryStamp >= 0 ? rp.TelemetryStamp : double.NaN, Net = rp.SeatNet, Seat = rp.SeatIdx });
+            }
+        }
         public static long StatesDropped, Poses, Outfits;
-        public static bool Models = true;
 
         public static void Joined(int id, string name, ulong steamId = 0)
         {
+            TelemetryPrivacy.Name(name); TelemetryPrivacy.Identity(steamId);
+            if (SteamTransport.SteamReady && steamId != 0) Session.Persona(new Steamworks.CSteamID(steamId));
             if (All.TryGetValue(id, out var existing))
             {
                 if (name != "?") { existing.Name = name; SetName(existing); }
@@ -1412,7 +1578,8 @@ namespace TLDRevamp.Net
                 return;
             }
             var rp = new Rp { Id = id, Name = name, SteamId = steamId };
-            var prefab = Models && syncScript.s != null ? syncScript.s.playerPrefab : null;
+            SessionLog.Event("join", from: id);
+            var prefab = syncScript.s != null ? syncScript.s.playerPrefab : null;
             if (prefab != null)
             {
                 rp.Go = UnityEngine.Object.Instantiate(prefab, Vector3.zero, Quaternion.Euler(0f, -90f, 0f));
@@ -1444,22 +1611,15 @@ namespace TLDRevamp.Net
                 UnityEngine.Object.Destroy(rp.Go.GetComponent<Collider>());
             }
             rp.Go.name = "TLDRevampRemotePlayer" + id;
+            rp.Go.AddComponent<RidingRender>().Player = id;
             rp.Go.SetActive(false);
             All[id] = rp;
             ModObjects.OnPlayerJoined(id, name);
         }
-
-        /// What the game's animals sense of a player (sensoryscript.Scan): the local player carries a 0.2 m solid sphere on
-        /// its head with a stimulscript ("Stimul": visible, threat 10) on layer 25 — a layer that collides with nothing
-        /// in the world. The prefab of a remote body has none, so a rabbit simulated on one machine never noticed the
-        /// other players walking up to it (rabbitflee: |flightFight| 10 for the host, 0.01 for the laptop — the same
-        /// as nobody there). The remote body gets the same sphere on its head (the pose's head target). Solid like the
-        /// original: the rabbit's vision ray ignores triggers. Not one of rp.Cols, so Tick leaves it on.
-        public static bool BodyStimulus = true;
         public static long StimuliAdded;
         private static void AddStimulus(Rp rp)
         {
-            if (!BodyStimulus || rp.Mp == null) return;
+            if (rp.Mp == null) return;
             var head = rp.Mp.anim != null && rp.Mp.anim.HHTarget != null ? rp.Mp.anim.HHTarget : rp.Mp.THead;
             var src = FindLocalStimulus();
             if (head == null || src == null) return;
@@ -1520,6 +1680,7 @@ namespace TLDRevamp.Net
 
         public static void Left(int id)
         {
+            SessionLog.Event("leave", from: id);
             if (All.TryGetValue(id, out var leaving)) ModObjects.OnPlayerLeft(id, leaving.Name);
             Gone.Add(id);
             if (RemoteTrace && All.ContainsKey(id)) Plugin.Log.LogInfo($"RemoteTrace: Left(id {id}) — All.Count {All.Count}");
@@ -1541,6 +1702,12 @@ namespace TLDRevamp.Net
             if (!All.TryGetValue(id, out var rp)) { Joined(id, "?"); rp = All[id]; }
             // unreliable: drop anything older than what we have (sequence wraps at 65536)
             if (rp.Has && (short)(seq - rp.Seq) <= 0) { StatesDropped++; return; }
+            if (rp.SeatNet != seatNet || rp.SeatIdx != seatIdx)
+            {
+                if (rp.SeatNet != 0) SessionLog.Event("seat-leave", rp.SeatNet, slot: rp.SeatIdx, from: id);
+                if (seatNet != 0) SessionLog.Event("seat-enter", seatNet, slot: seatIdx, from: id);
+            }
+            rp.TelemetryStamp = stamp;
             rp.Seq = seq; rp.Target = global; rp.Yaw = yaw; rp.SeatNet = seatNet; rp.SeatIdx = seatIdx;
             // standing on a shared object: its own interpolator in that object's frame (a fresh one per object)
             if (foot.Net != rp.Foot.Net) { rp.FootIp = null; rp.FootLastStamp = -1; }
@@ -1579,19 +1746,23 @@ namespace TLDRevamp.Net
         public static void Pose(int id, PlayerLook.Pose pose)
         {
             if (!All.TryGetValue(id, out var rp) || rp.Mp == null || !rp.Has) return;
-            if (!PacePoses) { ApplyPose(rp, pose); return; }
+            var last = rp.Riding.Latest;
+            if (last != null && pose.Stamp <= last.Stamp) return;
+            rp.Riding.Add(pose);
+            if (last != null && (last.Net != pose.Net || last.Epoch != pose.Epoch || last.Seat != pose.Seat)) { rp.PoseQ.Clear(); rp.PosePlaying = false; }
+            if (pose.Net != 0)
+            {
+                PlayerActs.Apply(rp.Mp, pose.Acts);
+                if (rp.Mp.GMenus != null) mainscript.s.SetMenus(pose.Menus, rp.Mp.GMenus);
+                Poses++;
+                return;
+            }
             rp.PoseQ.Enqueue(pose);
             while (rp.PoseQ.Count > 12) rp.PoseQ.Dequeue();
         }
-
-        /// The game eases limbs and head from one pose to the next over the time since the previous one ARRIVED
-        /// (playeranimationscript.setPose). Poses arriving in clumps (power-saving Wi-Fi: ~300 ms bursts) made heads and
-        /// hands jump, then freeze. They are queued and handed over at the rate they were sent (20 Hz), behind a depth
-        /// that follows this body's interpolation delay — limbs in step with the body (v0.65.33).
-        public static bool PacePoses = true;
         private static void PaceTick(Rp rp)
         {
-            if (!PacePoses || rp.PoseQ.Count == 0) return;
+            if (rp.PoseQ.Count == 0) return;
             float now = Time.unscaledTime, step = 1f / Protocol.StateHz;
             int depth = rp.Ip != null && rp.Ip.Ready ? Mathf.Clamp(Mathf.RoundToInt(rp.Ip.DelayMs / (step * 1000f)), 1, 8) : 1;
             if (!rp.PosePlaying)
@@ -1653,7 +1824,7 @@ namespace TLDRevamp.Net
                 // seated in a shared car: sit in this machine's copy of that seat (their global position comes from
                 // their own, delayed copy of the car — following it would leave them metres behind at speed)
                 if (rp.CachedSeatNet != rp.SeatNet || rp.CachedSeatIdx != rp.SeatIdx) { rp.CachedSeatNet = rp.SeatNet; rp.CachedSeatIdx = rp.SeatIdx; rp.CachedSeat = null; }
-                var seat = rp.SeatNet != 0 ? Entities.SeatTransformCached(rp.SeatNet, rp.SeatIdx, ref rp.CachedCarRoot, ref rp.CachedSeat) : null;
+                var seat = rp.SeatNet != 0 ? EntitySeats.SeatTransformCached(rp.SeatNet, rp.SeatIdx, ref rp.CachedCarRoot, ref rp.CachedSeat) : null;
                 if ((_traceTick % 15) == 0)
                 {
                     if (rp.Cols != null) foreach (var col in rp.Cols) if (col.enabled) { col.enabled = false; Plugin.Log.LogWarning("RemoteTrace: re-killed a live collider on the remote body " + rp.Go.name); }
@@ -1662,7 +1833,7 @@ namespace TLDRevamp.Net
                 if (rp.SeatedOn != seat && SeatFlickerTraces < 8)
                 {
                     SeatFlickerTraces++;
-                    var why = rp.SeatNet == 0 ? "seatNet 0" : Json.Str(Entities.SeatWhy(rp.SeatNet, rp.SeatIdx));
+                    var why = rp.SeatNet == 0 ? "seatNet 0" : Json.Str(EntitySeats.SeatWhy(rp.SeatNet, rp.SeatIdx));
                     Plugin.Log.LogInfo($"seat flicker: {rp.SeatedOn != null} -> {seat != null} {why}");
                 }
                 if (seat != null)
@@ -1682,10 +1853,10 @@ namespace TLDRevamp.Net
                         // hanging in the air (standride.py, 2026-10-08)
                         rp.FootIp.Evaluate(Time.realtimeSinceStartupAsDouble, Time.unscaledDeltaTime, out var lp, out var lr);
                         t.position = ground.TransformPoint((Vector3)lp);
-                        t.rotation = Quaternion.Euler(0f, ground.eulerAngles.y + lr.eulerAngles.y, 0f);
+                        t.rotation = ground.rotation * lr;
                         FootShownFrames++;
                     }
-                    else if (InterpBodies && rp.Ip != null && rp.Ip.Ready)
+                    else if (rp.Ip != null && rp.Ip.Ready)
                     {
                         // from the sender's clock, through an adaptive delay — states that come in clumps (a laptop on
                         // power-saving Wi-Fi: ~300 ms bursts) no longer make the body stop and lurch (tools/walkmotion.py)
@@ -1708,8 +1879,8 @@ namespace TLDRevamp.Net
                 bool farGone = rp.SeatNet != 0 && seat == null && FarCarGone(rp);
                 if (farGone != rp.FarHidden) { rp.FarHidden = farGone; rp.Go.SetActive(!farGone); FarHiddenChanges++; }
                 if (rp.FarHidden) continue;
-                if (rp.Mp != null) { try { PaceTick(rp); } catch { } }
-                if (rp.Mp != null) { try { rp.Mp.Upd(); Voice.Lips(rp.Id, rp.Mp); } catch { } }
+                if (rp.Mp != null) { try { PaceTick(rp); } catch (System.Exception quietError) { Diagnostics.QuietErrors.Once("RemotePlayers.PaceTick", quietError); } }
+                if (rp.Mp != null) { try { rp.Mp.Upd(); Voice.Lips(rp.Id, rp.Mp); } catch (System.Exception quietError) { Diagnostics.QuietErrors.Once("RemotePlayers.UpdateAndLips", quietError); } }
                 if (seat == null && Time.unscaledDeltaTime > 0f)
                 {
                     var g = mainscript.GlobalFromUnityPos(t.position);
@@ -1731,12 +1902,9 @@ namespace TLDRevamp.Net
         }
 
         public static long FootShownFrames;
-        public static bool InterpBodies = true;   // A/B: false = ease towards the newest state (before v0.65.32)
         public static long FarHiddenChanges;
-        public static bool HideFarSeated = true;   // A/B: false = before v0.65.30
         private static bool FarCarGone(Rp rp)
         {
-            if (!HideFarSeated) return false;
             var pl = mainscript.s != null ? mainscript.s.player : null;
             var ip = itemPlaceRemoveScript.s;
             if (pl == null || ip == null) return false;
@@ -1771,6 +1939,7 @@ namespace TLDRevamp.Net
         internal static ulong SteamIdOf(int id) => All.TryGetValue(id, out var rp) ? rp.SteamId : 0;
         /// The car (net id) a remote player sits in here, 0 = none.
         internal static uint SeatNetOf(int id) => All.TryGetValue(id, out var rp) ? rp.SeatNet : 0;
+        internal static int SeatIdxOf(int id) => All.TryGetValue(id, out var rp) ? rp.SeatIdx : -1;
 
         /// Every remote player's body as a feet→head segment (THead follows their pose: crouching, prone, seated).
         /// Other players standing or walking (not seated in a car — the car is what an autopilot sees then).

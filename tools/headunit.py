@@ -1,13 +1,20 @@
 #!/usr/bin/env python3
-"""The Head Unit example mod (src/Mods/HeadUnit) in single player, on this machine: a Car01 and a head unit spawned,
+"""The Head Unit example mod (TLD-Mods: mods/HeadUnit) in single player, on this machine: a Car01 and a head unit spawned,
 the unit put into the car's radio slot as a player would, its screen's place and buttons, presses on them along a
 ray as the crosshair does, and pictures of the screen (TheLongDrive_Data/headunit_*.png).
-  TLD_TEST_MODS=CarTrailer,HeadUnit tools/headunit.py [--no-build]"""
+  TLD_TEST_MODS=CarTrailer,HeadUnit tools/headunit.py [--no-build] [--cache | --refused]
+HU_VIDEOS=id1,id2 (the two queued videos) and HU_LINK=id (the link typed in the box): YouTube asks some machines to sign
+in for some videos ("not a bot"); pick ones it serves there. A test game is muted: "its sound plays" then checks that the
+video's sound track plays into its source (Probe.Sound), as nothing reaches the output.
+--cache: only the video cache (BepInEx/cache/HeadUnit): a video's file deleted soon after nothing plays it or has it
+next, downloaded again when it comes back, and the folder empty after a restart.
+--refused: YouTube refusing this connection ("not a bot": a VPN, mostly) said on the screen instead of UPDATE (refused
+below; HU_BLOCKED: a video YouTube refuses on this machine)."""
 import os
 os.environ.setdefault("TLD_TEST_MODS", "CarTrailer,HeadUnit")
-import sys, time, pathlib, math
+import sys, time, pathlib, math, re
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import game
+import game, tldenv
 from bench import Bridge
 from roadkit import clear_road, CAR01
 
@@ -15,9 +22,49 @@ VERDICTS = []
 def verdict(name, ok, detail=""):
     VERDICTS.append((name, ok)); print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
 
+def heard(sound):
+    """A Probe.Sound line: sound came out, or (a test game is muted: AudioListener.volume 0, testdisplay.py, so
+    nothing reaches the output or a filter) the video's sound track plays into its unmuted source."""
+    m = re.search(r"peak ([\d.]+)", sound)
+    if m and float(m.group(1)) > 0.001: return True
+    return "listener 0.00" in sound and "source playing on" in sound and "enabled True target True" in sound
+
 def call(b, what):
     try: return str(b("call HeadUnit.Probe." + what)["value"])
     except Exception as e: return "ERROR " + str(e)[:300]
+
+def refused(b, vids):
+    """--refused: YouTube's "Sign in to confirm you're not a bot" for this connection (HU_BLOCKED: a video it says that
+    for here; a VPN, mostly). The screen says YOUTUBE SAID NO where the picture would be, without UPDATE; a link it
+    refuses in + ADD says so in its banner, without UPDATE; a video YouTube serves still plays after."""
+    blocked = os.environ.get("HU_BLOCKED", "3BFTio5296w")
+    print(" add the refused one:", call(b, f"Add {blocked}"))
+    for _ in range(12):
+        st = call(b, "Video")
+        m = re.search(r"index (\d+) of (\d+)", st)
+        if not m or int(m.group(1)) == int(m.group(2)) - 1: break
+        call(b, "Press next"); time.sleep(1.5)
+    t0 = time.time()
+    while time.time() - t0 < 240 and "pane Media Refused" not in call(b, "Refused"): time.sleep(2)
+    r = call(b, "Refused"); v = call(b, "Video")
+    verdict("a refused video: YOUTUBE SAID NO where the picture would be, no UPDATE", "pane Media Refused" in r and "not a bot" in v, f"{r} | {v}")
+    print(" shot:", call(b, "Shot refused"))
+    print(" a refused link in + ADD:", call(b, f"Link https://youtu.be/{blocked}"))
+    t0 = time.time()
+    while time.time() - t0 < 120 and "lookup refused True" not in call(b, "Refused"): time.sleep(2)
+    r = call(b, "Refused"); flash = call(b, "Tools").split("; flash ")[-1]
+    verdict("a refused link: the banner says so, no UPDATE", "lookup refused True" in r and "YouTube said no" in r and "YouTube said no" in flash, f"{r} | flash {flash}")
+    call(b, "Press prev"); time.sleep(1.5)
+    for _ in range(12):
+        st = call(b, "Video")
+        if "index 0 " in st: break
+        call(b, "Press prev"); time.sleep(1.5)
+    t0 = time.time()
+    while time.time() - t0 < 180:
+        st = call(b, "Video")
+        if ("index 0 " in st and "PLAYING" in st) or "problem yt-dlp" in st: break
+        time.sleep(2)
+    verdict("a video YouTube serves still plays after", "index 0 " in st and "PLAYING" in st, st)
 
 with game.ProtectedSession():
     if "--no-build" not in sys.argv: game.build()
@@ -55,6 +102,11 @@ with game.ProtectedSession():
         after = call(b, "Where")
         print(f" press {bid}:", r, "|", after.split("; buttons")[0])
         verdict(f"button {bid} works", r.startswith("pressed"), r)
+    t = call(b, "Tools"); print(" tools:", t, flush=True)
+    if "yt-dlp False" in t or "ffmpeg False" in t:   # a fresh copy: yt-dlp, Deno and ffmpeg first, as a player would
+        print(" fetches the tools:", call(b, "GetTools"), flush=True)
+        t0 = time.time()
+        while time.time() - t0 < 300 and not ("yt-dlp True" in call(b, "Tools") and "downloading False" in call(b, "Tools")): time.sleep(2)
     r = call(b, "Press video"); time.sleep(1.0)
     verdict("YOUTUBE tab opens", "mode Video" in call(b, "Video") or "tab Video" in call(b, "Video"), call(b, "Video"))
     print(" shot:", call(b, "Shot video"))
@@ -69,9 +121,50 @@ with game.ProtectedSession():
         time.sleep(3)
     print(" video:", st)
     verdict("first video downloads and plays", "PLAYING" in st, st)
+    if "--refused" in sys.argv:
+        refused(b, VIDS)
+        game.quit_game()
+        print(f"{sum(ok for _, ok in VERDICTS)}/{len(VERDICTS)} passed"); sys.exit(0)
+    if "--cache" in sys.argv:
+        CACHE = tldenv.GAME_DIR / "BepInEx/cache/HeadUnit"
+        def files(): return sorted(f.name for f in CACHE.iterdir()) if CACHE.exists() else []
+        def has(v): return any(f.startswith(v) for f in files())
+        def whole(v): return any(f.startswith(v + "_") and f.count(".") == 1 and not f.endswith(".part") for f in files())
+        # the second fetched ahead first: "next" then switches to a file already there (the case that lost it, run 4)
+        t0 = time.time()
+        while time.time() - t0 < 120 and not whole(VIDS[1]): time.sleep(0.5)
+        print(f" the second fetched ahead after {time.time() - t0:.1f} s:", files())
+        call(b, "Press next"); t0 = time.time(); gone = playing = None; lost = []
+        while time.time() - t0 < 240 and (gone is None or playing is None or time.time() - t0 < 8):
+            if gone is None and not has(VIDS[0]): gone = time.time() - t0
+            if not has(VIDS[1]): lost.append(round(time.time() - t0, 2))
+            if playing is None:
+                st = call(b, "Video")
+                if ("index 1" in st and "PLAYING" in st) or "ERROR" in st: playing = time.time() - t0
+            time.sleep(0.25)
+        print(f" after next: the second plays after {playing} s, the first's file gone after {gone} s:", files())
+        verdict("the played video's file goes within ~5 s", gone is not None and gone < 6.5, f"{gone} s after next, {files()}")
+        verdict("the playing video's file stays", has(VIDS[1]) and not lost, f"{files()}, missing at {lost[:5]} s")
+        call(b, "Press prev"); time.sleep(1); call(b, "Press prev"); t0 = time.time()   # the first goes to the video's start
+        while time.time() - t0 < 180:
+            st = call(b, "Video")
+            if ("index 0" in st and "PLAYING" in st) or "ERROR" in st or not game.running(): break
+            time.sleep(1)
+        print(f" prev after {time.time() - t0:.0f} s:", st, "| cache", files())
+        verdict("back to the first video: downloaded again, plays", "index 0" in st and "PLAYING" in st and game.running(), st)
+        for line in tldenv.LOG.read_text(errors="replace").splitlines():
+            if "video cache" in line or "video make" in line or "video drop" in line: print("  log:", line.strip())
+        game.quit_game()
+        left = files(); print(" cache after the game closed:", left)
+        (CACHE / "AAAAAAAAAAA_720.mp4").write_bytes(b"x" * 1000); (CACHE / "BBBBBBBBBBB_720.f136.mp4").write_bytes(b"x")
+        game.launch(); time.sleep(5)
+        print(" cache after a restart (two planted files):", files())
+        verdict("the folder empty after a restart", files() == [] and left == [], f"{files()} (after closing: {left})")
+        game.quit_game()
+        print(f"{sum(ok for _, ok in VERDICTS)}/{len(VERDICTS)} passed"); sys.exit(0)
     snd = [call(b, "Sound") for _ in range(5) if not time.sleep(0.5)]
     print(" sound:", snd, "|", call(b, "Player"))
-    verdict("its sound plays", any(float(x.split("peak ")[1].split()[0]) > 0.001 for x in snd if "peak " in x), snd[-1])
+    verdict("its sound plays", any(heard(x) for x in snd), snd[-1])
     print(" shot:", call(b, "Shot playing"))
     call(b, "Press nav"); time.sleep(3)
     st = call(b, "Video"); print(" on NAV:", st)
@@ -136,7 +229,7 @@ with game.ProtectedSession():
     verdict("search: a tapped result is queued", n1 == n0 + 1, f"{n0} -> {n1}")
     print(" shot:", call(b, "Shot searchadded"))
     call(b, "Press done")
-    print(" link in the same box:", call(b, "Search https://www.youtube.com/watch?v=jNQXAC9IVRw"))
+    print(" link in the same box:", call(b, "Search https://www.youtube.com/watch?v=" + os.environ.get("HU_LINK", "jNQXAC9IVRw")))
     until_t = time.time()
     while time.time() - until_t < 30 and count() < n1 + 1: time.sleep(1)
     verdict("a link in the box still adds directly", count() == n1 + 1, f"{n1} -> {count()}")

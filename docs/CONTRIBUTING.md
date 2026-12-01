@@ -2,6 +2,12 @@
 
 Issues and pull requests are welcome. This page covers reading the game's code, building, and testing a change.
 
+For what RevaMP is, how it is installed and what it does to the game, see
+[DEVELOPERS.md](DEVELOPERS.md). The player-facing introduction is in the [README](../README.md).
+
+For the current state of the project (what is built, what is tested, what is still missing) see
+[PROJECT-STATUS.md](PROJECT-STATUS.md). `tools/verify.sh` runs every unit project.
+
 ## Read the game's code: decompile it yourself
 
 Most of the mod is Harmony patches on the game's own methods, so you will want the game's code next to the mod's. The
@@ -27,13 +33,17 @@ Rules for the decompiled output:
 
 - Keep it **outside this repository** (as above, or anywhere else) and never commit it, attach it or paste it into
   issues or pull requests. Refer to code by type and method name (`carscript.Update`) instead.
-- It is for reading. The mod's code is written anew; don't copy the game's methods into it.
+- It is for reading. The mod's code is written anew; don't copy the game's methods into it. A fix that changes part
+  of a game method changes the game's own method at runtime instead: a transpiler that swaps only the calls it
+  changes (`src/TLDRevamp/Fixes/GamePatch.cs`), or a Harmony reverse patch when the game's method has to run
+  somewhere else (a worker thread). The source keeps no copy of the game's code, and a game update that moves a
+  patched call leaves the method as the game has it (logged, counted in the bridge's `ping`).
 - Decompile again after a game update. `tools/gamediff.py` does that into its own cache and lists which methods the
   mod patches or calls have changed (see [tools/README.md](../tools/README.md)).
 
 ## Build
 
-The game must be on Steam's **beta** branch, with BepInEx 5.4.23. Then, as in the [README](../README.md#building-from-source):
+The game must be on Steam's **beta** branch, with BepInEx 5.4.23. Then, as in [DEVELOPERS.md](DEVELOPERS.md#building-from-source):
 
 ```sh
 tools/libs.sh     # copies the game's and BepInEx's reference assemblies into lib/ (never committed)
@@ -52,9 +62,52 @@ the two-machine multiplayer scenarios. A pull request is easiest to review with 
 
 ## Pull requests
 
-CI checks every pull request: the tools compile (Python 3.9 and the latest) and their helper tests pass, the network
-reader's unit test passes, and `tools/privacy_scan.py` finds nothing. Run that scan before you push; it looks at what
-git tracks.
+The **Mods** list (the Mods button on the main menu and in the pause menu) uses `packaging/mods.json` (format 1,
+unknown fields ignored). Versions are newest first; URLs must be HTTPS GitHub release assets. `file` names the exact
+DLL inside a ZIP; omit it for a bare DLL. `size` is the download size; `sha256` hashes the DLL, not the archive.
+`revamp` is the oldest RevaMP the release works with: an older RevaMP does not offer that release (it offers the
+newest one that fits, or shows `Needs RevaMP <version>`). Optional `tags` (at most six, up to 24 characters each)
+show in the list and are searched.
+The catalog is the list of installable releases: the downloaded DLL must match its catalog SHA-256. Publishing a
+new catalog entry makes that release available without a RevaMP update. Joiners install matching releases from the
+catalog; the host never sends files. Hand-installed mods load as usual. Keep third-party DLLs out of the repository. Run `dotnet run --project tools/unit/ModCatalogTest.csproj` for the offline browser tests.
+To try an unpublished catalog in game, set `[Mods] CatalogUrl` to a `file:///absolute/path/to/packaging/mods.json`
+URI in `BepInEx/config/tldrevamp.core.cfg`, then open Mods. Downloads still have to be GitHub release assets, and
+each DLL must match the SHA-256 in the catalog you point at.
+
+CI checks every pull request: the tools compile (Python 3.9 and the latest) and their helper tests pass, every unit
+project in `tools/unit` passes (`tools/unit/run-all.sh` runs them the same way), the installer scripts pass a lint and
+an install, repair and uninstall on a stand-in game folder, the package audit passes on a package-shaped fixture, and
+`tools/privacy_scan.py` finds nothing. Run that scan before you push; it looks at what git tracks.
+
+## Making a release
+
+The version lives in one place: `BaseVersion` in `src/TLDRevamp/Plugin.cs`. The
+build refuses to make a zip whose DLL version differs from it, so bump that first.
+
+```sh
+tools/libs.sh                                  # the reference assemblies into lib/ (never committed)
+tools/package.sh                                # dist/TLD-RevaMP-<version>.zip
+python3 tools/package_audit.py                  # the manifest, the licences, the version and INSTALL.txt agree
+tools/pin-installer.sh                          # pin installer/install.sh and install.ps1 to that zip
+sh tools/installer-test.sh sh                   # install, repair and uninstall on a stand-in game folder
+```
+
+`tools/package.sh` writes the zip; `tools/pin-installer.sh` writes the version,
+the download URL and the SHA-256 into both installers and refuses to continue if
+the zip's BepInEx files differ from the official BepInEx release. The licence
+texts for everything bundled (`packaging/licenses/`) go into the zip as
+`BepInEx/licenses/`; add a file there whenever a new third-party component is
+bundled, and `tools/package_audit.py` checks that the zip really carries them.
+
+`tools/package_audit.py` **fails closed**: with no package to inspect it reports a
+problem and exits non-zero, because an audit that checked no package has proved
+nothing about the package. Build one first (`tools/package.sh`), or pass
+`--zip <path>`; `--repo-only` checks the repository's own files and says plainly
+that the package was NOT checked.
+
+The Nexus Mods listing copy and the checklist for publishing it are in
+[docs/NEXUS.md](NEXUS.md).
 
 - One change per pull request, and say what you saw in game before and after.
 - Contributions are under the project's licence, GPL-3.0 ([COPYING](../COPYING)).

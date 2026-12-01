@@ -14,7 +14,7 @@ from roadkit import clear_road, car_ready, g
 def arg(name, default): return sys.argv[sys.argv.index(name) + 1] if name in sys.argv else default
 ITEM = int(arg("--item", "53")); TOW = int(arg("--tow", "2")); BACK = float(arg("--back", "7"))   # --item 194 --tow 174 --back 10: the IFA's trailer behind the IFA
 import roadkit
-roadkit.CAR01 = TOW   # 53 the small trailer, 194 the bus trailer, 9200 the car trailer (TLD_TEST_MODS=CarTrailer)
+roadkit.CAR01 = TOW   # 53 the small trailer, 194 the bus trailer, 9201 the car trailer (TLD_TEST_MODS=CarTrailer)
 VERDICTS = []
 def verdict(name, ok, detail=""):
     VERDICTS.append((name, ok)); print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
@@ -76,12 +76,12 @@ with game.ProtectedSession():
     coast = {}
     for alone in (False, True, False, True):
         if not reach(b, 12): continue
-        b(f"set TLDRevamp.Fixes.TrailerBrakes.TestAlone {alone}")   # held only once at speed
+        b(f"set TLDRevamp.Fixes.TrailerBrakesTools.TestAlone {alone}")   # held only once at speed
         v0 = speed(b); b("autodrive off"); time.sleep(3); v1 = speed(b)
-        b("set TLDRevamp.Fixes.TrailerBrakes.TestAlone False")
+        b("set TLDRevamp.Fixes.TrailerBrakesTools.TestAlone False")
         coast.setdefault(alone, []).append(v0 - v1)
         print(f"  coasting 3 s from {v0:.1f} m/s, trailer-only brake {'held' if alone else 'not held'}: lost {v0 - v1:.1f} m/s", flush=True)
-    b("set TLDRevamp.Fixes.TrailerBrakes.TestAlone False")
+    b("set TLDRevamp.Fixes.TrailerBrakesTools.TestAlone False")
     for k in ("Sway", "Roll", "Traction"): b(f"set TLDRevamp.Fixes.DrivingAssists.{k} True")
     reach(b, 18); time.sleep(20); b("autodrive off")
     ticks = {k: b(f"get TLDRevamp.Fixes.DrivingAssists.{k}")["value"] for k in ("SwayTicks", "RollTicks", "TractionCuts")}

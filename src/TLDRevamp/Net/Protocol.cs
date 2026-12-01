@@ -7,13 +7,27 @@ namespace TLDRevamp.Net
     /// machine has its own floating origin, see docs/MULTIPLAYER-ARCHITECTURE.md §4a).
     public static class Protocol
     {
-        public const ushort Version = 27; // 27: rabbits (Entities.Rabbits: their state and sounds, bites on remote players, a bite's breaks summed); 26: other mods' objects and events (Net/ModObjects.cs), the mod list in Hello (24: the hit check, 0.66.9; 25: per-player saves, 0.67.0); 23: players standing on a shared car ride in its frame (Entities.Footing); 22: held items in a seated player's car travel in its frame (Entities.Carried); 21: joiners placed next to the host (SpotReq/JoinSpot); 20: the sender's clock in player states (bodies interpolated, RemotePlayers); 19: the old owner's last state goes to the new one (Entities.HandoverState); 18: only the owner deletes a shared object; a lost copy is fetched again (Entities.Refetch); hum and pee in poses (PlayerActs); held flag in states, cargo claims (Entities.Cargo); 17: password in Hello, reject codes, kick, chat, voice (Net/Session.cs, Net/Voice.cs); 16: players' footsteps, burps, farts (Entities.PlayerSound); 15: the host's sandstorms (Entities.StormSync); 14: limbs of bodies in states (Entities.Ragdoll); 13: the host's physics-lock setting (Entities.PhysLockSync); 12: car signals in states (Entities.CarSignals); 11: radio stations follow the host (Entities.RadioSync); 10: pushing other players' objects (Entities.PushIn); 9: wheel travel as a fraction of the suspension; 8: compact car states (Entities.StateCodec), batched relays
+        public const byte LiveUsable = 93;   // unreliable item: net, epoch, item, usable, seq/stamp, u16 values; net=0: WritePoi + seq/stamp (building)
+        public const byte JoinLoading = 110; // reliable: phase 0 + varuint count + u32 net ids; phase 1 = initial records sent
+        public const ushort Version = 63; // what each number changed, and when it changes: docs/PROTOCOL.md
+        public const byte ModsNeeded = 81; // reliable s?c: host name, required identities, problem lines (ModsNeeded.Write)
+        public const byte SessionSettings = 111; // reliable, server to clients: one validated full settings snapshot
+
+        // 62: ModsNeeded replaces host mod file transfers; installs use the live catalog.
+        // 63: an attach pose is relative to what the attach record names (EntityAttachments.AttachFrame), not the point's parent.
+
+        // Reports: reliable, throttled. 60 host ask = str note, f64 momentSt.
+        // 94 client consent = u8 share (0/1); defaults off until announced after Ready.
+        // 61 upload / 95 relay = u32 transfer,total,offset; u8 kind (0 report zip, 1 GZip black-box JSON); bytes.
+        // Offset 0 adds: (95 only: i32 authenticated source id, str name), str basename, str note,
+        // f64 momentSt, str sid, str SHA256 hex. The host replaces attribution; receivers validate again.
+        // Opt-out cancels pending work. Partial transfers are discarded on disconnect or after 120 s idle.
 
         // client → server
-        public const byte Hello = 1;          // u16 protocol, str modVersion, u64 steamId, str name, str password
+        public const byte Hello = 1;          // u16 protocol, str modVersion, u64 steamId, str name, str password, str gameBuild, mod list, str buildHash (BuildCheck), str gameData, str genPatches (WorldCheck)
         public const byte Chat = 5;           // client → server: str text.  server → client: u8 kind (0 player, 1 notice), str name, str text
         public const byte Roster = 7;         // server → client: u8 n, then n × (varint id, u16 ping ms), every 2 s
-        public const byte Voice = 6;          // client → server: u8 codec, u16 seq, bytes.  server → client: varint id, u8 codec, u16 seq, bytes (unreliable)
+        public const byte Voice = 6;          // client → server: u8 codec, u16 seq, bytes.  server → client: varint id, u8 codec, u16 seq, bytes (unreliable); codec | 128: to everyone
         public const byte SpotReq = 8;        // client → server, before Ready: where to stand in the host's world
         public const byte JoinSpot = 9;       // server → client: u8 has, f64 gx, f64 gz (next to the host; has 0: stay at the start)
         public const byte Ready = 4;          // the client's copy of the host's world is loaded: send me everything
@@ -23,7 +37,7 @@ namespace TLDRevamp.Net
         public const byte Batch = 18;         // server → client: varint len + message, repeated (unreliable traffic of one tick)        // PlayerLook outfit, reliable, on join and on change
 
         // server → client
-        public const byte Welcome = 2;        // varint yourId, i32 seed, u16 tickHz, i32 startCar, i32 map
+        public const byte Welcome = 2;        // varint yourId, i32 seed, u16 tickHz, i32 startCar, i32 map, world time, storm schedule, game mode, session id, clock, date, session settings, u8 terrain mode (the LAST byte)
         public const byte Reject = 3;         // str reason, u8 code (RejectOther / RejectPassword / RejectKicked / RejectFull)
         public const byte RejectOther = 0, RejectPassword = 1, RejectKicked = 2, RejectFull = 3;
         public const byte PlayerJoined = 11;  // varint id, u64 steamId, str name
@@ -68,7 +82,7 @@ namespace TLDRevamp.Net
             {
                 f.Net = r.U32(); f.Local = new Vector3(r.F32(), r.F32(), r.F32()); f.Yaw = ReadYaw(r);
                 // a non-finite place on the car: no footing (the global position is used); a NaN placed the player nowhere
-                if (!Entities.Finite(f.Local) || f.Local.sqrMagnitude > 1e4f) f = default;
+                if (!EntityNumbers.Finite(f.Local) || f.Local.sqrMagnitude > 1e4f) f = default;
             }
         }
         public static void WriteYaw(NetWriter w, float yaw) => w.U16((ushort)Mathf.RoundToInt(Mathf.Repeat(yaw, 360f) / 360f * 65536f));

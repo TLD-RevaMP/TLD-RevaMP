@@ -7,7 +7,7 @@ import os, pathlib, socket, sys
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 _LOCAL_PATHS = {"TLD_STEAM", "TLD_DIR", "TLD_PREFIX", "TLD_BACKUPS", "TLD_CACHE", "TLD_ILSPY", "TLD_SSH_KEY", "TLD_PLUGIN_DLL",
-                "TLD_TEST_COMPAT", "TLD_PROTON", "TLD_SLR"}
+                "TLD_TEST_COMPAT", "TLD_PROTON", "TLD_SLR", "TLD_MODS_DIR"}
 
 
 def _load(path):
@@ -35,10 +35,8 @@ APP_ID = "1017180"
 STEAM = _path("TLD_STEAM", "~/.local/share/Steam")
 # this machine's game install and Proton prefix
 GAME_DIR = _path("TLD_DIR", STEAM / "steamapps/common/The Long Drive")
-# Tests in a Proton prefix of their own (TLD_TEST_COMPAT: a compatdata folder, made on the first launch), so they never
-# run in, or change, the prefix you play in (game settings, saves). The game is then started through Proton directly
-# (TLD_PROTON: the Proton folder, TLD_SLR: the Steam Linux Runtime folder) instead of `steam -applaunch`; Steam must
-# still be running. Empty: the game's own prefix, started by Steam.
+# Automated launches require a unique initialized test prefix, a separate dedicated GAME_DIR and an explicit port.
+# tools/game.py invokes the target-side hidden-display guard; unset/owner/shared resources have no launch fallback.
 TEST_COMPAT = os.path.expanduser(os.environ.get("TLD_TEST_COMPAT", ""))
 PROTON = _path("TLD_PROTON", STEAM / "steamapps/common/Proton - Experimental")
 SLR = _path("TLD_SLR", STEAM / "steamapps/common/SteamLinuxRuntime_4")
@@ -48,6 +46,8 @@ PLAYER_LOG = PREFIX / "drive_c/users/steamuser/AppData/LocalLow/Genesz/TheLongDr
 LOG = GAME_DIR / "BepInEx/LogOutput.log"
 # test results and screenshots (gitignored in the public repo)
 BENCH = TOOLS.parent / "bench"
+# a checkout of TLD-Mods (github.com/TLD-RevaMP/TLD-Mods): the example mods the tests deploy (TLD_TEST_MODS) are built from it
+MODS_REPO = _path("TLD_MODS_DIR", TOOLS.parent.parent / "TLD-Mods")
 BENCH.mkdir(exist_ok=True)
 # save backups of test runs, and local caches (decompiles, game diffs): never inside the repo or the game
 BACKUPS = _path("TLD_BACKUPS", "~/tld-revamp-backups")
@@ -67,6 +67,14 @@ REMOTE_SLR = os.environ.get("TLD_REMOTE_SLR") or REMOTE_STEAM + "/steamapps/comm
 REMOTE_PREFIX = os.environ.get("TLD_REMOTE_PREFIX") or (REMOTE_TEST_COMPAT + "/pfx" if REMOTE_TEST_COMPAT else f"{REMOTE_STEAM}/steamapps/compatdata/{APP_ID}/pfx")
 REMOTE_DOCS = REMOTE_PREFIX + "/drive_c/users/steamuser/Documents/TheLongDrive"
 REMOTE_LOG = REMOTE_GAME + "/BepInEx/LogOutput.log"
+# "none": the second machine is a second Linux user on this one with no desktop session (its own Steam account):
+# its games run in headless gamescope only (tools/README.md, "A second Steam account on one machine")
+REMOTE_DESKTOP = os.environ.get("TLD_REMOTE_DESKTOP") or "session"
+# the same for this machine: "none" when the tests run as such a user themselves (both games on one second account)
+DESKTOP = os.environ.get("TLD_DESKTOP") or "session"
+# "ip": the second machine joins the host by address (lan_ip():27070) instead of its Steam ID: two games on one Steam
+# account can't reach each other by Steam ID
+JOIN = os.environ.get("TLD_JOIN") or "steam"
 # the second machine's LAN address, for tests that join it by IP (default: the host part of TLD_SECOND)
 SECOND_IP = os.environ.get("TLD_SECOND_IP") or SECOND.rpartition("@")[2]
 
@@ -80,6 +88,18 @@ def lan_ip():
         s.connect(("198.51.100.1", 1)); return s.getsockname()[0]
     except OSError: return "127.0.0.1"
     finally: s.close()
+
+
+# A local autopilot test mod (private test tooling: never in the repo or a release): the namespace its bridge members
+# are under (its Host.Session/Settings/Ap), from tools.env. Empty: the tests that drive with it can't run here.
+AUTOPILOT = os.environ.get("TLD_AUTOPILOT", "")
+
+
+def need_autopilot():
+    """The autopilot test mod's member prefix ("<namespace>.Host."), or exit with how to set it."""
+    if not AUTOPILOT:
+        sys.exit("this test drives with a local autopilot test mod: set TLD_AUTOPILOT=<its namespace> (tools/local.env, see tools/README.md)")
+    return AUTOPILOT + ".Host."
 
 
 def need_second():

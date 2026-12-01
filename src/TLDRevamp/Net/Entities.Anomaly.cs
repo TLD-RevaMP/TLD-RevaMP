@@ -3,60 +3,67 @@ using UnityEngine;
 
 namespace TLDRevamp.Net
 {
-    /// Always on, log only: the faults the scripted playtests caught once and never again (playround.py, 2026-10-09: the
+    internal static partial class EntityDiag
+    {
+        /// What is bolted into the object, by model and slot (object names differ between an owner's spawn and a copy's):
+        /// `mp carparts` and the census.
+        internal static List<string> CensusRows(Entities.Ent e)
+        {
+            var rows = new List<string>();
+            foreach (var it in e.Root.transform.root.GetComponentsInChildren<tosaveitemscript>(true))
+            {
+                if (it == null || it == e.Root || it.attachable == null || !it.attachable.attached || it.attachable.slot == null) continue;
+                var sl = it.attachable.slot;
+                var so = sl.tosaveitem;
+                string owner = so != null ? EntityLifetimeStreaming.PrefabName(so.id) + "#" + so.partslotscripts.IndexOf(sl) : "?" + sl.name;
+                // its variant (whitewall or plain tyre, …): each random type selector's choice
+                string tip = "";
+                if (it.randoms != null) foreach (var rs in it.randoms) tip += rs != null ? "/" + rs.rtipus : "/-";
+                rows.Add(owner + " = " + EntityLifetimeStreaming.PrefabName(it.id) + tip);
+            }
+            string rtip = "";
+            if (e.Root.randoms != null) foreach (var rs in e.Root.randoms) rtip += rs != null ? "/" + rs.rtipus : "/-";
+            rows.Add("(car) = " + EntityLifetimeStreaming.PrefabName(e.Root.id) + rtip);
+            rows.Sort(System.StringComparer.Ordinal);
+            return rows;
+        }
+
+        internal static uint CensusHash(List<string> rows)
+        {
+            uint h = 2166136261;
+            foreach (var row in rows) { foreach (char c in row) { h ^= c; h *= 16777619; } h ^= '\n'; h *= 16777619; }
+            return h;
+        }
+    }
+
+    /// Always on: the faults the scripted playtests caught once and never again (playround.py, 2026-10-09: the
     /// other player's car placed and gone again 35 m away; a door mirror on one machine's copy only) — written as
-    /// "[anomaly]" lines (capped) for the next real playtest's logs. It never changes the game.
+    /// "[anomaly]" lines (capped) for the next real playtest's logs. The census is the one part that changes the game: a
+    /// lasting difference is repaired (Entities.Repair).
     /// Dev actions can't trip it: a deletion (any tool) leaves no far-store record, so it is not a store-out; a teleport
     /// streams by distance (the copy is far, and so is its owner's pose); a part changed by a tool reaches both machines —
     /// the census is asked twice, 6 s apart, and only a difference both times is logged. The last bridge command is noted
     /// on every line anyway.
     public static partial class Entities
     {
-        public const byte CensusAsk = 65, CensusReply = 66;
+        public const byte CensusAsk = 65, CensusReply = 66, CensusRepair = 63;
         public static bool AnomalyWatch = true;
         public static int AnomalyLogCap = 40;
         public static float CensusDelayS = 8f, CensusRecheckS = 6f;
         public static long Anomalies, CensusAsks, CensusDiffers, StoreOutsSeen, StoreOutsAfterJump, CensusAsked, CensusRepliesIn;
         public static float JumpM = 50f, AfterJumpS = 20f;
         private static float _jumpAt = -1000f; private static Vector3d _lastGen; private static bool _hasGen;
-        public static string LastDevCmd = ""; public static float LastDevAt = -1000f;   // DebugBridge.Execute
         private static int _anomLogged;
         private static readonly List<string> _anomLines = new List<string>();
         public static string AnomalyJson()
         {
             var rows = new List<string>(); foreach (var l in _anomLines) rows.Add(Json.Str(l));
             return "{\"count\":" + Anomalies + ",\"censusAsks\":" + CensusAsks + ",\"censusAsked\":" + CensusAsked + ",\"censusRepliesIn\":" + CensusRepliesIn + ",\"censusDiffers\":" + CensusDiffers +
-                   ",\"storeOutsSeen\":" + StoreOutsSeen + ",\"storeOutsAfterJump\":" + StoreOutsAfterJump + ",\"lines\":[" + string.Join(",", rows) + "]}";
-        }
-
-        // ---- test hooks (bridge): a glitch made on purpose, to see the watch catch it
-        /// `mp displace <net> <m>`: our copy put m metres off, and the game's removal pass at once (a displaced copy)
-        public static string TestDisplace(uint net, float m)
-        {
-            if (!ByNet.TryGetValue(net, out var e) || !e.Proxy || !Resolve(e) || e.Root == null || itemPlaceRemoveScript.s == null) return "{\"error\":\"no copy of it placed here\"}";
-            e.Root.transform.root.position += new Vector3(m, 0f, 0f);
-            double d = NearestPlayerM(mainscript.GlobalFromUnityPos(e.Root.transform.position));
-            itemPlaceRemoveScript.s.RemoveStuff();
-            return "{\"displaced\":" + net + ",\"fromPlayer\":" + d.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + ",\"ipReady\":" + (e.Ip != null && e.Ip.Ready ? "true" : "false") + "}";
-        }
-        /// `mp copypartgone <net> <name>`: a part of our copy gone here only (no message), then its census asked
-        public static string TestCopyPartGone(uint net, string name)
-        {
-            if (!ByNet.TryGetValue(net, out var e) || !e.Proxy || !Resolve(e) || e.Root == null) return "{\"error\":\"no copy of it placed here\"}";
-            foreach (var it in e.Root.transform.root.GetComponentsInChildren<tosaveitemscript>(true))
-            {
-                if (it == null || it == e.Root || !it.name.Contains(name)) continue;
-                string n = it.name;
-                SuppressDestroyEcho = true;
-                try { Object.DestroyImmediate(it.gameObject); } finally { SuppressDestroyEcho = false; }
-                _censusDue[net] = new CensusDue { At = Time.realtimeSinceStartup, Attempt = 1 };
-                return "{\"gone\":" + Json.Str(n) + "}";
-            }
-            return "{\"error\":\"no such part on it\"}";
+                   ",\"repairsAsked\":" + RepairsAsked + ",\"repairsHealed\":" + RepairsHealed + ",\"repairsFailed\":" + RepairsFailed + ",\"repairsRun\":" + RepairsRun + ",\"storeOutsSeen\":" + StoreOutsSeen + ",\"storeOutsAfterJump\":" + StoreOutsAfterJump + ",\"lines\":[" + string.Join(",", rows) + "]}";
         }
         private static readonly Dictionary<uint, float> _displacedAt = new Dictionary<uint, float>();
         private static readonly Dictionary<uint, List<float>> _storeOuts = new Dictionary<uint, List<float>>();
-        private struct CensusDue { public float At; public byte Attempt; }
+        internal struct CensusDue { public float At; public byte Attempt; }
         private static readonly Dictionary<uint, CensusDue> _censusDue = new Dictionary<uint, CensusDue>();
 
         internal static void AnomalyLine(string what) => Anomaly(what);
@@ -66,13 +73,12 @@ namespace TLDRevamp.Net
             Anomalies++;
             if (_anomLogged >= AnomalyLogCap) return;
             _anomLogged++;
-            float ago = Time.realtimeSinceStartup - LastDevAt;
-            string line = what + (ago < 30f ? $" (dev command {ago:F0} s before: {LastDevCmd})" : "");
+            string line = what + (DevHooks.CommandNote?.Invoke() ?? "");
             _anomLines.Add(line);
             Plugin.Log.LogWarning("[anomaly] " + line);
         }
 
-        private static double NearestPlayerM(Vector3d g)
+        internal static double NearestPlayerM(Vector3d g)
         {
             double best = double.MaxValue;
             var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
@@ -121,35 +127,6 @@ namespace TLDRevamp.Net
             if (e.Root.car != null) _censusDue[e.NetId] = new CensusDue { At = now + CensusDelayS, Attempt = 1 };
         }
 
-        /// What is bolted into the object, by model and slot (object names differ between an owner's spawn and a copy's):
-        /// `mp carparts` and the census.
-        internal static List<string> CensusRows(Ent e)
-        {
-            var rows = new List<string>();
-            foreach (var it in e.Root.transform.root.GetComponentsInChildren<tosaveitemscript>(true))
-            {
-                if (it == null || it == e.Root || it.attachable == null || !it.attachable.attached || it.attachable.slot == null) continue;
-                var sl = it.attachable.slot;
-                var so = sl.tosaveitem;
-                string owner = so != null ? PrefabName(so.id) + "#" + so.partslotscripts.IndexOf(sl) : "?" + sl.name;
-                // its variant (whitewall or plain tyre, …): each random type selector's choice
-                string tip = "";
-                if (it.randoms != null) foreach (var rs in it.randoms) tip += rs != null ? "/" + rs.rtipus : "/-";
-                rows.Add(owner + " = " + PrefabName(it.id) + tip);
-            }
-            string rtip = "";
-            if (e.Root.randoms != null) foreach (var rs in e.Root.randoms) rtip += rs != null ? "/" + rs.rtipus : "/-";
-            rows.Add("(car) = " + PrefabName(e.Root.id) + rtip);
-            rows.Sort(System.StringComparer.Ordinal);
-            return rows;
-        }
-
-        private static uint CensusHash(List<string> rows)
-        {
-            uint h = 2166136261;
-            foreach (var row in rows) { foreach (char c in row) { h ^= c; h *= 16777619; } h ^= '\n'; h *= 16777619; }
-            return h;
-        }
 
         private static float _censusTick;
         private static readonly List<uint> _censusNow = new List<uint>();
@@ -165,8 +142,10 @@ namespace TLDRevamp.Net
                 if (_hasGen && (g - _lastGen).magnitude > JumpM) _jumpAt = now;
                 _lastGen = g; _hasGen = true;
             }
+            RepairTick(now);
+            HandCopyTick(now);
             if (_censusDue.Count == 0) return;
-            if (now - _censusTick < 0.5f) return;
+            if (now - _censusTick < RepairAskEveryS) return;
             _censusTick = now;
             _censusNow.Clear();
             foreach (var kv in _censusDue) if (now >= kv.Value.At) _censusNow.Add(kv.Key);
@@ -175,7 +154,8 @@ namespace TLDRevamp.Net
                 byte attempt = _censusDue[net].Attempt;
                 _censusDue.Remove(net);
                 if (!ByNet.TryGetValue(net, out var e) || !e.Proxy || e.Root == null) continue;
-                W.Reset(); W.U8(CensusAsk); W.U32(net); W.U32(e.Epoch); W.U32(CensusHash(CensusRows(e))); W.U8(attempt);
+                if (EditHeld(e, now)) { _censusDue[net] = new CensusDue { At = now + CensusHoldS, Attempt = attempt }; continue; }   // differs for now: our edit
+                W.Reset(); W.U8(CensusAsk); W.U32(net); W.U32(e.Epoch); W.U32(EntityDiag.CensusHash(RepairRows(e))); W.U8(attempt); WriteCopyPlace(e, attempt);
                 ToServer(W, true);
                 CensusAsks++;
             }
@@ -187,6 +167,7 @@ namespace TLDRevamp.Net
             uint net = r.U32(), epoch = r.U32(), hash = r.U32(); byte attempt = r.U8();
             if (r.Bad || !Server.TryGetValue(net, out var se) || se.OwnerId == from || se.Epoch != epoch) return;
             WS.Reset(); WS.U8(CensusAsk); WS.U32(net); WS.U32(epoch); WS.U32(hash); WS.U8(attempt); WS.VarU32((uint)from);
+            if (r.Remaining >= PlaceDigest.Bytes) { WS.U16(r.U16()); WS.U16(r.U16()); WS.U16(r.U16()); }
             ServerSendTo(se.OwnerId, WS, true);
         }
 
@@ -194,10 +175,13 @@ namespace TLDRevamp.Net
         internal static void ApplyCensusAsk(NetReader r)
         {
             uint net = r.U32(), epoch = r.U32(), hash = r.U32(); byte attempt = r.U8(); int asker = (int)r.VarU32();
+            bool place = r.Remaining >= PlaceDigest.Bytes;
+            ushort px = place ? r.U16() : (ushort)0, py = place ? r.U16() : (ushort)0, pz = place ? r.U16() : (ushort)0;
             if (r.Bad || !ByNet.TryGetValue(net, out var e) || e.Proxy || e.Epoch != epoch || !Resolve(e) || e.Root == null) return;
             CensusAsked++;
-            var rows = CensusRows(e);
-            if (CensusHash(rows) == hash) return;
+            if (place) CheckCopyPlace(e, asker, px, py, pz);
+            var rows = RepairRows(e);
+            if (EntityDiag.CensusHash(rows) == hash) return;
             W.Reset(); W.U8(CensusReply); W.U32(net); W.VarU32((uint)asker); W.U8(attempt); W.Str(string.Join("\n", rows));
             ToServer(W, true);
         }
@@ -216,14 +200,16 @@ namespace TLDRevamp.Net
             uint net = r.U32(); r.VarU32(); byte attempt = r.U8(); string theirs = r.Str();
             CensusRepliesIn++;
             if (r.Bad || !ByNet.TryGetValue(net, out var e) || !e.Proxy || e.Root == null) return;
+            if (attempt == PlaceTold) { CopyPlaceHeard(e, theirs); return; }
+            if (attempt == GluedPlacesTold) { ApplyGluedPlaces(e, theirs); return; }
             CensusDiffers++;
-            if (attempt < 2) { _censusDue[net] = new CensusDue { At = Time.realtimeSinceStartup + CensusRecheckS, Attempt = 2 }; return; }
-            var ours = CensusRows(e);
-            var owner = new List<string>(theirs.Split('\n'));
-            var missing = owner.FindAll(x => !ours.Contains(x));
-            var extra = ours.FindAll(x => !owner.Contains(x));
-            Anomaly($"copy's parts differ from the owner's: {e.Root.name} net {e.NetId} owner {e.OwnerId} — missing here [{string.Join("; ", missing)}], " +
-                    $"extra here [{string.Join("; ", extra)}]");
+            if (attempt < 2)
+            {
+                _censusFirst[net] = EntityRepair.RowMap(theirs.Split('\n'));
+                _censusDue[net] = new CensusDue { At = Time.realtimeSinceStartup + CensusRecheckS, Attempt = 2 };
+                return;
+            }
+            RepairReply(e, attempt, theirs);
         }
     }
 }

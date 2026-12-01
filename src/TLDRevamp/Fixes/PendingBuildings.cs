@@ -1,0 +1,48 @@
+using UnityEngine;
+
+namespace TLDRevamp.Fixes
+{
+    /// Is a building still to come at this place (UnfreezeOnGround.GroundThere)? The game places a building once the
+    /// roads around it are done (poiGenScript: a chunk's poiToPlace), and shows it near players (poiClass.pobj); until
+    /// then its floor isn't there and what an item stands on in it is missing. Yes when, for any building generator: the
+    /// chunk the place is in isn't made yet (its buildings aren't known), or a building within NearM of the place is
+    /// waiting to be placed or isn't shown. No otherwise: the ground under an item there is the ground it will have.
+    public static class PendingBuildings
+    {
+        public static double NearM = 60;
+        public static long Asked, ChunkUnknown, Waiting, NotShown;
+
+        internal static bool At(Vector3 unityPos)
+        {
+            Asked++;
+            var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+            if (map == null || map.poiGens == null) return true;
+            var g = mainscript.GlobalFromUnityPos(unityPos);
+            double near2 = NearM * NearM;
+            foreach (var gen in map.poiGens)
+            {
+                if (gen == null || gen.chunks == null || gen.chunkSize <= 0f) continue;
+                for (int cx = -1; cx <= 1; cx++)
+                    for (int cy = -1; cy <= 1; cy++)
+                    {
+                        var key = mainscript.GetChunkPos(g, cx, cy, gen.chunkSize);
+                        if (!gen.chunks.TryGetValue(key, out var ch) || ch == null)
+                        {
+                            if (cx == 0 && cy == 0) { ChunkUnknown++; return true; }
+                            continue;
+                        }
+                        if (ch.poiToPlace != null)
+                            foreach (var tp in ch.poiToPlace)
+                                if (tp != null && Flat2(tp.pos, g) < near2) { Waiting++; return true; }
+                        foreach (var poi in ch.pois.Values)
+                            if (poi != null && Flat2(poi.pos, g) < near2 && (poi.pobj == null || !poi.pobj.gameObject.activeInHierarchy)) { NotShown++; return true; }
+                    }
+            }
+            return false;
+        }
+
+        private static double Flat2(Vector3d a, Vector3d b) { double dx = a.x - b.x, dz = a.z - b.z; return dx * dx + dz * dz; }
+
+        public static string Stats => "{\"asked\":" + Asked + ",\"chunkUnknown\":" + ChunkUnknown + ",\"waiting\":" + Waiting + ",\"notShown\":" + NotShown + "}";
+    }
+}

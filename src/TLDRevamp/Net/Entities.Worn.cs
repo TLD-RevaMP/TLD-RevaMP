@@ -1,5 +1,6 @@
 using System.Collections.Generic;
 using UnityEngine;
+using Ent = TLDRevamp.Net.Entities.Ent;
 
 namespace TLDRevamp.Net
 {
@@ -19,10 +20,9 @@ namespace TLDRevamp.Net
     ///    head target, no collisions. Not parented: a seated body goes with the car model it sits in (RemotePlayers) and
     ///    would take the hat with it. No body shown here (far away, hidden with its car): the states place it as before;
     ///  - records from the network never carry a wearer (RecordCodec.StripWorn).
-    public static partial class Entities
+    internal static partial class EntityHands
     {
-        public const byte Worn = 85;   // c→s: u32 net, u32 epoch, u8 slot (255 = off), [3×f32 pos, rot].  s→c: u32 net, varuint wearer, u8 slot, [pos, rot]
-        public static bool WornSync = true;   // A/B: false = before v0.68.2 (worn items drawn at their owner's states)
+        private static readonly NetWriter W = new NetWriter();
         public static long WornSent, WornRelayed, WornApplied, WornCleared, WornRefused, WornPlaced;
         private static float _wornCheckAt;
         private static readonly HashSet<Ent> _wornOwn = new HashSet<Ent>(), _wornCopies = new HashSet<Ent>();
@@ -49,9 +49,9 @@ namespace TLDRevamp.Net
 
         /// Owner, 10 Hz: what the local player put on or took off since (any way the game does it: the wear key, a
         /// cigarette lit from its pack, death, a restored player save).
-        private static void WornTick()
+        internal static void WornTick()
         {
-            if (!WornSync || Time.unscaledTime < _wornCheckAt) return;
+            if (Time.unscaledTime < _wornCheckAt) return;
             _wornCheckAt = Time.unscaledTime + 0.1f;
             var pl = mainscript.s != null ? mainscript.s.player : null;
             if (pl == null || pl.weared == null) return;
@@ -60,7 +60,7 @@ namespace TLDRevamp.Net
             {
                 int s = e.Proxy || e.Root == null ? -1 : LocalWornSlot(e.Root);
                 if (s >= 0) continue;
-                if (!e.Proxy && e.SentWornSlot >= 0 && ByNet.ContainsKey(e.NetId)) SendWorn(e, -1);
+                if (!e.Proxy && e.SentWornSlot >= 0 && Entities.HasEntity(e.NetId)) SendWorn(e, -1);
                 Plugin.Log.LogInfo("worn: " + (e.Root != null ? e.Root.name : "?") + " net " + e.NetId + " off the local player" + (e.Proxy ? " (another machine's now)" : ""));
                 e.SentWornSlot = -1;
                 _wornOwn.Remove(e);
@@ -72,23 +72,60 @@ namespace TLDRevamp.Net
                 if (p == null) continue;
                 var ts = p.tosave != null ? p.tosave : p.GetComponent<tosaveitemscript>();
                 if (ts == null) continue;
-                if (!_wornEnt.TryGetValue(ts, out var e) || e.Root != ts || !ByNet.ContainsKey(e.NetId))
+                if (!_wornEnt.TryGetValue(ts, out var e) || e.Root != ts || !Entities.HasEntity(e.NetId))
                 {
-                    e = OwnEntity(ts);   // not shared yet (a cigarette just lit): next time
+                    e = Entities.OwnEntity(ts);   // not shared yet (a cigarette just lit): next time
                     if (e == null) continue;
                     _wornEnt[ts] = e;
                 }
+                if (WornNotMineAnymore(pl, p, e)) continue;
                 if (e.Proxy || e.SentWornSlot == i) continue;
                 SendWorn(e, i);
                 _wornOwn.Add(e);
             }
         }
 
-        private static void SendWorn(Ent e, int slot)
+        /// On the local player's head and in the game's wear slot, whoever owns it. A copy there is a hat the other player's
+        /// states carry away: it lay on the ground and the slot stayed taken, so no other hat could go on. It is claimed back
+        /// (the wear key's own claim); when the claim keeps being refused it comes off here. Back as ours it can have been
+        /// moved off the head meanwhile: put on again. True: nothing to send this round.
+        internal static int WornClaimTries = 3;
+        internal static float WornClaimEveryS = 1f, WornOffHeadM = 1.2f;
+        public static long WornClaimedBack, WornGivenUp, WornReseated;
+        private static bool WornNotMineAnymore(fpscontroller pl, pickupable p, Ent e)
         {
-            W.Reset(); W.U8(Worn); W.U32(e.NetId); W.U32(e.Epoch); W.U8((byte)(slot < 0 ? 255 : slot));
+            if (e.Proxy)
+            {
+                if (e.Root == null || e.Root.car != null) return true;
+                if (Time.unscaledTime - e.WornClaimAt < WornClaimEveryS) return true;
+                e.WornClaimAt = Time.unscaledTime;
+                if (e.WornClaims++ >= WornClaimTries)
+                {
+                    e.WornClaims = 0; WornGivenUp++;
+                    Plugin.Log.LogWarning("worn: " + e.Root.name + " net " + e.NetId + " is another player's: off the local player");
+                    pl.TakeOff(p, true);
+                    return true;
+                }
+                Entities.ClaimWorn(e);
+                WornClaimedBack++;
+                return false;
+            }
+            e.WornClaims = 0;
+            var head = LocalHead();
+            if (head != null && e.Root != null && (e.Root.transform.position - head.position).sqrMagnitude > WornOffHeadM * WornOffHeadM)
+            {
+                pl.TakeOff(p, true);
+                pl.Wear(p);
+                WornReseated++;
+            }
+            return false;
+        }
+
+        internal static void SendWorn(Ent e, int slot)
+        {
+            W.Reset(); W.U8(Entities.Worn); W.U32(e.NetId); W.U32(e.Epoch); W.U8((byte)(slot < 0 ? 255 : slot));
             if (slot >= 0) WriteWornPose(W, e.Root);
-            ToServer(W, true);
+            Entities.SendToServer(W, true);
             e.SentWornSlot = slot;
             WornSent++;
         }
@@ -101,80 +138,70 @@ namespace TLDRevamp.Net
             var iq = h != null ? Quaternion.Inverse(h.rotation) : Quaternion.identity;
             Vector3 lp = h != null ? iq * (t.position - h.position) : Vector3.zero;
             Quaternion lq = iq * t.rotation;
-            w.F32(lp.x); w.F32(lp.y); w.F32(lp.z); WriteRot(w, lq);
+            w.F32(lp.x); w.F32(lp.y); w.F32(lp.z); EntityCodec.WriteRot(w, lq);
         }
-
-        /// A share of something the local player already wears (a player save's hat put back on at a rejoin, a cigarette
-        /// lit and then shared) says so in the same message. Before, the Worn message came only after the network id
-        /// did: for that round trip the server and the others had a loose hat at head height, and the host's car took it
-        /// (its contents claim) — on the joiner's screen the hat then sat on its head as the host's copy, 0.7 m below and
-        /// 1 m beside it, and nobody else saw it on them (wearsync.py D, 2026-10-17).
-        public static bool WornInShare = true;   // A/B: false = before v0.68.5 (the Worn message after the network id only)
-        private static void WriteShareWorn(NetWriter w, tosaveitemscript root)
+        internal static void WriteShareWorn(NetWriter w, tosaveitemscript root)
         {
-            int slot = WornSync && WornInShare ? LocalWornSlot(root) : -1;
+            int slot = LocalWornSlot(root);
             if (slot < 0) return;
             w.U8((byte)slot); WriteWornPose(w, root);
         }
 
         /// The server side: a share that came worn is on its sharer's head from the start (claims refused, SendObject
         /// tells everyone it reaches).
-        private static void ReadShareWorn(NetReader r, SEnt se, int from)
-        {
-            if (r.Remaining <= 0) return;   // an older client, or not worn
-            byte slot = r.U8(); var lp = new Vector3(r.F32(), r.F32(), r.F32()); var lq = ReadRot(r);
-            if (r.Bad || slot > 15 || !Finite(lp) || lp.sqrMagnitude > 4f) return;
-            se.WornBy = from; se.WornSlot = slot; se.WornLp = lp; se.WornLq = lq;
-            SharedWorn++;
-        }
+
         public static long SharedWorn;
+        public static long WornTakenBack, WornTooLate;
 
-        // ------------------------------------------------------------------ server
-
-        /// Worn by its owner right now (an owner change since ends it: the new owner's game has it loose).
-        private static bool ServerWornNow(SEnt se) => se.WornBy >= 0 && se.WornBy == se.OwnerId;
-
-        private static void ServerWorn(int from, NetReader r)
+        internal static void ServerWorn(int from, NetReader r)
         {
             uint net = r.U32(), epoch = r.U32(); byte slot = r.U8();
             Vector3 lp = default; Quaternion lq = Quaternion.identity;
-            if (slot != 255) { lp = new Vector3(r.F32(), r.F32(), r.F32()); lq = ReadRot(r); }
-            if (r.Bad || !Server.TryGetValue(net, out var se) || se.OwnerId != from || se.Epoch != epoch) return;
-            if (slot != 255 && (slot > 15 || !Finite(lp) || lp.sqrMagnitude > 4f)) return;   // on the head: within 2 m of it
-            se.WornBy = slot == 255 ? -1 : from; se.WornSlot = slot == 255 ? -1 : slot; se.WornLp = lp; se.WornLq = lq;
-            WriteWornOut(W, se);
-            ServerSendAll(W, true, from);
+            if (slot != 255) { lp = new Vector3(r.F32(), r.F32(), r.F32()); lq = EntityCodec.ReadRot(r); }
+            if (r.Bad) return;
+            Entities.KeepWornRequest(from, net, epoch, slot, lp, lq);
+        }
+
+        internal static bool ReadShareWorn(NetReader r, out byte slot, out Vector3 lp, out Quaternion lq)
+        {
+            slot = 255; lp = default; lq = Quaternion.identity;
+            if (r.Remaining <= 0) return false;   // an older client, or not worn
+            slot = r.U8(); lp = new Vector3(r.F32(), r.F32(), r.F32()); lq = EntityCodec.ReadRot(r);
+            return !r.Bad && slot <= 15 && Entities.IsFinite(lp) && lp.sqrMagnitude <= 4f;
+        }
+
+        internal static void WriteWornOut(NetWriter w, uint net, bool on, int wearer, int slot, Vector3 lp, Quaternion lq)
+        {
+            w.Reset(); w.U8(Entities.Worn); w.U32(net); w.VarU32((uint)(on ? wearer : 0)); w.U8((byte)(on ? slot : 255));
+            if (on) { w.F32(lp.x); w.F32(lp.y); w.F32(lp.z); EntityCodec.WriteRot(w, lq); }
+        }
+
+        internal static void RelayWorn(int from, uint net, bool on, int wearer, int slot, Vector3 lp, Quaternion lq)
+        {
+            WriteWornOut(W, net, on, wearer, slot, lp, lq);
+            Entities.SendToPeers(W, true, from);
             WornRelayed++;
         }
 
-        private static void WriteWornOut(NetWriter w, SEnt se)
+        internal static void SendWornTo(int playerId, uint net, int wearer, int slot, Vector3 lp, Quaternion lq)
         {
-            bool on = ServerWornNow(se);
-            w.Reset(); w.U8(Worn); w.U32(se.NetId); w.VarU32((uint)(on ? se.WornBy : 0)); w.U8((byte)(on ? se.WornSlot : 255));
-            if (on) { w.F32(se.WornLp.x); w.F32(se.WornLp.y); w.F32(se.WornLp.z); WriteRot(w, se.WornLq); }
-        }
-
-        /// A player the object reaches now (join, interest): it is on its wearer's head.
-        private static void SendWornTo(int playerId, SEnt se)
-        {
-            if (!ServerWornNow(se)) return;
-            WriteWornOut(W, se); ServerSendTo(playerId, W, true);
+            WriteWornOut(W, net, true, wearer, slot, lp, lq); Entities.SendToPeer(playerId, W, true);
         }
 
         // ------------------------------------------------------------------ copies
 
-        private static void ApplyWorn(NetReader r)
+        internal static void ApplyWorn(NetReader r)
         {
             uint net = r.U32(); int wearer = (int)r.VarU32(); byte slot = r.U8();
             Vector3 lp = default; Quaternion lq = Quaternion.identity;
-            if (slot != 255) { lp = new Vector3(r.F32(), r.F32(), r.F32()); lq = ReadRot(r); }
-            if (r.Bad || !ByNet.TryGetValue(net, out var e)) return;
+            if (slot != 255) { lp = new Vector3(r.F32(), r.F32(), r.F32()); lq = EntityCodec.ReadRot(r); }
+            if (r.Bad || !Entities.TryGetEntity(net, out var e)) return;
             WornApplied++;
-            if (slot == 255 || !WornSync) { ClearWorn(e); return; }
-            if (!e.Proxy || wearer == MyId || !Finite(lp)) return;   // ours: the game's own wear rules it
+            if (slot == 255) { ClearWorn(e); return; }
+            if (!e.Proxy || wearer == Entities.MyId || !Entities.IsFinite(lp)) return;   // ours: the game's own wear rules it
             e.WornBy = wearer; e.WornSlot = slot; e.WornLp = lp; e.WornLq = lq;
             _wornCopies.Add(e);
-            if (e.MovedByBody) StopBodyMotion(e);
+            if (e.MovedByBody) EntityPhysics.StopBodyMotion(e);
         }
 
         /// A copy on someone's head collides with nothing (as the worn item does on its wearer's machine).
@@ -191,7 +218,7 @@ namespace TLDRevamp.Net
             e.WornOffFor = worn ? e.Root : null;
         }
 
-        private static void ClearWorn(Ent e)
+        internal static void ClearWorn(Ent e)
         {
             if (e.WornBy < 0) return;
             e.WornBy = -1; e.WornSlot = -1;
@@ -205,21 +232,21 @@ namespace TLDRevamp.Net
         private static Transform WornAnchor(Ent e) => e.WornBy >= 0 && e.Proxy ? RemotePlayers.WearAnchor(e.WornBy) : null;
 
         /// On a body here: placed by WornLate, not by its states (Tick).
-        private static bool WornRides(Ent e) => e.WornBy >= 0 && e.Proxy && e.Root != null && WornAnchor(e) != null;
+        internal static bool WornRides(Ent e) => e.WornBy >= 0 && e.Proxy && e.Root != null && WornAnchor(e) != null;
 
         /// Every frame after animation (the runner's LateUpdate): worn copies onto their wearers' heads.
-        public static void WornLate()
+        internal static void WornLate()
         {
             if (_wornCopies.Count == 0) return;
             _wornTmp.Clear(); _wornTmp.AddRange(_wornCopies);
             foreach (var e in _wornTmp)
             {
-                if (!e.Proxy || !ByNet.ContainsKey(e.NetId)) { ClearWorn(e); continue; }
+                if (!e.Proxy || !Entities.HasEntity(e.NetId)) { ClearWorn(e); continue; }
                 if (e.Root == null) continue;   // in the far store here: placed again when it comes back
                 var head = WornAnchor(e);
                 if (head == null) continue;
                 if (e.WornOffFor != e.Root) WornBodies(e, true);   // (placed again by the game's streaming: a new object)
-                if (e.MovedByBody) StopBodyMotion(e);
+                if (e.MovedByBody) EntityPhysics.StopBodyMotion(e);
                 var q = head.rotation;
                 e.Root.transform.SetPositionAndRotation(head.position + q * e.WornLp, q * e.WornLq);
                 WornPlaced++;
@@ -228,59 +255,8 @@ namespace TLDRevamp.Net
 
         internal static void WornReset() { _wornOwn.Clear(); _wornCopies.Clear(); _wornEnt.Clear(); }
 
-        // ------------------------------------------------------------------ tests (bridge)
-
-        /// `mp wear <net>`: the local player puts on shared item `net` (taken first if another machine has it, as the
-        /// pick-up before the wear key does).
-        public static string WearNet(uint net)
-        {
-            var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (pl == null || !ByNet.TryGetValue(net, out var e) || !Resolve(e) || e.Root == null || e.Root.P == null) return "{\"error\":\"no such item here\"}";
-            var p = e.Root.P;
-            if (p.wear == null) return "{\"error\":\"not wearable\"}";
-            int i = (int)p.wear.tipus;
-            if (pl.weared[i] != null) return "{\"error\":\"slot " + p.wear.tipus + " taken by " + pl.weared[i].name + "\"}";
-            if (e.Proxy && e.Root.car == null)
-            {
-                SetProxy(e, false); e.OwnerId = MyId;
-                W.Reset(); W.U8(Claim); W.U32(e.NetId); ToServer(W, true); ClaimsSent++;
-            }
-            if (pl.pickedUp == p) pl.Drop();
-            pl.Wear(p);
-            return "{\"worn\":" + Json.Str(e.Root.name) + ",\"slot\":" + Json.Str(p.wear.tipus.ToString()) + "}";
-        }
-
-        /// `mp takeoff <net> [drop]`: off the local player's head — into the hands (the wear key), or `drop`: where it is.
-        public static string TakeOffNet(uint net, bool drop)
-        {
-            var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (pl == null || !ByNet.TryGetValue(net, out var e) || e.Root == null || LocalWornSlot(e.Root) < 0) return "{\"error\":\"not worn here\"}";
-            pl.TakeOff(e.Root.P, drop);
-            return "{\"off\":" + Json.Str(e.Root.name) + ",\"held\":" + (pl.pickedUp == e.Root.P ? "true" : "false") + "}";
-        }
-
-        /// `mp wearnear [name]`: the local player puts on the nearest wearable within 10 m whose name contains `name` (in a
-        /// session or not: a host that wore it before hosting).
-        public static string WearNear(string name)
-        {
-            var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (pl == null) return "{\"error\":\"no player\"}";
-            pickupable best = null; float bd = 100f;
-            foreach (var p in Object.FindObjectsOfType<pickupable>())
-            {
-                if (p.wear == null || p.wear.wearing || (name != "" && p.name.IndexOf(name, System.StringComparison.OrdinalIgnoreCase) < 0)) continue;
-                int i = (int)p.wear.tipus;
-                if (i < 0 || i >= pl.weared.Length || pl.weared[i] != null || IsProxy(p)) continue;
-                float d = (p.transform.position - pl.transform.position).sqrMagnitude;
-                if (d < bd) { bd = d; best = p; }
-            }
-            if (best == null) return "{\"error\":\"no free wearable within 10 m\"}";
-            pl.Wear(best);
-            return "{\"worn\":" + Json.Str(best.name) + ",\"slot\":" + Json.Str(best.wear.tipus.ToString()) + "}";
-        }
-
         /// `mp wearables`: the spawnable items the game lets a player wear (itemdatabase index, name, slot).
-        public static string Wearables()
+        internal static string Wearables()
         {
             var rows = new List<string>();
             var db = itemdatabase.s != null ? itemdatabase.s.items : null;
@@ -295,12 +271,12 @@ namespace TLDRevamp.Net
 
         /// `mp worn`: every shared wearable this machine knows about: who wears it (here: the local slot; a copy: the
         /// wearer it rides), where it is shown and how far from the wearer's head.
-        public static string WornStatus()
+        internal static string WornStatus()
         {
             var ic = System.Globalization.CultureInfo.InvariantCulture;
             var rows = new List<string>();
             var lh = LocalHead();
-            foreach (var e in ByNet.Values)
+            foreach (var e in Entities.WornEntities())
             {
                 if (e.Root == null || e.Root.P == null || e.Root.P.wear == null) continue;
                 var t = e.Root.transform;
@@ -329,7 +305,7 @@ namespace TLDRevamp.Net
             var pl = mainscript.s != null ? mainscript.s.player : null;
             var slots = new List<string>();
             if (pl != null && pl.weared != null) foreach (var p in pl.weared) slots.Add(Json.Str(p != null ? p.name : ""));
-            return "{\"enabled\":" + (WornSync ? "true" : "false") + ",\"slots\":[" + string.Join(",", slots) + "],\"sent\":" + WornSent + ",\"relayed\":" + WornRelayed +
+            return "{\"enabled\":" + ("true") + ",\"slots\":[" + string.Join(",", slots) + "],\"sent\":" + WornSent + ",\"relayed\":" + WornRelayed +
                    ",\"applied\":" + WornApplied + ",\"cleared\":" + WornCleared + ",\"refused\":" + WornRefused + ",\"placed\":" + WornPlaced +
                    ",\"sharedWorn\":" + SharedWorn + ",\"strippedRecords\":" + RecordCodec.WornStripped + ",\"items\":[" + string.Join(",", rows) + "]}";
         }

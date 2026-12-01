@@ -14,41 +14,34 @@ namespace TLDRevamp.Fixes
     /// Same result, no garbage: at those two call sites the caller's existing list is passed in, cleared and refilled
     /// with the game's exact loop, then stable-sorted by the same key (LINQ OrderBy is stable; insertion sort with a
     /// strict comparison keeps ties in order). The caller then assigns the same list object to its field.
-    /// Verify: also runs the game's GetChunksNeeded and compares element by element (Equals).
     ///
-    /// Runtime switches (bridge `set`): TLDRevamp.Fixes.ChunksNeededInPlace.Enabled / .Verify
+    /// Runtime switch (bridge `set`): TLDRevamp.Fixes.ChunksNeededInPlace.Enabled
     [HarmonyPatch]
     public static class ChunksNeededInPlace
     {
         /// On by default since v0.20.1: exact (21,175 verified calls, 0 mismatches), driving A/B collections −27%, max −23%.
         public static bool Enabled = true;
-        public static bool Verify = false;
         public static long Calls, VerifyChecks, VerifyMismatches;
         public static string LastMismatch = "";
         public static int Patched;
-
-        /// Game bug with several players (multiplayer host: one generation centre per player): the list gets the 5×5 chunks
-        /// around every centre appended without removing duplicates (10 players close together: 250 entries, 25 chunks).
-        /// Every consumer walks the list; for each of them a repeated chunk can't do anything its first visit didn't
-        /// (generation/connection flags, "one action then stop" loops, Contains checks), so dropping repeats is exact.
-        /// Dropping them before the stable sort gives the same order as sorting and then dropping later repeats.
-        public static bool Dedup = true;
         private static readonly HashSet<Vector3d> Seen = new HashSet<Vector3d>();
 
-        private static readonly MethodInfo Original = AccessTools.Method(typeof(mapSettingScript), nameof(mapSettingScript.GetChunksNeeded));
+        private static readonly MethodInfo Original = GameLookups.Method(typeof(mapSettingScript), nameof(mapSettingScript.GetChunksNeeded));
         private static readonly MethodInfo Replacement = AccessTools.Method(typeof(ChunksNeededInPlace), nameof(Get));
         private static double[] _keys = new double[64];
 
         private static IEnumerable<MethodBase> TargetMethods()
         {
-            yield return AccessTools.Method(typeof(roadGenScript), nameof(roadGenScript.UpdChunksNeeded), new System.Type[0]);
-            yield return AccessTools.Method(typeof(objGenScript.categoryClass), nameof(objGenScript.categoryClass.UpdChunksNeeded));
+            yield return GameLookups.Method(typeof(roadGenScript), nameof(roadGenScript.UpdChunksNeeded), new System.Type[0]);
+            yield return GameLookups.Method(typeof(objGenScript.categoryClass), nameof(objGenScript.categoryClass.UpdChunksNeeded));
         }
 
         [HarmonyTranspiler]
         private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions, MethodBase original)
         {
-            var field = AccessTools.Field(original.DeclaringType, "chunksNeeded");
+            var field = original.DeclaringType == typeof(roadGenScript)
+                ? GameLookups.Field(typeof(roadGenScript), "chunksNeeded")
+                : GameLookups.Field(typeof(objGenScript.categoryClass), "chunksNeeded");
             foreach (var ins in instructions)
             {
                 if (ins.Calls(Original))
@@ -79,9 +72,9 @@ namespace TLDRevamp.Fixes
                     for (int k = -_edge / 2; k <= _edge / 2; k++)
                     {
                         var c = mainscript.GetChunkPos(genArounds[i].upos, k, j, _chunkSize);
-                        if (!Dedup || Seen.Add(c)) list.Add(c);
+                        if (Seen.Add(c)) list.Add(c);
                     }
-            if (Dedup) Seen.Clear();
+            Seen.Clear();
             if (genArounds.Count > 0)
             {
                 Vector3d orderTo = mainscript.GlobalFromUnityPos(genArounds[0].upos);
@@ -104,15 +97,6 @@ namespace TLDRevamp.Fixes
                     keys[j + 1] = key;
                     list[j + 1] = v;
                 }
-            }
-            if (Verify)
-            {
-                VerifyChecks++;
-                var reference = ms.GetChunksNeeded(_chunkSize, _edge);
-                if (Dedup) { var seen = new HashSet<Vector3d>(); reference = reference.FindAll(x => seen.Add(x)); }
-                string diff = reference.Count != list.Count ? "count " + list.Count + " vs " + reference.Count : null;
-                for (int i = 0; diff == null && i < list.Count; i++) if (!list[i].Equals(reference[i])) diff = "element " + i;
-                if (diff != null) { VerifyMismatches++; LastMismatch = diff; }
             }
             return list;
         }

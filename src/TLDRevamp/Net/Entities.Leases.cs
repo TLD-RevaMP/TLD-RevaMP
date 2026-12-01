@@ -11,13 +11,12 @@ namespace TLDRevamp.Net
     /// SpawnStuff, and everything it spawned is shared. Everyone else gets those objects from the server — nothing to
     /// hide, no duplicates. The official MP's version of this ("only the host spawns", clients skip SpawnStuff) can't
     /// work when players are far apart: the host never loads buildings 200 km away.
-    public static partial class Entities
+    internal static partial class EntityWorldLeases
     {
-        public const byte LeaseReq = 28, LeaseGrant = 29, LeaseTaken = 30, LeaseDone = 33, LeaseFreed = 34;
         /// Built-in building items disabled because the lease holder's copies are shared: per lease key, so a lease
         /// that ends without a spawn (its holder left mid-spawn) can give them back.
         private static readonly Dictionary<string, List<GameObject>> DisabledBuiltIn = new Dictionary<string, List<GameObject>>();
-        public static long BuiltInShared, BuiltInDisabled, BuiltInReEnabled, LeasesDone, LeasesFreed;
+        internal static long BuiltInShared, BuiltInDisabled, BuiltInReEnabled, LeasesDone, LeasesFreed;
 
         private static readonly HashSet<string> LeaseAsked = new HashSet<string>();      // this machine asked already
         private static readonly Dictionary<string, int> Leases = new Dictionary<string, int>(); // server: building → holder
@@ -30,7 +29,7 @@ namespace TLDRevamp.Net
         private sealed class Capture { public string Key; public Vector3 At; public float Until; }
         private static readonly List<Capture> Captures = new List<Capture>();
         private static HashSet<uint> _captureKnown;   // item ids seen while any capture runs
-        public static long LeasesAsked, LeasesGranted, LeaseSpawns, LeaseItemsShared, HostItemsShared;
+        internal static long LeasesAsked, LeasesGranted, LeaseSpawns, LeaseItemsShared, HostItemsShared;
 
         private static string Key(poiGenScript.poiClass p) =>
             p.posID.x.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "," + p.posID.z.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
@@ -41,8 +40,12 @@ namespace TLDRevamp.Net
             [HarmonyLib.HarmonyPrefix]
             private static bool Prefix(poiGenScript.poiClass _poiClass)
             {
-                if (!InSession || _leaseSpawning || _poiClass == null) return true;
+                if (!Entities.InSession || _leaseSpawning || _poiClass == null) return true;
                 if (_poiClass.spawnedItems && _poiClass.spawnedFixed) return true;   // nothing left to spawn anyway
+                string k0 = Key(_poiClass);
+                // freed a moment ago (a refusal frees it too: player not placed on the server yet, out of reach): not again
+                // every frame — the flags stay down, the game asks again
+                if (_leaseRetryAt.TryGetValue(k0, out float retryAt) && Time.realtimeSinceStartup < retryAt) return false;
                 // the game must not spawn it here; the server decides who does
                 _poiClass.spawnedItems = true;
                 _poiClass.spawnedFixed = true;
@@ -51,9 +54,9 @@ namespace TLDRevamp.Net
                 {
                     // with the building type generated here: the server compares it with the holder's (a building that
                     // differs between machines — the missing diner)
-                    W.Reset(); W.U8(LeaseReq); W.Str(k);
-                    if (LeaseTypeCheck) { W.I32(_poiClass.id); W.Str(_poiClass.poiName ?? ""); }
-                    ToServer(W, true);
+                    W.Reset(); W.U8(Entities.LeaseReq); W.Str(k);
+                    { W.I32(_poiClass.id); W.Str(_poiClass.poiName ?? ""); }
+                    Entities.SendLeaseRequest(W, true);
                     LeasesAsked++;
                 }
                 return false;
@@ -64,65 +67,35 @@ namespace TLDRevamp.Net
         /// Server: the building type each lease's holder generated there (id, name).
         private static readonly Dictionary<string, KeyValuePair<int, string>> LeaseTypes = new Dictionary<string, KeyValuePair<int, string>>();
         public static long LeaseTypeMismatches;
-        public static bool LeaseTypeCheck = true;   // A/B: false = before v0.66.8 (no type in LeaseReq, nothing compared)
 
-        private static void ServerLease(int from, string key, int type = int.MinValue, string typeName = "")
-        {
-            if (Leases.TryGetValue(key, out int holder))
-            {
-                // someone else spawned it: the asker drops its own built-in copies and takes theirs
-                if (holder != from)
-                {
-                    LeaseTypes.TryGetValue(key, out var ht);
-                    Plugin.Log.LogInfo($"lease {key}: taken by {from} (holder {holder}{(_leasesDone.Contains(key) ? ", done" : "")})");
-                    if (type != int.MinValue && LeaseTypes.ContainsKey(key) && ht.Key != type)
-                    {
-                        LeaseTypeMismatches++;
-                        Anomaly($"building differs at {key}: player {from} has {typeName} (type {type}), the lease holder {holder} has {ht.Value} (type {ht.Key}) — the holder's contents are put where the other has another building");
-                    }
-                    W.Reset(); W.U8(LeaseTaken); W.Str(key); W.I32(LeaseTypes.ContainsKey(key) ? ht.Key : int.MinValue); W.Str(ht.Value ?? ""); ServerSendTo(from, W, true);
-                }
-                return;
-            }
-            if (type != int.MinValue) LeaseTypes[key] = new KeyValuePair<int, string>(type, typeName);
-            Leases[key] = from;
-            Plugin.Log.LogInfo($"lease {key}: granted to {from}");
-            W.Reset(); W.U8(LeaseGrant); W.Str(key);
-            ServerSendTo(from, W, true);
-            LeasesGranted++;
-        }
-
-        /// Server: this lease's holder finished spawning and sharing its building.
-        private static void ServerLeaseDone(int from, string key)
-        {
-            if (Leases.TryGetValue(key, out int holder) && holder == from) { _leasesDone.Add(key); Plugin.Log.LogInfo($"lease {key}: done ({from})"); }
-        }
-
-        private static void OnLeaseTaken(string key, int holderType = int.MinValue, string holderName = "")
+        internal static void OnLeaseTaken(string key, int holderType = int.MinValue, string holderName = "")
         {
             var poi = FindPoi(key);
             if (holderType != int.MinValue && poi != null && poi.id != holderType)
             {
                 LeaseTypeMismatches++;
-                Anomaly($"building differs at {key}: here {poi.poiName} (type {poi.id}), the player who spawned its contents has {holderName} (type {holderType})");
+                Entities.LeaseAnomaly($"building differs at {key}: here {poi.poiName} (type {poi.id}), the player who spawned its contents has {holderName} (type {holderType})");
             }
             var pobj = FindPoiObject(key);
             if (pobj == null) return;
-            var shared = new HashSet<tosaveitemscript>();
-            foreach (var e in ByNet.Values) foreach (var it in e.Items) if (it != null) shared.Add(it);
-            var list = new List<GameObject>();
-            foreach (var it in pobj.GetComponentsInChildren<tosaveitemscript>(true))
-                if (!shared.Contains(it) && it.gameObject.activeSelf) { it.gameObject.SetActive(false); list.Add(it.gameObject); BuiltInDisabled++; }
+            var list = Entities.DisableLeaseBuiltIns(pobj);
             if (list.Count > 0) DisabledBuiltIn[key] = list;
         }
+
+        private static readonly Dictionary<string, float> _leaseRetryAt = new Dictionary<string, float>();
+        public static float LeaseRetryS = 2f;
 
         /// A lease ended without a spawn: its holder left while the building was still empty. Everything the holder
         /// would have shared is gone, so the building is spawnable again: hand the disabled built-ins back, forget that
         /// this machine asked, and clear the poi's spawn flags so the game calls SpawnStuff once someone is near.
-        private static void OnLeaseFreed(string key)
+        internal static void OnLeaseFreed(string key)
         {
             Plugin.Log.LogInfo($"LeaseFreed '{key}': had asked {LeaseAsked.Contains(key)}, clearing");
             LeaseAsked.Remove(key);
+            _leaseRetryAt[key] = Time.realtimeSinceStartup + LeaseRetryS;
+            PendingGrants.RemoveAll(k => k == key);
+            Captures.RemoveAll(c => c.Key == key);
+            if (Captures.Count == 0) _captureKnown = null;
             if (DisabledBuiltIn.TryGetValue(key, out var list))
             {
                 foreach (var go in list) if (go != null) { go.SetActive(true); BuiltInReEnabled++; }
@@ -154,17 +127,15 @@ namespace TLDRevamp.Net
 
         /// Server state for tests: which lease is whose, which are done, the counters. Plus `leasearm`: a test hook
         /// that marks a key as asked-for on this machine (a client that asked once, to see LeaseFreed clear it).
-        public static string LeaseTable()
+        internal static string LeaseTable()
         {
             var ci = System.Globalization.CultureInfo.InvariantCulture;
             var rows = new List<string>();
             foreach (var kv in Leases)
                 rows.Add("{\"key\":" + Json.Str(kv.Key) + ",\"holder\":" + kv.Value + ",\"done\":" + (_leasesDone.Contains(kv.Key) ? "true" : "false") + "}");
             return "{\"leases\":[" + string.Join(",", rows) + "],\"asked\":" + LeasesAsked + ",\"granted\":" + LeasesGranted +
-                   ",\"spawns\":" + LeaseSpawns + ",\"done\":" + LeasesDone + ",\"freed\":" + LeasesFreed + "}";
+                   ",\"spawns\":" + LeaseSpawns + ",\"done\":" + LeasesDone + ",\"freed\":" + LeasesFreed + ",\"leaseRefusedWhy\":" + LeaseRefusalsJson() + "}";
         }
-
-        public static void LeaseArm(string key) => LeaseAsked.Add(key);
 
         /// The lease table outlives the server: without it, a client arriving at a building that a PREVIOUS server
         /// session populated would be granted a fresh lease and spawn the contents again — the save would grow one
@@ -227,10 +198,10 @@ namespace TLDRevamp.Net
             {
                 EnsureWorld();
                 if (string.IsNullOrEmpty(dataFile)) return;
-                if (InSession || Leases.Count > 0)
+                if (Entities.InSession || Leases.Count > 0)
                 {
                     _worldLines = new List<string>();
-                    foreach (var kv in Leases) _worldLines.Add(kv.Key + "\t0\t" + (_leasesDone.Contains(kv.Key) ? "1" : "0"));
+                    foreach (var kv in Leases) if (_leasesDone.Contains(kv.Key)) _worldLines.Add(kv.Key + "\t0\t1");
                 }
                 var path = dataFile + ".leases";
                 if (_worldLines.Count > 0) System.IO.File.WriteAllLines(path, _worldLines);
@@ -254,10 +225,10 @@ namespace TLDRevamp.Net
             foreach (var line in _worldLines)
             {
                 var parts = line.Split('\t');
-                if (parts.Length < 2 || string.IsNullOrEmpty(parts[0])) continue;
+                if (parts.Length < 2 || !LeasePosition(parts[0], out _)) continue;
                 if (Leases.ContainsKey(parts[0])) continue;   // the host's own pois are already marked
                 Leases[parts[0]] = 0; n++;
-                if (parts.Length > 2 && parts[2] == "1") _leasesDone.Add(parts[0]);
+                _leasesDone.Add(parts[0]);   // older hosts saved already populated buildings with done=0
             }
             Plugin.Log.LogInfo($"Leases loaded for this world ({(_worldFile == null ? "new" : System.IO.Path.GetFileName(_worldFile))}): {n}, table {Leases.Count}");
         }
@@ -301,25 +272,14 @@ namespace TLDRevamp.Net
                 catch (Exception e) { Plugin.Log.LogWarning("lease rotate: " + e.Message); }
             }
             // the lease table, and the players' records (PlayerSave) - each with the copies it writes on the way
-            private static string[] SideFiles => PlayerSave.WithSaveFile
-                ? new[] { ".leases", ".players", ".players.bak", ".players.tmp" } : new[] { ".leases" };
+            private static string[] SideFiles => new[] { ".leases", ".players", ".players.bak", ".players.tmp", ".tune" };
             private static void Del(string p) { if (System.IO.File.Exists(p)) System.IO.File.Delete(p); }
             private static void Mv(string a, string b) { if (System.IO.File.Exists(a)) System.IO.File.Move(a, b); }
         }
 
         internal static void RotateLeaseFiles() => RotateLeasesWithAutosaves.RotateLeaseFiles();
 
-        public static void ResetCounters()
-        {
-            LeasesAsked = LeasesGranted = LeaseSpawns = LeaseItemsShared = HostItemsShared = BuiltInShared = BuiltInDisabled = BuiltInReEnabled = LeasesDone = LeasesFreed = 0;
-            StatesSent = StatesIn = StatesStale = Spawned = OwnerChanges = 0;
-            PartsReported = PartsApplied = PartOffRejected = ClaimsRefused = ClaimsSent = 0; RefusedCrash = RefusedHeld = RefusedStored = RefusedDriven = 0; _refuseLogged.Clear();
-            ResyncsSent = ResyncsApplied = ResyncItemsLoaded = ResyncSkipped = PartStatesChanged = ResyncBytes = ResyncItemsSent = ResyncHeld = 0;
-            EditsSent = EditsApplied = EditsRejected = EditsMarked = 0;
-            ResyncCaptureMsMax = ResyncCaptureMsTotal = 0;
-        }
-
-        private static void OnLeaseGrant(string key)
+        internal static void OnLeaseGrant(string key)
         {
             if (!TrySpawnLeased(key)) PendingGrants.Add(key);   // building object not there yet: retry in Tick
         }
@@ -341,7 +301,7 @@ namespace TLDRevamp.Net
                         // items built into the building object exist on every machine the moment the building appears:
                         // the holder's go out, everyone else's are disabled (LeaseTaken)
                         var builtIn = new List<tosaveitemscript>(poi.pobj.GetComponentsInChildren<tosaveitemscript>(true));
-                        BuiltInShared += ShareRoots(builtIn);
+                        BuiltInShared += Entities.ShareLeaseRoots(builtIn);
                         if (_captureKnown != null) CaptureTick();   // running captures take what their buildings spawned so far
                         if (_captureKnown == null) _captureKnown = new HashSet<uint>(savedatascript.s.items.Keys);   // (that may end the last)
                         Captures.Add(new Capture { Key = key, At = poi.pobj.transform.position, Until = Time.realtimeSinceStartup + 4f });
@@ -374,18 +334,71 @@ namespace TLDRevamp.Net
                 foreach (var c in Captures)
                     if ((pos - c.At).sqrMagnitude < 400f * 400f) { fresh.Add(kv.Value); break; }
             }
-            if (fresh.Count > 0) LeaseItemsShared += ShareRoots(fresh);
+            if (fresh.Count > 0) LeaseItemsShared += Entities.ShareLeaseRoots(fresh);
             float now = Time.realtimeSinceStartup;
             for (int i = Captures.Count - 1; i >= 0; i--)
             {
                 if (now <= Captures[i].Until) continue;
                 // everything this building spawns is shared: the lease is complete, the server may keep it even if we
                 // leave (ServerOnLeaseDone)
-                W.Reset(); W.U8(LeaseDone); W.Str(Captures[i].Key); ToServer(W, true);
+                W.Reset(); W.U8(Entities.LeaseDone); W.Str(Captures[i].Key); Entities.SendLeaseRequest(W, true);
                 LeasesDone++;
                 Captures.RemoveAt(i);
             }
             if (Captures.Count == 0) _captureKnown = null;
+        }
+
+
+        /// Per frame: grants waiting for their building object, capture windows.
+        internal static void LeaseTick()
+        {
+            if (Entities.IsHost) ServerLeaseExpiry();
+            for (int i = PendingGrants.Count - 1; i >= 0; i--)
+                if (TrySpawnLeased(PendingGrants[i])) PendingGrants.RemoveAt(i);
+            if (_captureKnown != null) CaptureTick();
+        }
+
+        private static readonly NetWriter W = new NetWriter();
+        private static readonly HashSet<string> _leasesDone = new HashSet<string>();
+        internal static System.Collections.Generic.IReadOnlyCollection<string> ObservedLeasesDone => _leasesDone;
+        internal static string AskedKeys => string.Join(" | ", LeaseAsked);
+        internal static void RememberRequest(string key) => LeaseAsked.Add(key);
+        internal static void RememberHostPoi(poiGenScript.poiClass poi) { Leases[Key(poi)] = 0; _leasesDone.Add(Key(poi)); }
+        internal static void RestoreBuiltIns()
+        {
+            foreach (var kv in DisabledBuiltIn)
+                foreach (var go in kv.Value) if (go != null) go.SetActive(true);
+            DisabledBuiltIn.Clear();
+        }
+        internal static void ResetLeaseSession()
+        {
+            Leases.Clear(); LeaseTypes.Clear(); LeaseUntil.Clear(); LeaseAsked.Clear(); _leaseRetryAt.Clear(); PendingGrants.Clear(); _leasesDone.Clear(); _captureKnown = null; Captures.Clear();
+        }
+        internal static void ReloadClient()
+        {
+            LeaseAsked.Clear(); PendingGrants.Clear(); _captureKnown = null; Captures.Clear();
+        }
+        internal static void ForgetBuiltIns() => DisabledBuiltIn.Clear();
+        internal static void ResetLeaseCounters()
+        {
+            LeaseRefusedWhy.Clear();
+            LeasesAsked = LeasesGranted = LeaseSpawns = LeaseItemsShared = HostItemsShared = BuiltInShared = BuiltInDisabled = BuiltInReEnabled = LeasesDone = LeasesFreed = 0;
+        }
+    }
+
+    public static partial class Entities
+    {
+        public static void ResetCounters()
+        {
+            EntityWorldLeases.ResetLeaseCounters();
+            StatesSent = StatesIn = StatesStale = Spawned = OwnerChanges = 0;
+            StatesSkippedPose = StatesSkippedLocked = StatesSkippedAttached = StatesSkippedRabbitAnimation = StatesSkippedRagdoll = 0;
+            StatesSkippedIdentical = StatesSkippedCorpseRoot = StatesSkippedUnknown = StatesSkippedCreatureRange = StatesSkippedDeadAnimation = 0;
+            PartsReported = PartsApplied = PartOffRejected = ClaimsRefused = ClaimsSent = 0; RefusedCrash = RefusedHeld = RefusedStored = RefusedDriven = 0; _refuseLogged.Clear();
+            ResyncsSent = ResyncsApplied = ResyncItemsLoaded = ResyncSkipped = PartStatesChanged = ResyncBytes = ResyncItemsSent = ResyncHeld = 0;
+            EditsSent = EditsApplied = EditsRejected = EditsMarked = 0;
+            ResyncCaptureMsMax = ResyncCaptureMsTotal = 0; ResyncBudgetFrames = 0;
+            LiveUsablesSent = LiveUsablesRelayed = LiveUsablesApplied = LiveUsablesStale = LiveUsablesRefused = 0;
         }
 
         /// Share the group roots among `items` (cars with their parts, loose items); attached parts go with their car.
@@ -415,7 +428,7 @@ namespace TLDRevamp.Net
         private static bool AttachedToItem(tosaveitemscript it)
         {
             var a = it.attachable;
-            if (a == null || !a.attached) return false;
+            if (a == null || !a.attached || a.utanfuto != null) return false;
             var host = a.point != null ? a.point.GetComponentInParent<tosaveitemscript>() : null;
             if (host == null && it.transform.parent != null) host = it.transform.parent.GetComponentInParent<tosaveitemscript>();
             return host != null && host != it;
@@ -432,31 +445,24 @@ namespace TLDRevamp.Net
                     if (g == null) continue;
                     foreach (var ch in g.chunks.Values)
                         foreach (var poi in ch.pois.Values)
-                            if (poi.spawnedItems || poi.spawnedFixed) Leases[Key(poi)] = 0;
+                            if (poi.spawnedItems || poi.spawnedFixed) { EntityWorldLeases.RememberHostPoi(poi); }
                 }
-            LoadLeases();   // leases from previous server sessions: distant buildings stay taken, no re-spawn duplicates
+            EntityWorldLeases.LoadLeases();   // leases from previous server sessions: distant buildings stay taken, no re-spawn duplicates
             var all = new List<tosaveitemscript>();
             foreach (var it in savedatascript.s.items.Values) if (it != null) all.Add(it);
-            HostItemsShared += ShareRoots(all);
+            EntityWorldLeases.HostItemsShared += ShareRoots(all);
             ShareFarStore();   // and everything stored away from the host: it reaches players by distance
         }
 
         /// The client is about to load the host's world: everything from the old scene goes away with it.
         public static void ClientWorldReload()
         {
-            ByNet.Clear(); PendingShare.Clear(); ProxyItems.Clear();
-            ProxyWheelOwner.Clear(); ProxyWheelIndex.Clear(); ProxyEngineOwner.Clear();
-            LeaseAsked.Clear(); PendingGrants.Clear(); _captureKnown = null; Captures.Clear();
+            LiveUsablesReset(keepPoiSequences: true);
+            ByNet.Clear(); PendingShare.Clear(); ProxyItems.Clear(); _lateOwners.Clear();
+            ClearProxyBindings();
+            EntityWorldLeases.ReloadClient();
             Mp.SceneTearingDown = false;
-            DisabledBuiltIn.Clear();
-        }
-
-        /// Per frame: grants waiting for their building object, capture windows.
-        private static void LeaseTick()
-        {
-            for (int i = PendingGrants.Count - 1; i >= 0; i--)
-                if (TrySpawnLeased(PendingGrants[i])) PendingGrants.RemoveAt(i);
-            if (_captureKnown != null) CaptureTick();
+            EntityWorldLeases.ForgetBuiltIns();
         }
 
         // ------------------------------------------------------------------ picking up someone else's item
@@ -469,22 +475,113 @@ namespace TLDRevamp.Net
             [HarmonyLib.HarmonyPrefix]
             private static void Prefix(pickupable __instance)
             {
-                if (!InSession || !IsProxy(__instance)) return;
-                var limbOf = RagdollOf(__instance);   // a limb of a dead creature: not under the item any more
-                foreach (var e in ByNet.Values)
-                    if (e.Proxy && e.Root != null && (e == limbOf || e.Root.gameObject == __instance.gameObject || e.Root.transform == __instance.transform.root))
-                    {
-                        // a whole CAR must never flip via the pickup interaction (the E-press on a car can be the
-                        // enter/flip interaction): cars change hands by driving only — otherwise a passenger entering
-                        // claims the car and both machines end up simulating it
-                        if (e.Root.car != null) return;
-                        SetProxy(e, false);
-                        e.OwnerId = MyId;
-                        W.Reset(); W.U8(Claim); W.U32(e.NetId); ToServer(W, true);
-                        ClaimsSent++;
-                        return;
-                    }
+                if (!InSession) return;
+                // a segment of a hose copy: a root object of its own, a copy here only once its limbs' poses came in
+                var hose = HoseCopyOf(__instance);
+                if (hose == null && !IsProxy(__instance)) return;
+                var limbOf = EntityRagdolls.RagdollOf(__instance);   // a limb of a dead creature: not under the item any more
+                // the item's own entity first: one under another shared object (stuck on a car or its door, riding in
+                // it) matched that object's root as well, and whichever came first in ByNet won — the car (no claim:
+                // the grabbed copy snapped back to its owner's pose) or nothing
+                Ent hit = hose;
+                if (hose != null) EntityHoses.SegmentClaims++;
+                if (hit == null)
+                    foreach (var e in ByNet.Values)
+                        if (e.Proxy && e.Root != null && (e == limbOf || e.Root.gameObject == __instance.gameObject)) { hit = e; break; }
+                if (hit == null)
+                    foreach (var e in ByNet.Values)
+                        if (e.Proxy && e.Root != null && e.Root.transform == __instance.transform.root) { hit = e; break; }
+                if (hit == null)
+                    foreach (var e in ByNet.Values)
+                        if (e.Proxy && HitchTrailer(e) && e.Root.attachable.gameObject == __instance.gameObject) { hit = e; break; }
+                if (hit == null) return;
+                // a whole car: lifted (a bike, a moped, a car flipped back) it's ours like any item, as in single player —
+                // unless someone rides it (CanPickup refuses that lift; the server refuses the claim of a driven car too).
+                // Previously cars changed hands by driving only (a passenger entering claimed the car)
+                if (hit.Root.car != null && Ridden(hit)) return;
+                if (HitchTrailer(hit) && hit.Root.attachable.attached) return;
+                // picked up out of its owner's physics lock: the game's Pick unlocks it right after this prefix, so the
+                // takeover doesn't put it back in the owner's mount spot first. Put back, an item already brought to the
+                // hand lay 1.9 m off it and the game dropped it at once (stress campaign 2026-10-25, heldincar C: the
+                // lamp let go in a friend's moving car, picked up again after getting out)
+                if (hit.PoseLocked) { hit.PoseLocked = false; PickupLocksSkipped++; }
+                SetProxy(hit, false);
+                hit.OwnerId = MyId;
+                W.Reset(); WriteClaim(W, hit.NetId, ClaimReason.Pickup); ToServer(W, true);
+                ClaimsSent++;
+                // a copy again already: on the host the refusal comes back inside this call, before the game sets pickedUp, so the
+                // lost grab's Drop (case Owner) found an empty hand and the game then put a copy in it. Held there until the
+                // copy-in-hands claim, 0.5 to 5 s later. This prefix can't stop the pick: the game sets pickedUp after it anyway.
+                if (hit.Proxy) _grabRefusedHere = __instance;
             }
+        }
+        public static long HostGrabsLetGo;
+        private static pickupable _grabRefusedHere;
+        private static void GrabRefusedTick()
+        {
+            var p = _grabRefusedHere;
+            if (p == null) return;
+            _grabRefusedHere = null;
+            var hp = mainscript.s != null ? mainscript.s.player : null;
+            if (hp != null && hp.pickedUp == p) { hp.Drop(); GrabsLost++; HostGrabsLetGo++; }
+        }
+        public static float HandCopyS = 0.5f, HandCopyRetryS = 5f;
+        public static long HandCopiesClaimed;
+        private static float _handCopySince, _handCopyNext;
+        private static void HandCopyTick(float now)
+        {
+            var p = mainscript.s != null && mainscript.s.player != null ? mainscript.s.player.pickedUp : null;
+            var e = p != null && p.tosave != null ? OwnEntity(p.tosave) : null;
+            if (e == null || !e.Proxy || e.Root == null || e.Root.P != p && !EntityHoses.SegmentOf(e, p) || e.Root.car != null || HitchTrailer(e)) { _handCopySince = 0f; return; }
+            if (_handCopySince == 0f) _handCopySince = now;
+            if (now - _handCopySince < HandCopyS || now < _handCopyNext) return;
+            _handCopyNext = now + HandCopyRetryS;
+            HandCopiesClaimed++;
+            Anomaly($"copy in our hands: {e.Root.name} net {e.NetId} owner {e.OwnerId} — claimed now");
+            if (e.PoseLocked) e.PoseLocked = false;
+            SetProxy(e, false);
+            e.OwnerId = MyId;
+            W.Reset(); WriteClaim(W, e.NetId, ClaimReason.Pickup); ToServer(W, true);
+            ClaimsSent++;
+        }
+
+        public static long PickupLocksSkipped;
+        public static int CarLiftsRefused;   // refused CanPickup checks (the ray asks every frame it looks)
+
+        /// Someone sits on car `e`: its owner at the wheel, or any other player in any of its seats.
+        private static bool Ridden(Ent e)
+        {
+            if (e.Driven) return true;
+            foreach (var (id, _, _) in RemotePlayers.Each()) if (RemotePlayers.SeatNetOf(id) == e.NetId) return true;
+            return false;
+        }
+
+        /// A car copy someone rides can't be lifted. The game's pickupable.Pickup made the body dynamic and its Drop leaves
+        /// it so; unclaimed, the copy stayed a proxy BodyMotionTick skips ("not kinematic") — the playtest bike fell over and
+        /// lay there while its rider rode on, its shown time frozen (bikegrab.py: 6.3 m behind after the owner moved it 6 m,
+        /// for good). CanPickup is the check the game's pickup ray makes, so the prompt doesn't show either.
+        [HarmonyLib.HarmonyPatch(typeof(pickupable), nameof(pickupable.CanPickup))]
+        private static class CarCopyNoLift
+        {
+            [HarmonyLib.HarmonyPostfix]
+            private static void Postfix(pickupable __instance, ref bool __result)
+            {
+                if (!__result || !InSession || !IsProxy(__instance)) return;
+                var e = ProxyOf(__instance.transform);
+                if (e == null || e.Root == null || e.Root.car == null || e.Root.gameObject != __instance.gameObject || !Ridden(e)) return;
+                __result = false;
+                if (CarLiftsRefused++ == 0) Plugin.Log.LogInfo($"ridden car copy lift refused: {e.Root.name} net {e.NetId} (owner {e.OwnerId})");
+            }
+        }
+
+        private static List<GameObject> DisableBuiltIns(poiScript pobj)
+        {
+            var shared = new HashSet<tosaveitemscript>();
+            foreach (var e in ByNet.Values) foreach (var it in e.Items) if (it != null) shared.Add(it);
+            var list = new List<GameObject>();
+            foreach (var it in pobj.GetComponentsInChildren<tosaveitemscript>(true))
+                if (!shared.Contains(it) && it.gameObject.activeSelf) { it.gameObject.SetActive(false); list.Add(it.gameObject); EntityWorldLeases.BuiltInDisabled++; }
+            return list;
         }
     }
 }

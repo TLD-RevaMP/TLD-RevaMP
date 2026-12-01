@@ -1,110 +1,175 @@
 using System;
 using System.IO;
+using System.Threading.Tasks;
 using BepInEx;
 using UnityEngine;
 
 namespace TLDRevamp
 {
-    /// Page Down (Plugin.KeyReport; Net.Reports) or bridge `report`: one zip to send to the developer, in
-    /// BepInEx/tldrevamp-feedback/TLDRevamp-report-<time>.zip — screenshot, the mod's and the game's logs (this run and
-    /// the previous one: after a crash the previous run is the one that matters), the session telemetry files
-    /// (SessionLog), the mod's stats at that moment, settings and the machine's hardware. Unity writes the screenshot at
-    /// the end of the frame, so the files are gathered now and zipped a moment later (Tick).
+    /// Page Down: detached telemetry, numeric diagnostics and settings, zipped on a worker.
     public class FeedbackReporter
     {
         public static string Root => Path.Combine(Paths.BepInExRootPath, "tldrevamp-feedback");
         private readonly Telemetry _t;
         private string _pendingDir; private float _zipAt;
+        private Task _gather; private Task<string> _zip;
+        private bool _bug; private Action _bugFiles; private string _bugZip;
         public static string LastZip;
+        internal bool Pending => _pendingDir != null;
 
         public FeedbackReporter(Telemetry t) => _t = t;
 
-        /// Bridge commands whose replies go into stats.json (each on its own: one failing doesn't spoil the rest).
+        /// Numeric providers gathered separately so one failure does not spoil the report.
+        /// How many entities `mp entities` lists in a report: every one of a big world was a 2 MB table and a freeze.
+        private const int EntityRows = 300;
         private static readonly string[] StatCmds = { "stats", "mp status", "net stats", "mp entities", "mp aistats", "mp combat", "mp shotfx", "mp blasts", "mp membergone", "mp poiusables" };
 
-        public string Capture(string note)
+        private string ReportSection(string section)
         {
-            string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss");
+            switch (section)
+            {
+                case "stats": return _t.FrameStatsJson();
+                case "mp status": return Net.Mp.Status();
+                case "net stats": return Net.Mp.NetStats();
+                case "mp entities": return Net.Entities.Status(EntityRows);
+                case "mp aistats": return Net.EntityAI.AiStats();
+                case "mp combat": return Net.PlayerCombat.Stats();
+                case "mp shotfx": return Net.EntityEffects.ShotFxStats();
+                case "mp blasts": return Net.EntityExplosions.ExplosionStats();
+                case "mp membergone": return Net.Entities.MemberGoneStats();
+                case "mp poiusables": return Net.Entities.PoiUsableStats();
+                default: throw new ArgumentException(section);
+            }
+        }
+
+        /// bug: also a local bundle (TLDRevamp-bug-*.zip) with the recorded actions, the world save and REPORT.md. The shared
+        /// report zip stays what the privacy whitelist allows.
+        public string Capture(string note, double? momentSt = null, bool bug = false)
+        {
+            if (_pendingDir != null) return _pendingDir;
+            try { _bug = bug; return Gather(note, momentSt ?? SessionLog.St); }
+            catch (Exception e) { SessionLog.Fail("report", e); _bug = false; return null; }
+        }
+
+        private string Gather(string note, double momentSt)
+        {
+            note = TelemetryPrivacy.Note(note);
+            string stamp = TelemetryPrivacy.Stamp();
             string dir = Path.Combine(Root, "report-" + stamp);
             Directory.CreateDirectory(dir);
-            try { ScreenCapture.CaptureScreenshot(Path.Combine(dir, "screenshot.png")); } catch { }
 
             var sb = new System.Text.StringBuilder();
-            sb.Append("{\"note\":").Append(Json.Str(note)).Append(",\"mod\":").Append(Json.Str(Plugin.Version)).Append(",\"build\":").Append(Json.Str(Plugin.BuildHash)).Append(",\"game\":").Append(Json.Str(Plugin.GameBuild))
-              .Append(",\"time\":").Append(Json.Str(DateTime.Now.ToString("o"))).Append(",\"system\":").Append(SystemJson())
-              .Append(",\"frame\":").Append(Safe(() => _t.FrameStatsJson())).Append(",\"scene\":").Append(Safe(() => _t.SceneStatsJson()));
-            foreach (var c in StatCmds) sb.Append(",").Append(Json.Str(c)).Append(":").Append(Safe(() => DebugBridge.Execute(c)));
-            sb.Append("}");
-            File.WriteAllText(Path.Combine(dir, "stats.json"), sb.ToString());
-
-            CopyShared(Path.Combine(Paths.BepInExRootPath, "LogOutput.log"), Path.Combine(dir, "LogOutput.log"));
-            CopyShared(Path.Combine(Paths.BepInExRootPath, "LogOutput.prev.log"), Path.Combine(dir, "LogOutput.prev.log"));
-            string player = SafeStr(() => Application.consoleLogPath);
-            if (!string.IsNullOrEmpty(player))
-            {
-                CopyShared(player, Path.Combine(dir, "Player.log"));
-                CopyShared(Path.Combine(Path.GetDirectoryName(player), "Player-prev.log"), Path.Combine(dir, "Player-prev.log"));
-            }
-            CopyShared(Path.Combine(Paths.ConfigPath, "tldrevamp-settings.txt"), Path.Combine(dir, "tldrevamp-settings.txt"));
-            CopyShared(Path.Combine(Paths.ConfigPath, "BepInEx.cfg"), Path.Combine(dir, "BepInEx.cfg"));
+            sb.Append("{\"note\":").Append(TelemetryPrivacy.Str(TelemetryPrivacy.Clean(note))).Append(",\"mod\":").Append(TelemetryPrivacy.Str(Plugin.Version)).Append(",\"build\":").Append(TelemetryPrivacy.Str(Plugin.BuildHash)).Append(",\"commit\":").Append(TelemetryPrivacy.Str(Plugin.CommitLabel)).Append(",\"game\":").Append(TelemetryPrivacy.Str(Plugin.GameBuild))
+              .Append(",\"gameLookups\":").Append(GameLookups.Json()).Append(",\"time\":").Append(TelemetryPrivacy.DateStr()).Append(",\"system\":").Append(SystemJson())
+              .Append(",\"frame\":").Append(Safe(() => TelemetryPrivacy.Bridge("stats", _t.FrameStatsJson()))).Append(",\"scene\":").Append(Safe(() => TelemetryPrivacy.Numbers(_t.SceneStatsJson(), "focused rigidbodies rigidbodiesAwake renderers monobehaviours scanMs sampleSt playerPos")));
+            foreach (var c in StatCmds) sb.Append(",").Append(TelemetryPrivacy.Str(c)).Append(":").Append(Safe(() => TelemetryPrivacy.Bridge(c, ReportSection(c))));
+            long snapshotStart = System.Diagnostics.Stopwatch.GetTimestamp();
+            var breakdown = _t.Breakdown.ReportSnapshot();
+            var errors = Diagnostics.ErrorLog.ReportSnapshot();
+            var fixes = SessionLog.FixesSnapshot();
+            double snapshotMs = (System.Diagnostics.Stopwatch.GetTimestamp() - snapshotStart) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
+            sb.Append(",\"telemetrySnapshotMs\":").Append(Json.Num(snapshotMs)).Append('}');
+            string stats = sb.ToString();
+            SessionLog.Capture(Path.Combine(dir, "blackbox.json"), momentSt, note: note);
+            var settings = new System.Text.StringBuilder();
+            foreach (var e in RevampSettings.Entries) if (TelemetryPrivacy.Setting(e.Key) && e.Get != null)
+                settings.Append(TelemetryPrivacy.SettingLine(e.Key, e.Get()));
+            string settingsText = settings.ToString();
+            string playLog = SessionLog.CurrentPath;
             SessionLog.Flush();
-            var sessions = SessionLog.Recent(5);
-            if (sessions.Length > 0)
+            _bugFiles = _bug ? BugReport.Prepare(dir, note) : null;
+            var bugFiles = _bugFiles;
+            _gather = Task.Run(() =>
             {
-                string sd = Path.Combine(dir, "sessions"); Directory.CreateDirectory(sd);
-                foreach (var f in sessions) CopyShared(f, Path.Combine(sd, Path.GetFileName(f)));
-            }
+                File.WriteAllText(Path.Combine(dir, "stats.json"), stats, new System.Text.UTF8Encoding(false));
+                WriteExtra(dir, "breakdown.json", breakdown);
+                WriteExtra(dir, "errors.json", errors);
+                WriteExtra(dir, "fixes.json", fixes);
+                File.WriteAllText(Path.Combine(dir, "tldrevamp-settings.txt"), settingsText, new System.Text.UTF8Encoding(false));
+                if (playLog != null) CopySession(dir, playLog);
+                bugFiles?.Invoke();
+            });
 
-            _pendingDir = dir; _zipAt = Time.realtimeSinceStartup + 1.5f;
+            _pendingDir = dir; _zipAt = Time.realtimeSinceStartup + 5.2f;
             Plugin.Instance.Overlay.Toast("Saving report…");
             Plugin.Log.LogInfo("Feedback report: " + dir);
             return dir;
         }
 
-        /// Runner, every frame: zip a gathered report once its screenshot is written (or after 5 s without one).
+        /// Poll workers without waiting on Unity's thread; transfers and UI completion stay here.
         public void Tick()
         {
-            if (_pendingDir == null || Time.realtimeSinceStartup < _zipAt) return;
+            if (_pendingDir == null) return;
             string dir = _pendingDir;
-            if (!File.Exists(Path.Combine(dir, "screenshot.png")) && Time.realtimeSinceStartup < _zipAt + 3.5f) return;
-            _pendingDir = null;
-            string zip = Path.Combine(Root, "TLDRevamp-report-" + Path.GetFileName(dir).Substring("report-".Length) + ".zip");
-            try
+            if (_zip != null)
             {
-                if (File.Exists(zip)) File.Delete(zip);
-                System.IO.Compression.ZipFile.CreateFromDirectory(dir, zip, System.IO.Compression.CompressionLevel.Optimal, false);
+                if (!_zip.IsCompleted) return;
+                _pendingDir = null;
+                bool bug = _bug; _bug = false; _bugFiles = null;
+                if (_zip.IsFaulted)
+                {
+                    if (bug) BugReport.Fail("could not write the zip");
+                    else Plugin.Instance.Overlay.Toast("Report saved (folder): BepInEx/tldrevamp-feedback/" + Path.GetFileName(dir));
+                    SessionLog.Fail("report zip", _zip.Exception);
+                }
+                else
+                {
+                    LastZip = _zip.Result;
+                    Net.Reports.OnZipped(LastZip);
+                    if (bug) BugReport.Saved(_bugZip);
+                    else Plugin.Instance.Overlay.Toast("Report saved: BepInEx/tldrevamp-feedback/" + Path.GetFileName(LastZip));
+                    Plugin.Log.LogInfo("Feedback report zipped: " + LastZip + (bug ? ", bug bundle " + _bugZip : ""));
+                }
+                _zip = null; _gather = null;
+                return;
+            }
+            if (Time.realtimeSinceStartup < _zipAt || !_gather.IsCompleted ||
+                SessionLog.CapturePending(Path.Combine(dir, "blackbox.json"))) return;
+            SessionLog.Flush();
+            string playLog = SessionLog.CurrentPath;
+            var gather = _gather;
+            bool bundle = _bug;
+            _zip = Task.Run(() =>
+            {
+                gather.GetAwaiter().GetResult();
+                // Include aftermath lines after the black box has finished writing.
+                if (playLog != null) CopySession(dir, playLog);
+                string zip = Path.Combine(Root, "TLDRevamp-report-" + Path.GetFileName(dir).Substring("report-".Length) + ".zip");
+                TelemetryPrivacy.Zip(dir, zip);
+                if (bundle) _bugZip = BugReport.Bundle(dir, Path.GetFileName(dir).Substring("report-".Length));
                 Directory.Delete(dir, true);
-                LastZip = zip;
-                Net.Reports.OnZipped(zip);
-                Plugin.Instance.Overlay.Toast("Report saved: BepInEx/tldrevamp-feedback/" + Path.GetFileName(zip));
-                Plugin.Log.LogInfo("Feedback report zipped: " + zip);
-            }
-            catch (Exception e)
-            {
-                // the folder stays: it can be sent as it is
-                Plugin.Instance.Overlay.Toast("Report saved (folder): BepInEx/tldrevamp-feedback/" + Path.GetFileName(dir));
-                Plugin.Log.LogWarning("Report zip failed: " + e.Message);
-            }
+                return zip;
+            });
+        }
+
+        private static void CopySession(string dir, string path)
+        {
+            string sd = Path.Combine(dir, "sessions"); Directory.CreateDirectory(sd);
+            CopyShared(path, Path.Combine(sd, Path.GetFileName(path)));
         }
 
         /// Opens the reports folder in the system's file browser.
         public static void OpenFolder()
         {
-            try { Directory.CreateDirectory(Root); Application.OpenURL("file:///" + Root.Replace('\\', '/')); } catch { }
+            try { Directory.CreateDirectory(Root); Application.OpenURL("file:///" + Root.Replace('\\', '/')); } catch (System.Exception quietError) { Diagnostics.QuietErrors.Once("FeedbackReporter.OpenFolder", quietError); }
         }
 
         private static string SystemJson() =>
-            "{\"os\":" + Json.Str(SystemInfo.operatingSystem) + ",\"cpu\":" + Json.Str(SystemInfo.processorType) + ",\"cores\":" + SystemInfo.processorCount +
-            ",\"ramMB\":" + SystemInfo.systemMemorySize + ",\"gpu\":" + Json.Str(SystemInfo.graphicsDeviceName) + ",\"gpuMB\":" + SystemInfo.graphicsMemorySize +
-            ",\"api\":" + Json.Str(SystemInfo.graphicsDeviceVersion) + ",\"screen\":" + Json.Str(Screen.width + "x" + Screen.height) +
-            ",\"unity\":" + Json.Str(Application.unityVersion) + "}";
+            "{\"os\":" + TelemetryPrivacy.OsStr(SystemInfo.operatingSystem) + ",\"cpu\":" + TelemetryPrivacy.Str(SystemInfo.processorType) + ",\"cores\":" + SystemInfo.processorCount +
+            ",\"ramMB\":" + SystemInfo.systemMemorySize + ",\"gpu\":" + TelemetryPrivacy.Str(SystemInfo.graphicsDeviceName) + ",\"gpuMB\":" + SystemInfo.graphicsMemorySize +
+            ",\"screen\":" + TelemetryPrivacy.Str(Screen.width + "x" + Screen.height) +
+            ",\"unity\":" + TelemetryPrivacy.Str(Application.unityVersion) + "}";
 
         private static string Safe(Func<string> f)
         {
-            try { var r = f(); return string.IsNullOrEmpty(r) ? "null" : r.TrimStart().StartsWith("{") || r.TrimStart().StartsWith("[") ? r : Json.Str(r); }
-            catch (Exception e) { return Json.Str("error: " + e.Message); }
+            try { var r = f(); return string.IsNullOrEmpty(r) ? "null" : r.TrimStart().StartsWith("{") || r.TrimStart().StartsWith("[") ? r : TelemetryPrivacy.Str(r); }
+            catch { return "null"; }
         }
-        private static string SafeStr(Func<string> f) { try { return f(); } catch { return null; } }
+        private static void WriteExtra(string dir, string name, Func<string> json)
+        {
+            try { File.WriteAllText(Path.Combine(dir, name), json(), new System.Text.UTF8Encoding(false)); }
+            catch (Exception e) { SessionLog.Fail("report " + name, e); }
+        }
 
         private static void CopyShared(string src, string dst)
         {
@@ -116,32 +181,8 @@ namespace TLDRevamp
                 using (var b = File.Create(dst))
                     a.CopyTo(b);
             }
-            catch (Exception e) { Plugin.Log.LogWarning("Report: copy " + Path.GetFileName(src) + " failed: " + e.Message); }
+            catch (Exception e) { SessionLog.Fail("report copy", e); }
         }
     }
 
-    internal static class Json
-    {
-        public static string Str(string s)
-        {
-            if (s == null) return "\"\"";
-            var sb = new System.Text.StringBuilder(s.Length + 2).Append('"');
-            foreach (char ch in s)
-            {
-                switch (ch)
-                {
-                    case '"': sb.Append("\\\""); break;
-                    case '\\': sb.Append("\\\\"); break;
-                    case '\n': sb.Append("\\n"); break;
-                    case '\r': sb.Append("\\r"); break;
-                    case '\t': sb.Append("\\t"); break;
-                    default:
-                        if (ch < 0x20) sb.Append("\\u").Append(((int)ch).ToString("x4"));
-                        else sb.Append(ch);
-                        break;
-                }
-            }
-            return sb.Append('"').ToString();
-        }
-    }
 }

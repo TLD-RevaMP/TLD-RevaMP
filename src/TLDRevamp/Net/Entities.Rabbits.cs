@@ -1,6 +1,9 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
+using Ent = TLDRevamp.Net.Entities.Ent;
+using ClaimReason = TLDRevamp.Net.Entities.ClaimReason;
+using RabCharge = TLDRevamp.Net.Entities.RabCharge;
 
 namespace TLDRevamp.Net
 {
@@ -26,63 +29,75 @@ namespace TLDRevamp.Net
     ///    machine's rabbit takes it before the touch, and a rabbit simulated here takes the parked car or loose item it
     ///    is about to hit. Car flips, pushes and run-overs are then the game's own physics, on one machine, and every
     ///    other machine sees the result.
-    /// A/B: RabbitSync false = before (copies think on their own, no events), RabbitOwners false = no ownership rules.
-    public static partial class Entities
+    internal static partial class EntityRabbits
     {
-        public const byte RabbitState = 90, RabbitFx = 91;
-        public static bool RabbitSync = true, RabbitOwners = true;
-        public static float RabbitNearM = 60f, RabbitSwitchM = 5f, RabbitHoldS = 2f, RabbitCarMoveMps = 1.5f;
-        public static float RabbitClaimM = 0.5f, RabbitClaimSteps = 4f;   // claim before the touch: margin + closing speed × physics steps
+        internal static float RabbitNearM = 60f, RabbitSwitchM = 5f, RabbitHoldS = 2f, RabbitCarMoveMps = 1.5f;
+        internal static float RabbitClaimM = 0.5f, RabbitClaimSteps = 4f;   // claim before the touch: margin + closing speed × physics steps
         public static long RabbitStatesSent, RabbitStatesApplied, RabbitStatesStale, RabbitFxSent, RabbitFxApplied, RabbitDamageSent,
                            RabbitOwnerMoves, RabbitClaimedByCar, RabbitClaimedObjects, RabbitBreakHitsSent, RabbitBreakHitsSkipped, RabbitSizesRolled;
         public static string RabbitLastMove = "";
-        public static float RabbitNextSize = -1f;   // test: the next shared rabbit's size (bridge `set`)
+        internal static float RabbitNextSize = -1f;   // test: the next shared rabbit's size (bridge `set`)
+
+        private static readonly NetWriter W = new NetWriter();
+        internal static bool InitializeRabbitLookups() => NyLastRoar != null && NyLastAttack != null && NyLastSee != null && NyEvil != null && NyIdleGo != null;
+        internal static void SetRabbitCharge(movecreaturescript move, RabCharge charge) => RabCharges[move] = charge;
 
         private const byte RfRoar = 0, RfAttack = 1, RfIdle = 2, RfDie = 3, RfEyes = 4, RfEars = 5, RfEvil = 6;
 
-        private static readonly AccessTools.FieldRef<nyulscript, float> NyLastRoar = AccessTools.FieldRefAccess<nyulscript, float>("lastRoarTime");
-        private static readonly AccessTools.FieldRef<nyulscript, float> NyLastAttack = AccessTools.FieldRefAccess<nyulscript, float>("lastAttackTime");
-        private static readonly AccessTools.FieldRef<nyulscript, float> NyLastSee = AccessTools.FieldRefAccess<nyulscript, float>("lastSeeTarget");
-        private static readonly AccessTools.FieldRef<nyulscript, bool> NyEvil = AccessTools.FieldRefAccess<nyulscript, bool>("alreadyEvil");
-        private static readonly AccessTools.FieldRef<nyulscript, GameObject> NyIdleGo = AccessTools.FieldRefAccess<nyulscript, GameObject>("GIdleSound");
+        private static readonly AccessTools.FieldRef<nyulscript, float> NyLastRoar = GameLookups.FieldRefAccess<nyulscript, float>(typeof(nyulscript), "lastRoarTime");
+        private static readonly AccessTools.FieldRef<nyulscript, float> NyLastAttack = GameLookups.FieldRefAccess<nyulscript, float>(typeof(nyulscript), "lastAttackTime");
+        private static readonly AccessTools.FieldRef<nyulscript, float> NyLastSee = GameLookups.FieldRefAccess<nyulscript, float>(typeof(nyulscript), "lastSeeTarget");
+        private static readonly AccessTools.FieldRef<nyulscript, bool> NyEvil = GameLookups.FieldRefAccess<nyulscript, bool>(typeof(nyulscript), "alreadyEvil");
+        private static readonly AccessTools.FieldRef<nyulscript, GameObject> NyIdleGo = GameLookups.FieldRefAccess<nyulscript, GameObject>(typeof(nyulscript), "GIdleSound");
 
-        private sealed class RabView { public byte Flags; public float Run, ShownRun; public Vector3 Interest; public bool Has; }
-        private sealed class RabSent { public byte Flags; public byte Run; public Vector3 Interest; public float At = -10f; }
-        private static readonly Dictionary<nyulscript, RabView> RabViews = new Dictionary<nyulscript, RabView>();
+        private sealed class RabSent { public byte Flags; public byte Run; public Vector3d Interest; public bool Seen, Audience; public float SentAt; public uint Epoch; public byte RawFlags, RawRun; public Vector3 RawInterest; public float RawAt = -10f; }
         private static readonly Dictionary<nyulscript, RabSent> RabLastSent = new Dictionary<nyulscript, RabSent>();
         private static readonly Dictionary<nyulscript, bool> RabGreen = new Dictionary<nyulscript, bool>();   // evil from an EMP (green eyes), not by size
         private static readonly List<Ent> RabEnts = new List<Ent>();
         private static float _rabScanAt, _rabSendAt, _rabDmgFlushAt, _rabBreakFlushAt, _rabSrvAcc;
         private static bool _rabReplay;
 
-        private static nyulscript NyOf(Ent e) => e != null && e.Root != null && e.PartIndex < 0 ? e.Root.nyul : null;
+        internal static nyulscript NyOf(Ent e) => e != null && e.Root != null && e.PartIndex < 0 ? e.Root.nyul : null;
         private static Ent RabEnt(nyulscript ny)
         {
             if (ny == null) return null;
             var it = ny.GetComponentInParent<tosaveitemscript>();
             foreach (var e in RabEnts) if (e.Root == it) return e;
-            foreach (var e in ByNet.Values) if (e.Root == it && e.PartIndex < 0) return e;
-            return null;
+            return Entities.RabbitOfItem(it);
         }
-        private static bool RabCopy(Component c) => RabbitSync && InSession && !_rabReplay && IsProxy(c);
+        private static bool RabCopy(Component c) => Entities.InSession && !_rabReplay && Entities.IsProxy(c);
 
         // ================================================================ sharing: the size first
         /// From ShareItem: a rabbit not yet started rolls its size now, as its Start would (Start then leaves it): the
         /// record that goes out carries the rabbit the owner will have.
         internal static void RabbitBeforeShare(tosaveitemscript root)
         {
-            if (!RabbitSync || root == null || root.nyul == null || root.nyul.started) return;
+            if (root == null || root.nyul == null || root.nyul.started) return;
             root.nyul.SetBasedOnSize(RabbitNextSize >= 0f ? RabbitNextSize : Random.Range(0f, 1f));
             RabbitNextSize = -1f;
             RabbitSizesRolled++;
         }
 
         /// Fixes.Rabbits: the player's spawner made one.
-        internal static void RabbitSpawned(GameObject go) { if (InSession && go != null) ShareSpawn(go); }
+        internal static void RabbitSpawned(GameObject go) { if (Entities.InSession && go != null) Entities.ShareSpawn(go); }
 
         // ================================================================ copies don't think
         [HarmonyPatch(typeof(aiscript), "Update")]
-        private static class RabAiUpdate { [HarmonyPrefix] private static bool Prefix(aiscript __instance) => !RabCopy(__instance); }
+        private static class RabAiUpdate { [HarmonyPrefix] private static bool Prefix(aiscript __instance) => !RabCopy(__instance) && !RabBodyGone(__instance); }
+        public static long RabStoredSkips;
+        private static bool RabBodyGone(aiscript a)
+        {
+            var rb = a.GetComponent<Rigidbody>();
+            if (rb == null) { RabStoredSkips++; return true; }
+            // a limb's body gone too: SetRagdol walks them all and threw just the same (itemchaos 2026-11-01, thousands a session)
+            if (a.ragdoll != null && a.ragdoll.RBs != null)
+                foreach (var limb in a.ragdoll.RBs) if (limb == null) { RabStoredSkips++; return true; }
+            if (a.ragdoll != null && a.ragdoll.RB == null) a.ragdoll.RB = rb;
+            if (a.move != null && a.move.RB == null) a.move.RB = rb;
+            return false;
+        }
+
+        internal static void RabBodyCheck(aiscript rab, ref bool gone) { gone = RabBodyGone(rab); }
 
         [HarmonyPatch(typeof(movecreaturescript), "Update")]
         private static class RabMoveUpdate
@@ -98,8 +113,8 @@ namespace TLDRevamp.Net
 
         // ---- test staging (bridge `mp rabbitdo <net> charge <gx> <gz> <m/s> <s>`): the rabbit runs at that point, at
         // that speed, on whichever machine simulates it - a hit that does not depend on what the rabbit feels like
-        private sealed class RabCharge { public Vector3d At; public float Speed, Until, OwnSpeed; }
         private static readonly Dictionary<movecreaturescript, RabCharge> RabCharges = new Dictionary<movecreaturescript, RabCharge>();
+        internal static System.Collections.Generic.IReadOnlyDictionary<movecreaturescript, TLDRevamp.Net.Entities.RabCharge> ObservedRabCharges => RabCharges;
         private static void Charge(movecreaturescript m)
         {
             if (!RabCharges.TryGetValue(m, out var c)) return;
@@ -119,7 +134,7 @@ namespace TLDRevamp.Net
             private static bool Prefix(nyulscript __instance)
             {
                 if (RabCopy(__instance)) return false;
-                if (InSession && RabbitSync) { _voiceOf = __instance; _voiceKind = RfIdle; _voiceClip = null; }
+                if (Entities.InSession) { _voiceOf = __instance; _voiceKind = RfIdle; _voiceClip = null; }
                 return true;
             }
             [HarmonyPostfix]
@@ -155,7 +170,7 @@ namespace TLDRevamp.Net
             [HarmonyTargetMethods]
             private static IEnumerable<System.Reflection.MethodBase> Targets()
             {
-                foreach (var m in typeof(mainscript).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
+                foreach (var m in GameLookups.Methods(typeof(mainscript), nameof(mainscript.PlayClipAtPoint), System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Static))
                     if (m.Name == nameof(mainscript.PlayClipAtPoint) && m.GetParameters().Length > 0 && m.GetParameters()[0].ParameterType == typeof(AudioClip)) yield return m;
             }
             [HarmonyPostfix] private static void Postfix(AudioClip __0) { if (_voiceOf != null && _voiceClip == null) _voiceClip = __0; }
@@ -185,8 +200,8 @@ namespace TLDRevamp.Net
             [HarmonyPrefix]
             private static void Prefix(nyulscript __instance, ref bool _playSound)
             {
-                if (!InSession || !RabbitSync || _rabReplay) return;
-                if (IsProxy(__instance)) { _playSound = false; return; }
+                if (!Entities.InSession || _rabReplay) return;
+                if (Entities.IsProxy(__instance)) { _playSound = false; return; }
                 Voice(__instance, RfDie);
             }
             [HarmonyPostfix] private static void Postfix(nyulscript __instance) => Voiced(__instance);
@@ -195,7 +210,7 @@ namespace TLDRevamp.Net
 
         private static void Voice(nyulscript ny, byte kind)
         {
-            if (!InSession || !RabbitSync || _rabReplay) return;
+            if (!Entities.InSession || _rabReplay) return;
             _voiceOf = ny; _voiceKind = kind; _voiceClip = null;
         }
 
@@ -214,18 +229,18 @@ namespace TLDRevamp.Net
         {
             var e = RabEnt(ny);
             if (e == null || e.NetId == 0) return;
-            W.Reset(); W.U8(RabbitFx); W.U32(e.NetId); W.U8(kind); W.VarU32((uint)(arg + 1));
-            ToServer(W, true); RabbitFxSent++;
+            W.Reset(); W.U8(Entities.RabbitFx); W.U32(e.NetId); W.U8(kind); W.VarU32((uint)(arg + 1));
+            Entities.SendToServer(W, true); RabbitFxSent++;
         }
 
         /// A copy: the owner's roar, bite, voice, death sound; anyone's shot that took its eyes or ears; the owner's EMP evil.
-        private static void ApplyRabbitFx(NetReader r)
+        internal static void ApplyRabbitFx(NetReader r)
         {
             uint net = r.U32(); byte kind = r.U8(); int arg = (int)r.VarU32() - 1;
-            if (r.Bad || !ByNet.TryGetValue(net, out var e) || !Resolve(e)) return;
+            if (r.Bad || !Entities.TryGetEntity(net, out var e) || !Entities.ResolveEntity(e)) return;
             var ny = NyOf(e);
             if (ny == null) return;
-            bool copy = IsProxy(ny);
+            bool copy = Entities.IsProxy(ny);
             _rabReplay = true;
             try
             {
@@ -275,7 +290,7 @@ namespace TLDRevamp.Net
 
         private static void SenseLost(sensoryscript s, byte kind)
         {
-            if (!InSession || !RabbitSync || _rabReplay) return;
+            if (!Entities.InSession || _rabReplay) return;
             var ny = s.GetComponentInParent<nyulscript>();
             if (ny != null) SendRabbitFx(ny, kind, 0);
         }
@@ -296,7 +311,7 @@ namespace TLDRevamp.Net
             {
                 if (__state || !NyEvil(__instance)) return;
                 RabGreen[__instance] = !natural;
-                if (InSession && RabbitSync && !_rabReplay && !IsProxy(__instance)) SendRabbitFx(__instance, RfEvil, natural ? 1 : 0);
+                if (Entities.InSession && !_rabReplay && !Entities.IsProxy(__instance)) SendRabbitFx(__instance, RfEvil, natural ? 1 : 0);
             }
         }
 
@@ -311,17 +326,17 @@ namespace TLDRevamp.Net
         }
 
         /// Per frame (Entities.Tick).
-        private static void RabbitTick()
+        internal static void RabbitTick()
         {
             float now = Time.unscaledTime;
             if (now >= _rabScanAt)
             {
                 _rabScanAt = now + 1f;
                 RabEnts.Clear();
-                foreach (var e in ByNet.Values) if (NyOf(e) != null) RabEnts.Add(e);
+                Entities.CollectRabbits(RabEnts);
                 Prune(RabViews); Prune(RabLastSent); Prune(RabGreen);
             }
-            if (!RabbitSync || RabEnts.Count == 0) return;
+            if (RabEnts.Count == 0) return;
             bool send = RemotePlayers.Count > 0 && now >= _rabSendAt;
             if (send) _rabSendAt = now + 0.1f;
             float k = 1f - Mathf.Exp(-12f * Time.deltaTime);
@@ -340,41 +355,43 @@ namespace TLDRevamp.Net
                 if (ny.AI != null && ny.AI.alive && ny.attacking && ny.playerDeathTrigger != null && ny.playerDeathTrigger.activeSelf) RabbitRemoteBite(e, ny);
                 if (!send || e.NetId == 0) continue;
                 byte f = RabFlags(ny);
-                byte run = (byte)Mathf.Clamp(Mathf.RoundToInt(ny.runValue * 200f), 0, 255);
+                byte run = (byte)Mathf.Clamp(Mathf.RoundToInt(Mathf.Clamp(ny.runValue, 0f, 0.5f) * 200f), 0, 100);
                 var interest = ny.AI != null ? ny.AI.interestPos - ny.transform.position : Vector3.zero;
-                if (!Finite(interest) || interest.sqrMagnitude > 1e8f) interest = Vector3.zero;
+                bool validInterest = Entities.IsFinite(interest) && interest.sqrMagnitude <= 1e8f;
+                if (!validInterest) interest = Vector3.zero;
                 if (!RabLastSent.TryGetValue(ny, out var ls)) RabLastSent[ny] = ls = new RabSent();
-                if (ls.Flags == f && Mathf.Abs(ls.Run - run) <= 2 && (ls.Interest - interest).sqrMagnitude < 0.25f && now - ls.At < 1f) continue;
-                ls.Flags = f; ls.Run = run; ls.Interest = interest; ls.At = now;
                 // "seen its target lately" (no second roar for a new owner): the nyulscript's own forget time
                 bool seen = Time.time - NyLastSee(ny) < ny.targetForgetTime;
-                W.Reset(); W.U8(RabbitState); W.U32(e.NetId); W.U8(f); W.U8(run); W.Bool(seen);
-                W.F32(interest.x); W.F32(interest.y); W.F32(interest.z);
-                ToServer(W, false); RabbitStatesSent++;
+                bool rawSend = BandwidthRules.CreatureDue(ls.RawFlags, f, Mathf.Abs(ls.RawRun - run) <= 2 && (ls.RawInterest - interest).sqrMagnitude < 0.25f, now, ls.RawAt);
+                if (rawSend) { ls.RawFlags = f; ls.RawRun = run; ls.RawInterest = interest; ls.RawAt = now; }
+                var target = ny.AI != null && validInterest ? mainscript.GlobalFromUnityPos(ny.AI.interestPos) : default;
+                if ((f & 128) != 0) { f &= 248; run = 0; target = default; seen = false; }
+                bool audience = Entities.CreatureAudience(mainscript.GlobalFromUnityPos(ny.transform.position));
+                bool entered = audience && !ls.Audience; ls.Audience = audience;
+                if (!BandwidthRules.RabbitDue(ls.Epoch != e.Epoch || entered, ls.Flags, f, ls.Run, run, ls.Seen, seen))
+                {
+                    Entities.StatesSkippedRabbitAnimation++;
+                    if ((f & 128) != 0 && rawSend) Entities.StatesSkippedDeadAnimation++;
+                    continue;
+                }
+                if (!InterestRules.Due(audience, ls.Epoch != e.Epoch || ((ls.Flags ^ f) & 248) != 0, now, ls.SentAt, MpServer.CarBeyondInterval))
+                { Entities.SkippedByInterest(0); continue; }
+                ls.SentAt = now;
+                ls.Flags = f; ls.Run = run; ls.Interest = target; ls.Seen = seen; ls.Epoch = e.Epoch;
+                W.Reset(); RabbitStateCodec.Write(W, new RabbitStateCodec.State {
+                    Net = e.NetId, Epoch = e.Epoch, Flags = f, Run = run, Seen = seen, X = target.x, Y = target.y, Z = target.z });
+                Entities.SendToServer(W, true); RabbitStatesSent++;
             }
             RabbitDamageFlush(now);
             RabbitBreakFlush(now);
         }
 
+        private static readonly List<nyulscript> _rabGone = new List<nyulscript>();
         private static void Prune<T>(Dictionary<nyulscript, T> d)
         {
-            List<nyulscript> gone = null;
-            foreach (var key in d.Keys) if (key == null) (gone ?? (gone = new List<nyulscript>())).Add(key);
-            if (gone != null) foreach (var key in gone) d.Remove(key);
-        }
-
-        private static readonly Dictionary<nyulscript, bool> RabSeen = new Dictionary<nyulscript, bool>();
-        private static void ApplyRabbitState(NetReader r)
-        {
-            uint net = r.U32(); byte f = r.U8(); byte run = r.U8(); bool seen = r.Bool();
-            var interest = new Vector3(r.F32(), r.F32(), r.F32());
-            if (r.Bad || !Finite(interest) || !ByNet.TryGetValue(net, out var e) || !e.Proxy || !Resolve(e)) return;
-            var ny = NyOf(e);
-            if (ny == null) return;
-            if (!RabViews.TryGetValue(ny, out var v)) RabViews[ny] = v = new RabView { ShownRun = ny.runValue };
-            v.Flags = f; v.Run = run / 200f; v.Interest = interest; v.Has = true;
-            RabSeen[ny] = seen;
-            RabbitStatesApplied++;
+            _rabGone.Clear();
+            foreach (var key in d.Keys) if (key == null) _rabGone.Add(key);
+            foreach (var key in _rabGone) d.Remove(key);
         }
 
         private static void ShowRabbit(nyulscript ny, RabView v, float k)
@@ -392,25 +409,6 @@ namespace TLDRevamp.Net
                 if ((v.Flags & 64) != 0 && ny.senses != null && ny.senses.hasEars) ny.senses.LooseEars();
             }
             finally { _rabReplay = false; }
-        }
-
-        /// SetProxy: a rabbit changing hands. Made a copy: it stops biting here. Made ours: it carries on from the
-        /// owner's last word - where it was heading, roar and bite over, its last speed as "last frame's" (aiscript kills a
-        /// rabbit whose speed jumps: accelerationDeath - the copy's stale one against the handed-over speed killed it).
-        internal static void RabbitRole(Ent e, bool proxy)
-        {
-            var ny = NyOf(e);
-            if (ny == null || !RabbitSync) return;
-            var a = ny.AI;
-            if (ny.playerDeathTrigger != null) ny.playerDeathTrigger.SetActive(false);
-            if (ny.attacking || ny.roaring) { ny.attacking = false; ny.roaring = false; if (a != null) a.goToTarget = true; }
-            if (ny.move != null) ny.move.modifier = false;
-            if (proxy || a == null) return;
-            if (a.move != null && a.move.RB != null) a.lastVelocity = a.move.RB.velocity;
-            a.fleeing = false;   // the stopFleeing coroutine ran on the old owner: its next threat sets it again here
-            if (RabViews.TryGetValue(ny, out var v) && v.Has) a.interestPos = ny.transform.position + v.Interest;
-            if (RabSeen.TryGetValue(ny, out bool seen) && seen) NyLastSee(ny) = Time.time;
-            RabViews.Remove(ny);
         }
 
         // ================================================================ bites on remote players, and on others' things
@@ -432,7 +430,7 @@ namespace TLDRevamp.Net
                 {
                     var p = Vector3.Lerp(t.feet, t.top, i / 6f);
                     var c = col.ClosestPoint(p);
-                    if ((c - p).sqrMagnitude <= BodyR * BodyR) { touch = true; hit = c; }
+                    if ((c - p).sqrMagnitude <= EntityAI.BodyR * EntityAI.BodyR) { touch = true; hit = c; }
                 }
                 if (!touch) continue;
                 _rabDmg.TryGetValue(t.id, out float acc);
@@ -463,7 +461,7 @@ namespace TLDRevamp.Net
             [HarmonyPrefix]
             private static void Prefix(playerdeathtriggerscript __instance)
             {
-                if (!InSession || !RabbitSync) return;
+                if (!Entities.InSession) return;
                 if (!_rabTriggerOf.TryGetValue(__instance, out bool rab)) _rabTriggerOf[__instance] = rab = __instance.GetComponentInParent<nyulscript>() != null;
                 _rabTrigger = rab;
             }
@@ -489,114 +487,74 @@ namespace TLDRevamp.Net
             _rabBreakFlushAt = now + 0.1f;
             foreach (var kv in _rabHits)
             {
-                if (kv.Key == null || !BreakRef(kv.Key, out uint net, out int bi)) continue;
-                W.Reset(); W.U8(BreakHit); W.U32(net); W.VarU32((uint)bi); W.U8(3); W.F32(kv.Value.Sum / kv.Value.N); W.F32(0f); W.F32(0f); W.F32(0f); W.VarU32((uint)kv.Value.N);
-                ToServer(W, true); RabbitBreakHitsSent++;
+                if (kv.Key == null || !EntityAI.BreakRef(kv.Key, out uint net, out int bi)) continue;
+                W.Reset(); W.U8(Entities.BreakHit); W.U32(net); W.VarU32((uint)bi); W.U8(3); W.F32(kv.Value.Sum / kv.Value.N); W.F32(0f); W.F32(0f); W.F32(0f); W.VarU32((uint)kv.Value.N);
+                Entities.SendToServer(W, true); RabbitBreakHitsSent++;
             }
             _rabHits.Clear();
         }
 
         // ================================================================ one machine simulates a rabbit and what it hits
-        /// Server, four times a second: each rabbit to the machine whose player or moving car (driven, or faster than
-        /// RabbitCarMoveMps) is nearest it, within RabbitNearM, by RabbitSwitchM more than its owner's - not within
-        /// RabbitHoldS of a claim (a car about to hit it, it about to hit something).
-        private static readonly List<KeyValuePair<int, Vector3d>> _rabAnchors = new List<KeyValuePair<int, Vector3d>>();
-        private static void ServerRabbitTick(float dt)
-        {
-            if (Mp.Server == null || !RabbitSync || !RabbitOwners) return;
-            _rabSrvAcc += dt;
-            if (_rabSrvAcc < 0.25f) return;
-            _rabSrvAcc = 0f;
-            bool any = false;
-            foreach (var se in Server.Values) if (se.Rabbit) { any = true; break; }
-            if (!any) return;
-            Mp.Server.ReadyPeers(_rabAnchors);
-            if (!DedicatedServer.Enabled && mainscript.s != null && mainscript.s.player != null)
-                _rabAnchors.Add(new KeyValuePair<int, Vector3d>(0, mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position)));
-            float rt = Time.realtimeSinceStartup;
-            foreach (var c in Server.Values)
-                if (c.Car && c.PartIndex < 0 && c.HasState && ((c.Driven && rt - c.DrivenAt < 1f) || c.Speed > RabbitCarMoveMps))
-                    _rabAnchors.Add(new KeyValuePair<int, Vector3d>(c.OwnerId, c.Where));
-            if (_rabAnchors.Count < 2) return;   // one machine: nothing to decide
-            double near2 = RabbitNearM * (double)RabbitNearM;
-            foreach (var se in Server.Values)
-            {
-                if (!se.Rabbit || se.PartIndex >= 0 || se.CrashReturnTo >= 0 || se.Held || se.Stored || rt < se.RabbitHoldUntil) continue;
-                int best = -1; double bestD = double.MaxValue, curD = double.MaxValue;
-                foreach (var p in _rabAnchors)
-                {
-                    double d = (p.Value - se.Where).sqrMagnitude;
-                    if (p.Key == se.OwnerId) { if (d < curD) curD = d; continue; }
-                    if (d < bestD && (p.Key == 0 || KnownBy(p.Key).Contains(se.NetId))) { bestD = d; best = p.Key; }
-                }
-                if (best < 0 || bestD > near2) continue;
-                double bd = System.Math.Sqrt(bestD), cd = curD == double.MaxValue ? double.MaxValue : System.Math.Sqrt(curD);
-                if (cd <= bd + RabbitSwitchM) continue;
-                RabbitLastMove = "net " + se.NetId + ": " + se.OwnerId + " -> " + best + " (" + bd.ToString("F1") + " m against " + (cd == double.MaxValue ? "none" : cd.ToString("F1")) + ")";
-                OwnerLog(se, best, "rabbit: nearest player / moving car");
-                se.OwnerId = best; se.Epoch++; RabbitOwnerMoves++;
-                W.Reset(); W.U8(Owner); W.U32(se.NetId); W.VarU32((uint)best); W.U32(se.Epoch);
-                ServerSendAll(W, true, -1);
-                CascadeOwner(se);
-            }
-        }
-
-        /// A claim, at once here (as a pickup): ours from the next physics step; the server confirms or hands it back.
-        private static bool ClaimNow(Ent e)
-        {
-            float now = Time.realtimeSinceStartup;
-            if (now - e.OwnerAt < CargoClaimCooldownS) return false;
-            e.OwnerAt = now;
-            SetProxy(e, false);
-            e.OwnerId = MyId;
-            W.Reset(); W.U8(Claim); W.U32(e.NetId); ToServer(W, true);
-            ClaimsSent++;
-            return true;
-        }
-
         private static readonly List<Ent> _rabMine = new List<Ent>();
         /// Runner.FixedUpdate (Entities.FixedTick), before the copies move: claims before the touch.
         ///  - another machine's rabbit coming at a car simulated here (or it at the rabbit): the rabbit is ours;
         ///  - a rabbit simulated here coming at a copy of a parked car or a loose item: that is ours (a driven car is its
         ///    driver's: the driver's machine takes the rabbit instead).
-        private static void RabbitNearTick(float dt)
+        internal static void RabbitNearTick(float dt)
         {
-            if (!RabbitSync || !RabbitOwners || RabEnts.Count == 0) return;
+            if (RabEnts.Count == 0) return;
             _rabMine.Clear();
             foreach (var e in RabEnts)
             {
                 if (e.Root == null || NyOf(e) == null) continue;
                 if (!e.Proxy) { _rabMine.Add(e); continue; }
-                if (e.Held || e.Stored || e.Physical || e.CrashTaking || _localCars.Count == 0) continue;
+                if (e.Held || e.Stored || e.Physical || e.CrashTaking || !Entities.HasRabbitCars) continue;
                 var rb = e.Root.GetComponent<Rigidbody>();
                 if (rb == null) continue;
                 float rr = RabRadius(e);
-                foreach (var car in _localCars)
+                foreach (var car in Entities.LocalRabbitCars())
                 {
                     if (car == null || car.RB == null || car.RB.isKinematic) continue;
-                    if (!NearBox(car.transform, CarLocalBounds(car), rb.position, rr, (car.RB.GetPointVelocity(rb.position) - e.LastVel).magnitude, dt)) continue;
-                    if (ClaimNow(e)) { RabbitClaimedByCar++; if (IsHost) RabHold(e.NetId); }
+                    if (!NearBox(car.transform, Entities.RabbitCarBounds(car), rb.position, rr, (car.RB.GetPointVelocity(rb.position) - e.LastVel).magnitude, dt)) continue;
+                    if (Entities.ClaimNow(e, ClaimReason.RabbitNear)) { RabbitClaimedByCar++; if (Entities.IsHost) Entities.RabHold(e.NetId); }
                     break;
                 }
             }
             if (_rabMine.Count == 0) return;
-            foreach (var o in ByNet.Values)
+            // Our rabbits' bodies once per step. Each item looked them up again, and measured its own colliders again for
+            // every rabbit (GetComponentsInChildren, an array each time): items × rabbits per physics step. A joiner with
+            // six rabbits near ~340 placed items spent 120 ms of every second here (perfbug, 2026-11-22), and the
+            // stutter grew as more rabbits came to it. Same rule, same numbers: the item's size is kept (ItemRadius).
+            _rabBodies.Clear();
+            foreach (var m in _rabMine)
+            {
+                var mrb = m.Root.GetComponent<Rigidbody>();
+                if (mrb == null || mrb.isKinematic) continue;
+                _rabBodies.Add(new RabBody { Pos = mrb.position, Vel = mrb.velocity, R = RabRadius(m) });
+            }
+            if (_rabBodies.Count == 0) return;
+            foreach (var o in Entities.PlacedHandItems())
             {
                 if (!o.Proxy || o.Root == null || o.PartIndex >= 0 || o.Held || o.Stored || o.Physical || o.CrashTaking || NyOf(o) != null) continue;
                 bool car = o.Root.car != null;
                 if (car ? o.Driven : o.Root.P == null) continue;
                 var orb = o.Root.GetComponent<Rigidbody>();
                 if (orb == null || !orb.detectCollisions) continue;
-                foreach (var m in _rabMine)
+                float ir = -1f;
+                foreach (var m in _rabBodies)
                 {
-                    var mrb = m.Root.GetComponent<Rigidbody>();
-                    if (mrb == null || mrb.isKinematic) continue;
-                    var p = mrb.position; float rr = RabRadius(m);
-                    float closing = (mrb.velocity - o.LastVel).magnitude;
-                    bool near = car ? NearBox(o.Root.car.transform, CarLocalBounds(o.Root.car), p, rr, closing, dt)
-                                    : (orb.position - p).magnitude < rr + ItemRadius(o) + RabbitClaimM + closing * dt * RabbitClaimSteps;
+                    var p = m.Pos; float rr = m.R;
+                    float closing = (m.Vel - o.LastVel).magnitude;
+                    bool near;
+                    if (car) near = NearBox(o.Root.car.transform, Entities.RabbitCarBounds(o.Root.car), p, rr, closing, dt);
+                    else
+                    {
+                        if (ir < 0f) ir = ItemRadius(o);
+                        float reach = rr + ir + RabbitClaimM + closing * dt * RabbitClaimSteps;
+                        near = (orb.position - p).sqrMagnitude < reach * reach;
+                    }
                     if (!near) continue;
-                    if (car ? ClaimNow(o) : ClaimCargo(o)) RabbitClaimedObjects++;
+                    if (car ? Entities.ClaimNow(o, ClaimReason.RabbitObjectNear) : Entities.ClaimRabbitObject(o, reason: ClaimReason.RabbitObjectNear)) RabbitClaimedObjects++;
                     break;
                 }
             }
@@ -622,7 +580,25 @@ namespace TLDRevamp.Net
             return _rabRadius[e] = r;
         }
 
+        private struct RabBody { public Vector3 Pos, Vel; public float R; }
+        private static readonly List<RabBody> _rabBodies = new List<RabBody>();
+
+        /// An item's size for the rabbit claim, measured at most every ItemRadiusKeepS per item (its colliders rarely
+        /// change: a part bolted on, a door opened). Measured on the step it first comes near a rabbit, so the entries
+        /// age apart and never all refresh in one step.
+        internal static float ItemRadiusKeepS = 5f;
+        private static readonly Dictionary<Ent, (float R, float At)> _itemRadius = new Dictionary<Ent, (float, float)>();
         private static float ItemRadius(Ent o)
+        {
+            float now = Time.time;
+            if (_itemRadius.TryGetValue(o, out var k) && now - k.At < ItemRadiusKeepS) return k.R;
+            if (_itemRadius.Count > 4096) _itemRadius.Clear();
+            float r = MeasureItemRadius(o);
+            _itemRadius[o] = (r, now);
+            return r;
+        }
+
+        private static float MeasureItemRadius(Ent o)
         {
             float r = 0.1f;
             foreach (var c in o.Root.GetComponentsInChildren<Collider>()) if (c.enabled && !c.isTrigger) r = Mathf.Max(r, c.bounds.extents.magnitude);
@@ -632,43 +608,29 @@ namespace TLDRevamp.Net
         /// ContactRelay (a root simulated here touched something): the claim before the touch missed - now.
         internal static void RabbitContact(uint net, Collision c)
         {
-            if (!RabbitSync || !RabbitOwners || c.rigidbody == null || !ByNet.TryGetValue(net, out var mine) || mine.Proxy || mine.Root == null) return;
-            var other = ProxyOf(c.rigidbody.transform.root);
-            if (other == null && RagdollLimbOwner.TryGetValue(c.rigidbody.gameObject, out var lo)) other = lo;   // a dead rabbit's limb
+            if (c.rigidbody == null || !Entities.TryGetEntity(net, out var mine) || mine.Proxy || mine.Root == null) return;
+            var other = Entities.RabbitProxyOf(c.rigidbody.transform.root);
+            if (other == null && EntityRagdolls.TryLimbOwner(c.rigidbody.gameObject, out var lo)) other = lo;   // a dead rabbit's limb
             if (other == null || other.Root == null || !other.Proxy || other.Held || other.Stored || other.Physical || other.CrashTaking) return;
             bool mineRabbit = NyOf(mine) != null, otherRabbit = NyOf(other) != null;
-            if (otherRabbit && mine.Root.car != null) { if (ClaimNow(other)) RabbitClaimedByCar++; return; }
+            if (otherRabbit && mine.Root.car != null) { if (Entities.ClaimNow(other, ClaimReason.RabbitContact)) RabbitClaimedByCar++; return; }
             if (!mineRabbit || otherRabbit || other.PartIndex >= 0) return;
-            if (other.Root.car != null) { if (!other.Driven && ClaimNow(other)) RabbitClaimedObjects++; }
-            else if (other.Root.P != null && ClaimCargo(other)) RabbitClaimedObjects++;
+            if (other.Root.car != null) { if (!other.Driven && Entities.ClaimNow(other, ClaimReason.RabbitObjectContact)) RabbitClaimedObjects++; }
+            else if (other.Root.P != null && Entities.ClaimRabbitObject(other, reason: ClaimReason.RabbitObjectContact)) RabbitClaimedObjects++;
         }
 
-        /// Server: a rabbit just claimed stays with the claimer a moment (the nearest-player rule would take it back).
-        private static void RabHold(uint net) { if (Server.TryGetValue(net, out var se) && se.Rabbit) se.RabbitHoldUntil = Time.realtimeSinceStartup + RabbitHoldS; }
-
-        /// Server, at Share: what the record is (its root: a rabbit, a car).
-        private static void ShareFacts(byte[] rec, SEnt se)
-        {
-            var d = RecordCodec.Decode(rec);
-            if (d == null || d.items.Count == 0) return;
-            se.Where = d.items[0].transform.pos;
-            uint id = d.items[0].id;
-            foreach (var n in d.nyul) if (n != null && n.id == id) { se.Rabbit = true; break; }
-            foreach (var c in d.car) if (c != null && c.id == id) { se.Car = true; break; }
-        }
-
-        private static void RabbitReset()
+        internal static void RabbitReset()
         {
             RabViews.Clear(); RabLastSent.Clear(); RabGreen.Clear(); RabEnts.Clear(); RabSeen.Clear(); _rabDmg.Clear(); _rabDmgDir.Clear(); _rabDmgAt.Clear(); _rabDmgNet.Clear();
-            _rabHits.Clear(); _rabTriggerOf.Clear(); _rabRadius.Clear(); _rabMine.Clear(); RabCharges.Clear();
+            _rabHits.Clear(); _rabTriggerOf.Clear(); _rabRadius.Clear(); _rabMine.Clear(); _rabBodies.Clear(); _itemRadius.Clear(); RabCharges.Clear();
         }
 
         // ================================================================ diagnostics / test hooks
         /// Bridge `mp rabbits`: every rabbit here.
-        public static string RabbitList()
+        internal static string RabbitList()
         {
             var rows = new List<string>();
-            foreach (var e in ByNet.Values) if (NyOf(e) != null) rows.Add(RabbitJson(e));
+            foreach (var e in Entities.KnownRabbits()) rows.Add(RabbitJson(e));
             return "{\"rabbits\":[" + string.Join(",", rows) + "],\"stats\":" + RabbitStats() + ",\"spawn\":" + Fixes.Rabbits.Stats() + "}";
         }
 
@@ -693,62 +655,8 @@ namespace TLDRevamp.Net
                    ",\"pos\":[" + g.x.ToString("F2", ci) + "," + g.y.ToString("F2", ci) + "," + g.z.ToString("F2", ci) + "],\"fwd\":[" + f.x.ToString("F2", ci) + "," + f.z.ToString("F2", ci) + "]}";
         }
 
-        /// Bridge `mp rabbitdo <net> roar|attack|evil|emp|eyes|ears|size <s>|push <vx> <vy> <vz>|aim <gx> <gz>`: the owner's
-        /// rabbit does it the game's way (test staging).
-        public static string RabbitDo(string[] a)
-        {
-            if (a.Length < 3 || !uint.TryParse(a[1], out uint net) || !ByNet.TryGetValue(net, out var e) || !Resolve(e) || NyOf(e) == null) return "{\"error\":\"no rabbit\"}";
-            var ny = NyOf(e);
-            var ci = System.Globalization.CultureInfo.InvariantCulture;
-            switch (a[2])
-            {
-                case "roar": ny.Roar(); break;
-                case "attack": ny.Attack(); break;
-                case "evil": ny.GetEvil(natural: true); break;
-                case "emp": ny.GetEvil(natural: false); break;
-                case "eyes": ny.senses.LooseEyes(); break;
-                case "ears": ny.senses.LooseEars(); break;
-                case "size": ny.started = false; ny.SetBasedOnSize(float.Parse(a[3], ci)); break;
-                case "push": { var rb = e.Root.GetComponent<Rigidbody>(); if (rb != null) rb.velocity = new Vector3(float.Parse(a[3], ci), float.Parse(a[4], ci), float.Parse(a[5], ci)); break; }
-                case "charge":
-                {
-                    var m = ny.move;
-                    if (m == null) return "{\"error\":\"no move\"}";
-                    RabCharges.TryGetValue(m, out var was);
-                    RabCharges[m] = new RabCharge { At = new Vector3d(double.Parse(a[3], ci), 0, double.Parse(a[4], ci)), Speed = float.Parse(a[5], ci),
-                                                    Until = Time.time + float.Parse(a[6], ci), OwnSpeed = was != null ? was.OwnSpeed : m.speed };
-                    break;
-                }
-                case "aim": if (ny.AI != null) ny.AI.interestPos = mainscript.UnityPosFromGlobal(new Vector3d(double.Parse(a[3], ci), mainscript.GlobalFromUnityPos(ny.transform.position).y, double.Parse(a[4], ci))); break;
-                default: return "{\"error\":\"what?\"}";
-            }
-            return RabbitJson(e);
-        }
-
-        /// Bridge `mp body <net>`: the object's root body here - for crash checks (velocity, spin, which way is up).
-        public static string BodyState(uint net, string[] a = null)
-        {
-            if (!ByNet.TryGetValue(net, out var e) || !Resolve(e) || e.Root == null) return "{\"error\":\"no such object here\"}";
-            // `mp body <net> launch <m/s>`: the owner sends it off forwards at that speed (a car rolling into something)
-            if (a != null && a.Length > 3 && a[2] == "launch")
-            {
-                var b = e.Root.GetComponent<Rigidbody>();
-                if (e.Proxy || b == null || b.isKinematic) return "{\"error\":\"not simulated here\"}";
-                var fw = Vector3.ProjectOnPlane(e.Root.transform.forward, Vector3.up).normalized;
-                b.velocity = fw * float.Parse(a[3], System.Globalization.CultureInfo.InvariantCulture);
-            }
-            var ci = System.Globalization.CultureInfo.InvariantCulture;
-            var rb = e.Root.GetComponent<Rigidbody>(); var t = e.Root.transform;
-            var g = mainscript.GlobalFromUnityPos(t.position);
-            Vector3 v = rb != null ? (rb.isKinematic ? e.LastVel : rb.velocity) : Vector3.zero, w = rb != null && !rb.isKinematic ? rb.angularVelocity : Vector3.zero;
-            System.Func<Vector3, string> V = x => "[" + x.x.ToString("F3", ci) + "," + x.y.ToString("F3", ci) + "," + x.z.ToString("F3", ci) + "]";
-            return "{\"net\":" + net + ",\"owner\":" + e.OwnerId + ",\"proxy\":" + (e.Proxy ? "true" : "false") + ",\"kin\":" + (rb != null && rb.isKinematic ? "true" : "false") +
-                   ",\"mass\":" + (rb != null ? rb.mass : 0f).ToString("F1", ci) + ",\"pos\":[" + g.x.ToString("F3", ci) + "," + g.y.ToString("F3", ci) + "," + g.z.ToString("F3", ci) + "]" +
-                   ",\"vel\":" + V(v) + ",\"spin\":" + V(w) + ",\"up\":" + V(t.up) + ",\"fwd\":" + V(t.forward) + ",\"t\":" + Time.realtimeSinceStartup.ToString("F3", ci) + "}";
-        }
-
         public static string RabbitStats() =>
-            "{\"sync\":" + (RabbitSync ? "true" : "false") + ",\"owners\":" + (RabbitOwners ? "true" : "false") + ",\"statesSent\":" + RabbitStatesSent + ",\"statesApplied\":" + RabbitStatesApplied +
+            "{\"sync\":" + ("true") + ",\"owners\":" + ("true") + ",\"statesSent\":" + RabbitStatesSent + ",\"statesApplied\":" + RabbitStatesApplied +
             ",\"statesStale\":" + RabbitStatesStale + ",\"fxSent\":" + RabbitFxSent + ",\"fxApplied\":" + RabbitFxApplied + ",\"damageSent\":" + RabbitDamageSent +
             ",\"damageTaken\":" + PlayerCombat.DamageTaken + ",\"ownerMoves\":" + RabbitOwnerMoves + ",\"lastMove\":" + Json.Str(RabbitLastMove) +
             ",\"claimedByCar\":" + RabbitClaimedByCar + ",\"claimedObjects\":" + RabbitClaimedObjects + ",\"breakHitsSent\":" + RabbitBreakHitsSent +

@@ -7,7 +7,7 @@ into its slot, hidden), back again (in the hand), then drops it. The host's copy
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
-from mplib import Agent, ensure_both, seeded_both
+from mplib import Agent, ensure_both, seeded_both, join_cmd
 from roadkit import until, g
 
 RELAY = sys.argv[sys.argv.index("--relay") + 1] if "--relay" in sys.argv else "iad"
@@ -21,11 +21,11 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": h(f"net relay {RELAY}"); L(f"net relay {RELAY}")
-    h("mp host 27070"); L(f"mp joinid {h('net me')['steamId']}")
+    h("mp host 27070"); L(join_cmd(h))
     if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-    L("set TLDRevamp.TestSafety.BlockAutoSave True")
+    L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     try:
         rp = h("roadpoint"); x, z = rp["gx"], rp["gz"]
         h(f"tpground {x} {z}"); L(f"tpground {x + 3} {z}"); time.sleep(3)
@@ -52,8 +52,7 @@ with game.ProtectedSession():
             # carried away in the inventory: the laptop goes 400 m off, the host stands where it was put away. It stays
             # the laptop's (a handoff would take it out of the inventory). First with the guard off (the old behaviour),
             # then on; where the server thinks the stored item is tells whether its position follows the holder.
-            for keep in (False, True):
-                h(f"set TLDRevamp.Net.Entities.HandoffKeepCarried {keep}")
+            for keep in (True,):
                 L(f"tpground {x + 400} {z}"); time.sleep(8)
                 a, b, lp = state(f"carried 400 m away (guard {keep})")
                 hp = h("mp players")["me"]
@@ -61,7 +60,6 @@ with game.ProtectedSession():
                 verdict(f"CARRIED AWAY (guard {keep}): STILL THE LAPTOP'S, STILL IN ITS INVENTORY", a["owner"] == b["owner"] and a["stored"] and b["owner"] != 0,
                         f"owner laptop's view {a['owner']} host's view {b['owner']}, stored {a['stored']}")
                 L(f"tpground {x + 3} {z}"); time.sleep(4)
-            h("set TLDRevamp.Net.Entities.HandoffKeepCarried True")
         # take out
         L(f"call mainscript.s.player.InvSwitchTo {s0} False"); time.sleep(2.5)
         a, b, lp = state("taken out")

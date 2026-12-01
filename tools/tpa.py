@@ -6,7 +6,7 @@
   C  refused: with no cooldown, the laptop 2 km away asks, the host types /n → it stays where it is
   D  with its car: the laptop drives its own car 2 km away (seated), asks, the host accepts → the car is next to the
      host, set down on the ground (upright, < 3 m above it), the laptop still in it; the host's copy there too
-  tools/tpa.py [--no-build] [--relay iad|off] [--old: TPA off — every request refused]"""
+  tools/tpa.py [--no-build] [--relay iad|off]"""
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
@@ -27,11 +27,11 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": relay_both(h, L, RELAY)
     try:
         if not join_both(h, L): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True")
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
         h(f"set TLDRevamp.Net.Tpa.Enabled {not OLD}"); h("set TLDRevamp.Net.Tpa.CooldownS 120")
         print(f"  {'OLD (TPA off)' if OLD else 'CURRENT BUILD'}", flush=True)
         host = next(p["name"] for p in L("mp players")["players"] if p["id"] == 0)

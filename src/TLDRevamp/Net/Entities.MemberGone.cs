@@ -12,10 +12,17 @@ namespace TLDRevamp.Net
     /// Now the owner's machine names the destroyed member (its group index) the frame after; the others destroy their
     /// copy of it, and the server remembers it for everyone who gets the object later. Message 86, no protocol bump:
     /// an older peer ignores it (as before).
+    internal static partial class EntityLifetimeStreaming
+    {
+        internal static void WriteMemberGone(NetWriter w, uint net, int idx)
+        {
+            w.Reset(); w.U8(Entities.MemberGone); w.U32(net); w.VarU32((uint)idx);
+        }
+    }
+
     public static partial class Entities
     {
         public const byte MemberGone = 86;
-        public static bool MemberGoneSync = true;   // A/B: false = members destroyed on the owner's machine only (before v0.68.3)
         public static long MembersGoneSent, MembersGoneApplied, MembersGoneRejected;
 
         private struct GoneMember { public uint Net; public int Idx; public string Name; }
@@ -24,7 +31,6 @@ namespace TLDRevamp.Net
         /// From ItemDestroyed (a real deletion, not streaming): a member of a group this machine owns.
         private static void NoteMemberDestroyed(tosaveitemscript it)
         {
-            if (!MemberGoneSync) return;
             var e = SharedGroupOf(it);
             if (e == null || e.Root == null || e.Root == it || e.Proxy || e.OwnerId != MyId) return;
             int idx = e.Items.IndexOf(it);
@@ -51,30 +57,46 @@ namespace TLDRevamp.Net
         private static void ServerMemberGone(int from, NetReader r)
         {
             uint net = r.U32(); int idx = (int)r.VarU32();
-            if (r.Bad || idx < 0 || !Server.TryGetValue(net, out var se) || se.OwnerId != from || se.PartIndex >= 0) { MembersGoneRejected++; return; }
+            if (r.Bad || idx < 0 || !Server.TryGetValue(net, out var se) || se.PartIndex >= 0) { MembersGoneRejected++; return; }
+            if (se.OwnerId != from)
+            {
+                // another player deleted it on their copy (Entities.Lifecycle): its owner deletes it and
+                // tells everyone, as for a member destroyed on its own machine
+                if (se.Gone != null && se.Gone.Contains(idx)) { MembersGoneRejected++; return; }
+                EntityLifetimeStreaming.WriteMemberGone(WS, net, idx);
+                ServerSendTo(se.OwnerId, WS, true);
+                MemberDeletesForwarded++;
+                return;
+            }
             (se.Gone ?? (se.Gone = new HashSet<int>())).Add(idx);
             se.ItemState.Remove(idx);   // a later joiner's resync must not bring it back
-            WriteMemberGone(WS, net, idx);
+            EntityLifetimeStreaming.WriteMemberGone(WS, net, idx);
             ServerSendAll(WS, true, from);
-        }
-
-        private static void WriteMemberGone(NetWriter w, uint net, int idx)
-        {
-            w.Reset(); w.U8(MemberGone); w.U32(net); w.VarU32((uint)idx);
         }
 
         /// Someone getting the object now: after the object itself (SendObject), what is gone from it.
         private static void SendGoneMembers(int playerId, SEnt se)
         {
             if (se.Gone == null) return;
-            foreach (int idx in se.Gone) { WriteMemberGone(WS, se.NetId, idx); ServerSendTo(playerId, WS, true); }
+            foreach (int idx in se.Gone) { EntityLifetimeStreaming.WriteMemberGone(WS, se.NetId, idx); ServerSendTo(playerId, WS, true); }
         }
 
         // ---------------------------------------------------------------- everyone else
         private static void ApplyMemberGone(NetReader r)
         {
             uint net = r.U32(); int idx = (int)r.VarU32();
-            if (r.Bad || idx < 0 || !ByNet.TryGetValue(net, out var e) || !e.Proxy) { MembersGoneRejected++; return; }
+            if (r.Bad || idx < 0 || !ByNet.TryGetValue(net, out var e)) { MembersGoneRejected++; return; }
+            if (!e.Proxy)
+            {
+                // ours: another player deleted this member on their copy — deleted here the game's way; its OnDestroy (a
+                // real deletion, no far-store record) sends MemberGone to everyone
+                if (e.OwnerId != MyId || !Resolve(e) || idx >= e.Items.Count || (e.Split != null && e.Split.Contains(idx))) { MembersGoneRejected++; return; }
+                var mine = e.Items[idx];
+                if (mine == null || mine == e.Root) { MembersGoneRejected++; return; }
+                mine.JustDestroy();
+                MemberDeletesApplied++;
+                return;
+            }
             if (e.ItemIds != null && idx < e.ItemIds.Count)
             {
                 uint gid = e.ItemIds[idx];
@@ -91,6 +113,8 @@ namespace TLDRevamp.Net
             MembersGoneApplied++;
         }
 
-        public static string MemberGoneStats() => "{\"sent\":" + MembersGoneSent + ",\"applied\":" + MembersGoneApplied + ",\"rejected\":" + MembersGoneRejected + "}";
+        public static string MemberGoneStats() => "{\"sent\":" + MembersGoneSent + ",\"applied\":" + MembersGoneApplied + ",\"rejected\":" + MembersGoneRejected + ",\"playerDeletes\":" + PlayerDeletesSent + ",\"memberDeletesSent\":" + MemberDeletesSent +
+                                                  ",\"memberDeletesForwarded\":" + MemberDeletesForwarded + ",\"memberDeletesApplied\":" + MemberDeletesApplied + ",\"partsKept\":" + PartsKeptOnRemove +
+                                                  ",\"partsOrphaned\":" + PartsOrphaned + ",\"partsOrphanedNoRecord\":" + PartsOrphanedNoRecord + "}";
     }
 }

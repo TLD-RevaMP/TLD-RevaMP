@@ -11,40 +11,42 @@ namespace TLDRevamp.Net
     /// The same here. A player model's own steps (its animation's step events, if it has any) are not played for a
     /// remote player: the steps come from the player who takes them.
     /// Steps go unreliable (a step lost is a step not heard; a resent one arrives late, and holds up the messages behind it).
-    public static partial class Entities
+    internal static partial class EntityEffects
     {
-        public const byte PlayerSound = 57;
-        public static long PlayerSoundsSent, PlayerSoundsPlayed, ModelStepsMuted;
-        public static long[] SoundsSentBy = new long[4], SoundsPlayedBy = new long[4];
+        private static readonly NetWriter W = new NetWriter();
+        private static readonly NetWriter WS = new NetWriter();
+        internal static long PlayerSoundsSent, PlayerSoundsPlayed, ModelStepsMuted;
+        internal static readonly long[] SoundsSentBy = new long[4], SoundsPlayedBy = new long[4];
         private static string _lastSound = "null";
+        internal static string ObservedLastSound => _lastSound;
 
         private enum Snd : byte { Step, Burp, Fart, Shit }
 
         private static void SendPlayerSound(Snd kind, Vector3 at, int type, int clip, float volume, float pitch, int priority)
         {
-            if (!InSession) return;
+            if (!Entities.InSession) return;
             var g = mainscript.GlobalFromUnityPos(at);
-            W.Reset(); W.U8(PlayerSound); W.U8((byte)kind);
+            W.Reset(); W.U8(Entities.PlayerSound); W.U8((byte)kind);
             W.F64(g.x); W.F64(g.y); W.F64(g.z);
             W.U8((byte)type); W.U16((ushort)clip); W.F32(volume); W.F32(pitch); W.U8((byte)priority);
-            ToServer(W, kind != Snd.Step);
+            Entities.SendToServer(W, kind != Snd.Step);
             PlayerSoundsSent++; SoundsSentBy[(int)kind]++;
         }
 
-        private static void ServerPlayerSound(int from, NetReader r)
+        internal static void ServerPlayerSound(int from, NetReader r)
         {
             int kind = r.U8();
             r.Pos = 0;
             WS.Reset(); WS.Bytes(r.Buf, 0, r.End);
-            ServerSendAll(WS, kind != (int)Snd.Step, from);
+            Entities.SendToPeers(WS, kind != (int)Snd.Step, from);
         }
 
-        private static void ApplyPlayerSound(NetReader r)
+        internal static void ApplyPlayerSound(NetReader r)
         {
             int kind = r.U8();
             var g = new Vector3d(r.F64(), r.F64(), r.F64());
             int type = r.U8(), clip = r.U16(); float volume = r.F32(), pitch = r.F32(); int priority = r.U8();
-            if (r.Bad || mainscript.s == null || kind > 3 || !Finite(g) || !Finite(volume) || !Finite(pitch)) return;
+            if (r.Bad || mainscript.s == null || kind > 3 || !Entities.IsFinite(g) || !Entities.IsFinite(volume) || !Entities.IsFinite(pitch)) return;
             var at = mainscript.UnityPosFromGlobal(g);
             GameObject go = null;
             if (kind == (int)Snd.Step)
@@ -72,15 +74,15 @@ namespace TLDRevamp.Net
         [HarmonyPatch(typeof(stepSoundScript), nameof(stepSoundScript.Step), typeof(float))]
         private static class StepSounds
         {
-            private static readonly AccessTools.FieldRef<stepSoundScript, mainscript.walkSoundType> Type = AccessTools.FieldRefAccess<stepSoundScript, mainscript.walkSoundType>("currentType");
-            private static readonly AccessTools.FieldRef<stepSoundScript, float> Vol = AccessTools.FieldRefAccess<stepSoundScript, float>("StepSoundVolume");
-            private static readonly AccessTools.FieldRef<stepSoundScript, AudioClip> Clip = AccessTools.FieldRefAccess<stepSoundScript, AudioClip>("StepSoundClip");
+            private static readonly AccessTools.FieldRef<stepSoundScript, mainscript.walkSoundType> Type = GameLookups.FieldRefAccess<stepSoundScript, mainscript.walkSoundType>(typeof(stepSoundScript), "currentType");
+            private static readonly AccessTools.FieldRef<stepSoundScript, float> Vol = GameLookups.FieldRefAccess<stepSoundScript, float>(typeof(stepSoundScript), "StepSoundVolume");
+            private static readonly AccessTools.FieldRef<stepSoundScript, AudioClip> Clip = GameLookups.FieldRefAccess<stepSoundScript, AudioClip>(typeof(stepSoundScript), "StepSoundClip");
 
             [HarmonyPrefix]
             private static bool Prefix(stepSoundScript __instance, out bool __state)
             {
                 __state = false;
-                if (!InSession) return true;
+                if (!Entities.InSession) return true;
                 var pl = mainscript.s != null ? mainscript.s.player : null;
                 if (pl != null && __instance == pl.stepScript)
                 {
@@ -126,7 +128,7 @@ namespace TLDRevamp.Net
         /// Played just now (it was not already playing - the game plays nothing then): which clip of its list it was.
         private static void Sent(AudioSource src, bool wasPlaying, Snd kind, soundenum e)
         {
-            if (!InSession || wasPlaying || src == null || src.clip == null || soundMainScript.s == null) return;
+            if (!Entities.InSession || wasPlaying || src == null || src.clip == null || soundMainScript.s == null) return;
             if (mainscript.s == null || mainscript.s.player == null || src.GetComponentInParent<fpscontroller>() != mainscript.s.player) return;
             int n = soundMainScript.s.GetLength(e), clip = -1;
             for (int i = 0; i < n; i++) if (soundMainScript.s.GetClip(e, i) == src.clip) { clip = i; break; }
@@ -134,44 +136,6 @@ namespace TLDRevamp.Net
             SendPlayerSound(kind, src.transform.position, (int)e, clip, src.volume, src.pitch, src.priority);
         }
 
-        // ---- diagnostics / test hooks (bridge `mp sounds`, `mp sounds burp|fart|shit|step`, `mp sounds walk secs`: the
-        // player walks straight ahead, the forward key held)
-        private static float _walkUntil;
 
-        [HarmonyPatch(typeof(inputscript), "Update")]
-        private static class WalkTest
-        {
-            [HarmonyPostfix]
-            private static void Postfix(inputscript __instance) { if (Time.time < _walkUntil) __instance.forward = 1f; }
-        }
-
-        public static string PlayerSoundsTest(string[] a)
-        {
-            var pl = mainscript.s != null ? mainscript.s.player : null;
-            string did = "null";
-            if (a.Length > 1 && pl != null)
-            {
-                switch (a[1])
-                {
-                    case "burp": pl.Burp(); break;
-                    case "fart": pl.Fart(); break;
-                    case "shit": pl.Shit(); break;
-                    case "step": pl.stepScript.Step(1f); break;
-                    case "walk": _walkUntil = Time.time + float.Parse(a[2], System.Globalization.CultureInfo.InvariantCulture); break;
-                    default: return "{\"error\":\"burp|fart|shit|step|walk secs\"}";
-                }
-                did = Json.Str(a[1]);
-            }
-            int models = 0, modelSteps = 0, modelStepEvents = 0;
-            foreach (var mp in Object.FindObjectsOfType<mpplayerscript>())
-            {
-                models++;
-                modelSteps += mp.GetComponentsInChildren<stepSoundScript>(true).Length;
-                modelStepEvents += mp.GetComponentsInChildren<animStepEventScript>(true).Length;
-            }
-            return "{\"did\":" + did + ",\"sent\":" + PlayerSoundsSent + ",\"played\":" + PlayerSoundsPlayed + ",\"sentBy\":[" + string.Join(",", SoundsSentBy) +
-                   "],\"playedBy\":[" + string.Join(",", SoundsPlayedBy) + "],\"modelStepsMuted\":" + ModelStepsMuted + ",\"models\":" + models +
-                   ",\"modelStepScripts\":" + modelSteps + ",\"modelStepEvents\":" + modelStepEvents + ",\"playerMadeShared\":" + PlayerMadeShared + ",\"last\":" + _lastSound + "}";
-        }
     }
 }

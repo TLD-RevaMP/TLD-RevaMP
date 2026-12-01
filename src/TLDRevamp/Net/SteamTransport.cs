@@ -20,11 +20,16 @@ namespace TLDRevamp.Net
         public const int SendReliable = Constants.k_nSteamNetworkingSend_Reliable;
 
         public readonly string Mode;
+        internal readonly bool ServerSide;
         public readonly List<HSteamNetConnection> Connections = new List<HSteamNetConnection>();
         public Action<HSteamNetConnection> Connected, Disconnected;
         public Action<HSteamNetConnection, NetReader> Message;
         public long MessagesIn, MessagesOut, BytesIn, BytesOut, SendErrors;
         public string LastEvent = "";
+        /// Why Steam ended the last connection (its end reason code and debug text), "" while none ended.
+        public string LastEnd = "";
+        /// The last connection that ended never got to Connected: the other side was never reached.
+        public bool LastEndUnreached;
 
         private HSteamListenSocket _listen = HSteamListenSocket.Invalid, _listenP2P = HSteamListenSocket.Invalid;
         private readonly NetReader _reader = new NetReader();
@@ -40,10 +45,10 @@ namespace TLDRevamp.Net
         private static readonly List<SteamTransport> Live = new List<SteamTransport>();
         private static Callback<SteamNetConnectionStatusChangedCallback_t> _statusCb;
 
-        private SteamTransport(string mode)
+        private SteamTransport(string mode, bool server = false)
         {
             SteamCompat.Ensure();
-            Mode = mode;
+            Mode = mode; ServerSide = server;
             if (_statusCb == null) _statusCb = Callback<SteamNetConnectionStatusChangedCallback_t>.Create(OnStatus);
             Live.Add(this);
         }
@@ -52,11 +57,13 @@ namespace TLDRevamp.Net
 
         public static SteamTransport ListenIP(ushort port)
         {
-            var t = new SteamTransport("listen-ip");
+            var t = new SteamTransport("listen-ip", true);
             var addr = new SteamNetworkingIPAddr();
             addr.Clear();
             addr.m_port = port;
             t._listen = SteamNetworkingSockets.CreateListenSocketIP(ref addr, 0, null);
+            // no listen socket = no one can join; it used to "host" anyway, silently
+            if (t._listen == HSteamListenSocket.Invalid) { t.Dispose(); throw new InvalidOperationException("Steam could not open port " + port + " for hosting."); }
             return t;
         }
 
@@ -65,12 +72,14 @@ namespace TLDRevamp.Net
         {
             SteamNetworkingUtils.InitRelayNetworkAccess();
             _listenP2P = SteamNetworkingSockets.CreateListenSocketP2P(virtualPort, 0, null);
+            // friends join through this socket: without it they time out on "Connecting" and the host hears nothing
+            if (_listenP2P == HSteamListenSocket.Invalid) Plugin.Log.LogWarning("net: Steam could not open the P2P listen socket: friends can't join, only joins by address");
         }
 
         public static SteamTransport ListenP2P(int virtualPort)
         {
             SteamNetworkingUtils.InitRelayNetworkAccess();
-            var t = new SteamTransport("listen-p2p");
+            var t = new SteamTransport("listen-p2p", true);
             t._listen = SteamNetworkingSockets.CreateListenSocketP2P(virtualPort, 0, null);
             return t;
         }
@@ -142,7 +151,11 @@ namespace TLDRevamp.Net
                     // Incoming on our listen socket: accept (the protocol's handshake decides whether they may stay)
                     if (Owns(s.m_info.m_hListenSocket))
                     {
-                        if (SteamNetworkingSockets.AcceptConnection(c) == EResult.k_EResultOK) Add(c);
+                        // the host's log used to stay silent until a Hello was handled: a join that never got that far
+                        // left no trace on this side (a friend stuck on "Connecting", 2026-10-26)
+                        var accepted = SteamNetworkingSockets.AcceptConnection(c);
+                        Plugin.Log.LogInfo($"net: incoming connection {s.m_info.m_szConnectionDescription}: {(accepted == EResult.k_EResultOK ? "accepted" : "accept failed (" + accepted + ")")}");
+                        if (accepted == EResult.k_EResultOK) Add(c);
                         else SteamNetworkingSockets.CloseConnection(c, 0, "accept failed", false);
                     }
                     break;
@@ -151,26 +164,114 @@ namespace TLDRevamp.Net
                     break;
                 case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
                 case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
+                    LastEnd = s.m_info.m_eEndReason + (string.IsNullOrEmpty(s.m_info.m_szEndDebug) ? "" : " " + s.m_info.m_szEndDebug);
+                    LastEndUnreached = s.m_eOldState != ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected;
+                    Plugin.Log.LogInfo($"net: connection {s.m_info.m_szConnectionDescription} ended{(LastEndUnreached ? " before it connected" : "")}: {s.m_info.m_eState}, reason {LastEnd}");
                     SteamNetworkingSockets.CloseConnection(c, 0, null, false);
                     Connections.Remove(c);
+                    Outbox.Forget(c);
                     Disconnected?.Invoke(c);
                     break;
             }
         }
 
-        public bool Send(HSteamNetConnection c, NetWriter w, int flags)
+        // Reports yield whenever reliable game traffic is waiting. At most one report chunk enters an empty queue.
+        internal bool SendBackground(HSteamNetConnection c, NetWriter w)
         {
-            if (w.Len > _sendCap)
+            var status = Status(c);
+            return !Outbox.Waits(c) && status.PendingReliable == 0 && status.QueueTimeUsec < 20000 && Send(c, w, SendReliable);
+        }
+        public const long OutboxMaxBytes = 64 << 20;
+        internal readonly SendOutbox<HSteamNetConnection> Outbox = new SendOutbox<HSteamNetConnection>(OutboxMaxBytes);
+        private long _sendErrorsLogged;
+        private float _sendErrorLogAt;
+
+        private void CopyToSendBuf(byte[] buf, int len)
+        {
+            if (len > _sendCap)
             {
                 if (_sendBuf != IntPtr.Zero) Marshal.FreeHGlobal(_sendBuf);
-                _sendCap = Math.Max(w.Len, 4096);
+                _sendCap = Math.Max(len, 4096);
                 _sendBuf = Marshal.AllocHGlobal(_sendCap);
             }
-            Marshal.Copy(w.Buf, 0, _sendBuf, w.Len);
-            var r = SteamNetworkingSockets.SendMessageToConnection(c, _sendBuf, (uint)w.Len, flags, out _);
-            if (r != EResult.k_EResultOK) { SendErrors++; return false; }
+            Marshal.Copy(buf, 0, _sendBuf, len);
+        }
+
+        private EResult SendNative(HSteamNetConnection c, int len, int flags)
+        {
+            if ((DevHooks.RefuseSend?.Invoke() ?? false)) { return EResult.k_EResultLimitExceeded; }
+            return SteamNetworkingSockets.SendMessageToConnection(c, _sendBuf, (uint)len, flags, out _);
+        }
+
+        // the first 20, then one every 10 s: how often this happens in play has never been known
+        private void LogSendError(EResult r, byte[] buf, int len, string what)
+        {
+            float now = UnityEngine.Time.realtimeSinceStartup;
+            if (_sendErrorsLogged >= 20 && now - _sendErrorLogAt < 10f) return;
+            _sendErrorsLogged++; _sendErrorLogAt = now;
+            Plugin.Log.LogWarning($"net: send {r}: message type {(len > 0 ? buf[0] : 0)}, {len} B, {what} ({SendErrors} so far, {Outbox.Queued} queued, {Outbox.Flushed} sent later)");
+        }
+
+        private SendOutbox<HSteamNetConnection>.Result FlushOne(HSteamNetConnection c, byte[] m)
+        {
+            CopyToSendBuf(m, m.Length);
+            var r = SendNative(c, m.Length, SendReliable);
+            if (r == EResult.k_EResultLimitExceeded) return SendOutbox<HSteamNetConnection>.Result.Full;
+            if (r != EResult.k_EResultOK)
+            {
+                SendErrors++; LogSendError(r, m, m.Length, "waited, dropped");
+                return SendOutbox<HSteamNetConnection>.Result.Failed;
+            }
+            MessagesOut++;
+            BytesOut += m.Length;
+            NetMeter.Sent(m, m.Length, c.m_HSteamNetConnection, NetMeter.Now(), ServerSide);
+            return SendOutbox<HSteamNetConnection>.Result.Sent;
+        }
+
+        // ended from Poll: Send is called inside loops over the players
+        private readonly List<HSteamNetConnection> _outboxFull = new List<HSteamNetConnection>();
+        private void OutboxFull(HSteamNetConnection c) { if (!_outboxFull.Contains(c)) _outboxFull.Add(c); }
+        private void EndOutboxFull()
+        {
+            foreach (var c in _outboxFull)
+            {
+                Plugin.Log.LogError($"net: over {OutboxMaxBytes >> 20} MB waiting to go to one connection: it is closed, whatever else was sent wouldn't arrive");
+                LastEnd = "send queue full";
+                SteamNetworkingSockets.CloseConnection(c, 0, "send queue full", false);
+                Connections.Remove(c);
+                Outbox.Forget(c);
+                Disconnected?.Invoke(c);
+            }
+            _outboxFull.Clear();
+        }
+
+        public bool Send(HSteamNetConnection c, NetWriter w, int flags)
+        {
+            bool reliable = (flags & SendReliable) != 0;
+            // nothing reliable overtakes what is waiting
+            if (reliable && Outbox.Waits(c))
+            {
+                if (!Outbox.Add(c, w.Buf, w.Len)) OutboxFull(c);
+                return true;
+            }
+            CopyToSendBuf(w.Buf, w.Len);
+            long t0 = NetMeter.Now();
+            var r = SendNative(c, w.Len, flags);
+            if (r != EResult.k_EResultOK)
+            {
+                SendErrors++;
+                if (reliable && r == EResult.k_EResultLimitExceeded)
+                {
+                    LogSendError(r, w.Buf, w.Len, "waits");
+                    if (!Outbox.Add(c, w.Buf, w.Len)) OutboxFull(c);
+                    return true;
+                }
+                if (reliable) LogSendError(r, w.Buf, w.Len, "lost");
+                return false;
+            }
             MessagesOut++;
             BytesOut += w.Len;
+            NetMeter.Sent(w.Buf, w.Len, c.m_HSteamNetConnection, t0, ServerSide);
             return true;
         }
 
@@ -183,9 +284,15 @@ namespace TLDRevamp.Net
         /// taken over a few hundred at once.
         public int MaxMsgsPerConnFrame, MaxBytesPerConnFrame;
         public long Throttled;
+        public double MaxPollMs;   // client only; hosts retain their per-peer message/byte limits
+        private readonly FrameWorkBudget _pollWork = new FrameWorkBudget();
         public int Poll()
         {
             int total = 0;
+            if (_outboxFull.Count > 0) EndOutboxFull();
+            Outbox.Flush(FlushOne);
+            bool timed = MaxPollMs > 0;
+            if (timed) _pollWork.Begin(UnityEngine.Time.frameCount, MaxPollMs);
             for (int ci = 0; ci < Connections.Count; ci++)
             {
                 var conn = Connections[ci];
@@ -194,7 +301,10 @@ namespace TLDRevamp.Net
                 while (true)
                 {
                     if (leftN <= 0 || leftB <= 0) { Throttled++; break; }
-                    int want = Math.Min(_msgs.Length, leftN);
+                    if (timed && !_pollWork.CanRun) { Fixes.StreamReceiveBudget.Deferred++; return total; }
+                    // Fetch one when timed: never strand native messages from a partially consumed batch.
+                    int want = timed ? 1 : Math.Min(_msgs.Length, leftN);
+                    long start = timed ? System.Diagnostics.Stopwatch.GetTimestamp() : 0;
                     int n = SteamNetworkingSockets.ReceiveMessagesOnConnection(conn, _msgs, want);
                     if (n <= 0) break;
                     leftN -= n;
@@ -208,6 +318,10 @@ namespace TLDRevamp.Net
                         SteamNetworkingMessage_t.Release(p);
                         MessagesIn++;
                         BytesIn += size;
+                        // a Batch counts its own type byte here; each message in it is counted where it's handled (MpClient)
+                        byte type = size > 0 ? _reader.Buf[0] : (byte)0;
+                        long t0 = NetMeter.Now();
+                        if (type == Protocol.Batch) NetMeter.Received(type, _reader.Buf, 0, size, 1, conn.m_HSteamNetConnection, t0, ServerSide);
                         try { Message?.Invoke(conn, _reader); }
                         catch (Exception e)
                         {
@@ -217,6 +331,15 @@ namespace TLDRevamp.Net
                             float now = UnityEngine.Time.realtimeSinceStartup;
                             if (HandlerErrors <= 20 || now - _handlerErrAt > 10f) { _handlerErrAt = now; Plugin.Log.LogError($"net message handler ({HandlerErrors} so far): " + e); }
                         }
+                        if (type != Protocol.Batch) NetMeter.Received(type, _reader.Buf, 0, size, size, conn.m_HSteamNetConnection, t0, ServerSide);
+                    }
+                    if (timed)
+                    {
+                        long ticks = System.Diagnostics.Stopwatch.GetTimestamp() - start;
+                        _pollWork.Charge(ticks);
+                        Fixes.StreamReceiveBudget.Messages += n;
+                        long us = ticks * 1000000 / System.Diagnostics.Stopwatch.Frequency;
+                        if (us > Fixes.StreamReceiveBudget.MaxMessageUs) Fixes.StreamReceiveBudget.MaxMessageUs = us;
                     }
                     total += n;
                     if (n < want) break;
@@ -231,6 +354,7 @@ namespace TLDRevamp.Net
         public void Close(HSteamNetConnection c, string reason)
         {
             if (!Connections.Remove(c)) return;
+            Outbox.Forget(c);
             SteamNetworkingSockets.CloseConnection(c, 0, reason, true);
         }
 
@@ -238,6 +362,7 @@ namespace TLDRevamp.Net
         {
             if (_disposed) return;
             _disposed = true;
+            Outbox.Clear();
             foreach (var c in Connections) SteamNetworkingSockets.CloseConnection(c, 0, "closed", false);
             Connections.Clear();
             if (_listen != HSteamListenSocket.Invalid) SteamNetworkingSockets.CloseListenSocket(_listen);

@@ -31,7 +31,7 @@ namespace TLDRevamp.Fixes
     ///    canonical order;
     ///  - every change of those inputs is an event: a road registering in an inner chunk (roadGenScript.UpdInnerChunk,
     ///    main thread also with ParallelRoadGen) or a new building (poiGenScript.AddPoi). Affected tile lists are
-    ///    recomputed and already generated scenery chunks in the affected area are regenerated (ObjGenFast.Regenerate):
+    ///    recomputed and already generated scenery chunks in the affected area are regenerated (ObjGenFast.Regenerate, the game's own UpdGen on that chunk):
     ///    unchanged objects keep their GameObject, changed heights are moved, objects that are no longer allowed are removed.
     /// In normal driving roads and buildings are generated kilometres ahead, so events rarely touch generated scenery;
     /// they matter after teleports, loads and at arrival.
@@ -47,12 +47,12 @@ namespace TLDRevamp.Fixes
         private static readonly HashSet<Vector3d> RoadEvSeen = new HashSet<Vector3d>();
         private static readonly List<poiGenScript.poiClass> NewPois = new List<poiGenScript.poiClass>();
         private static readonly ConditionalWeakTable<poiGenScript.poiClass, object> KnownPois = new ConditionalWeakTable<poiGenScript.poiClass, object>();
-        private static readonly AccessTools.FieldRef<roadGenScript, int> IAround = AccessTools.FieldRefAccess<roadGenScript, int>("iaround");
+        private static readonly AccessTools.FieldRef<roadGenScript, int> IAround = GameLookups.FieldRefAccess<roadGenScript, int>(typeof(roadGenScript), "iaround");
 
         private sealed class Pending { public readonly List<Vector3d> Keys = new List<Vector3d>(); }
         private static readonly ConditionalWeakTable<objGenScript.categoryClass, Pending> Queue = new ConditionalWeakTable<objGenScript.categoryClass, Pending>();
 
-        private static bool Active => Enabled && ObjGenFast.Enabled && !ParallelObjGen.Enabled;
+        internal static bool Active => Enabled && ObjGenFast.On;
         private static bool Collect => Active || TerrainSync.Enabled;
 
         // ------------------------------------------------------------------ lists
@@ -127,7 +127,7 @@ namespace TLDRevamp.Fixes
             [HarmonyPostfix]
             private static void Postfix(roadGenScript __instance, Vector3d _currentPos)
             {
-                if (!Collect) return;
+                if (!Collect || PureRoads.IsShadow(__instance)) return;   // a road made only to place buildings (PureRoads)
                 var inner = mainscript.GetChunkPos(_currentPos, __instance.innerChunkSize);
                 if (!RoadEvSeen.Add(inner)) return;
                 RoadEvs.Add(new RoadEv { Inner = inner, Size = __instance.innerChunkSize, Around = IAround(__instance) });
@@ -216,6 +216,30 @@ namespace TLDRevamp.Fixes
                     }
             }
 
+            QueueAffected(og);
+        }
+
+        /// Everything generated so far checked against the roads and buildings there now, as if each were a new event: a
+        /// world generated with this off (a host that turns it on to start a session, Net.WorldCheck). Changed tile lists
+        /// are recomputed and every generated chunk of an uncached category is generated again, a chunk per frame.
+        internal static void RefreshAll(mapSettingScript map)
+        {
+            if (map == null) return;
+            if (Active && map.objGens != null)
+                foreach (var og in map.objGens)
+                {
+                    if (og == null) continue;
+                    double half = og.tileSize * 0.5 + 1e-6;
+                    Changed.Clear(); Regions.Clear(); Recomputed.Clear();
+                    foreach (var key in new List<Vector3d>(og.tiles.Keys)) Recompute(og, key, half);
+                    Regions.Add(new Rect(double.MinValue, double.MinValue, double.MaxValue, double.MaxValue));
+                    QueueAffected(og);
+                }
+            TerrainSync.RefreshAll(map);
+        }
+
+        private static void QueueAffected(objGenScript og)
+        {
             // 2. generated chunks that used a changed tile / lie in an event area → regenerate
             foreach (var cat in og.categories)
             {
@@ -235,7 +259,6 @@ namespace TLDRevamp.Fixes
                             break;
                         }
                 }
-                ObjGenFast.DiscardJob(cat); // a chunk being built over several frames may have used an old list
             }
         }
 

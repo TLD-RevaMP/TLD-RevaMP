@@ -1,0 +1,68 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><NoWarn>CS0649</NoWarn><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="EntityProxyPresentationIdleStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/DebugView.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/DebugView.cs" />
+    <Compile Include="../../src/TLDRevamp/OverlayStyle.cs" />
+    <Compile Include="../../src/TLDRevamp/CompactOverlay.cs" />
+    <Compile Include="OverlayGuiStubs.cs" />
+    <Compile Include="DebugV2Stubs.cs" />
+    <Compile Include="IdleTrafficTest.cs" />
+    <Compile Include="LiveRabbitTrafficTest.cs" />
+    <Compile Include="PickupRaceTest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RabbitOwners.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Pickup.cs" />
+    <Compile Include="InterestTest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/InterestRules.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.StateInterest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/StateTail.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/RagdollWire.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/RabbitStateCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RabbitState.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RabbitRole.cs" />
+    <Compile Include="PhysLockTest.cs" />
+    <Compile Include="LockCostTest.cs" />
+    <Compile Include="LockProxyStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/FarBoltIndex.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.FarPose.cs" />
+    <Compile Include="WorldOverlayPathsTest.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/ObjectPanelData.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/ObjectPanelEvents.cs" />
+    <Compile Include="../../src/TLDRevamp/TelemetryData.cs" />
+    <Compile Include="../../src/TLDRevamp/TelemetryHistory.cs" />
+    <Compile Include="../../src/TLDRevamp/TelemetryPrivacy.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/Net/Entities.WorldOverlay.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Observation.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/WorldOverlays.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/WorldOverlayLogic.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/PhysLockPose.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.LockPose.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Carried.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/BandwidthRules.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/CompactPoseCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.VisibleState.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Bandwidth.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Ragdoll.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.StateCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RotCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/PoseInterpolator.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
+    <Compile Include="HandStateTest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/HandItemPose.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/Net/Entities.Ragdoll.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.OwnerChange.cs" />
+  </ItemGroup>
+  <Target Name="ExtractLockProxy" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <PythonExecutable Condition="'$(PythonExecutable)' == '' And '$(OS)' == 'Windows_NT'">py -3</PythonExecutable>
+      <PythonExecutable Condition="'$(PythonExecutable)' == ''">python3</PythonExecutable>
+    </PropertyGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractLockProxy.py&quot; &quot;$(IntermediateOutputPath)LockProxy.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)LockProxy.g.cs" /></ItemGroup>
+  </Target>
+  <ItemGroup>
+    <Compile Include="../../src/TLDRevamp/Net/Entities.InUse.cs" />
+    <Compile Include="EntityInUseUnusedLookups.cs" />
+  </ItemGroup>
+</Project>

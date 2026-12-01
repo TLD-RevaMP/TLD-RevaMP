@@ -20,6 +20,7 @@ namespace TLDRevamp.Net
         public static bool Typing { get; private set; }
         private static GameObject _root, _lineTpl, _bg, _talkRoot;
         private static TMP_InputField _input;
+        internal static TMP_InputField ObservedInput => _input;
         private static readonly List<Text> _lines = new List<Text>();
         private static readonly List<GameObject> _talkRows = new List<GameObject>();
         private static Sprite _mic;
@@ -33,10 +34,10 @@ namespace TLDRevamp.Net
             bool world = mainscript.s != null && mainscript.s.player != null && DataFromMenuScript.s != null && !DataFromMenuScript.s.mainmenu;
             if (Typing)
             {
-                if (!Session.InGame || !world || mainscript.s.pauseMenuOpen) Close();
+                if (!world || mainscript.s.pauseMenuOpen) Close();
                 else if (Time.frameCount > _openedFrame + 2 && !_input.isFocused) Close();   // focus lost (alt-tab, a click)
             }
-            else if (Session.InGame && world && !mainscript.s.pauseMenuOpen && !mainscript.s.SomeInputSelected() && OpenKey()) Open();
+            else if (world && !mainscript.s.pauseMenuOpen && !mainscript.s.SomeInputSelected() && OpenKey()) Open();
             if (_root.activeSelf != world) _root.SetActive(world);
             if (_talkRoot != null && _talkRoot.activeSelf != world) _talkRoot.SetActive(world);   // not over the main menu (a kick's notice showed behind its buttons)
             if (!world) return;
@@ -69,6 +70,7 @@ namespace TLDRevamp.Net
         private static void Submit(string text)
         {
             if (!Typing || Time.frameCount == _openedFrame) return;   // the Enter that opened it
+            if (BugReport.Chat(text)) { Close(); return; }   // /bug <note>: local only, never sent as chat
             Session.Say(text);
             Close();
         }
@@ -192,8 +194,8 @@ namespace TLDRevamp.Net
             _talkNames.Clear();
             if (Session.InGame)
             {
-                if (Voice.Sending) _talkNames.Add(Session.MyName());
-                foreach (var rp in RemotePlayers.Each()) if (Voice.Talking(rp.id)) _talkNames.Add(rp.name);
+                if (Voice.Sending) _talkNames.Add(Session.MyName() + (Voice.SendingToEveryone ? " (everyone)" : ""));
+                foreach (var rp in RemotePlayers.Each()) if (Voice.Talking(rp.id)) _talkNames.Add(rp.name + (Voice.TalkingToEveryone(rp.id) ? " (everyone)" : ""));
             }
             while (_talkRows.Count < _talkNames.Count) _talkRows.Add(TalkRow());
             for (int i = 0; i < _talkRows.Count; i++)

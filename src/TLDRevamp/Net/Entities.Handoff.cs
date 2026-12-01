@@ -16,17 +16,29 @@ namespace TLDRevamp.Net
     /// stored and kept it; handoff run 3.)
     public static partial class Entities
     {
-        public static bool HandoffEnabled = true;
-        public static double HandFarM, HandNearM;     // 0: the game's own (freeze / unfreeze distance)
+        public static readonly double HandFarM, HandNearM;     // 0: the game's own (freeze / unfreeze distance)
         public static int HandPerTick = 16;
-        public static long Handoffs, HandoffKeptCarried;
-        public static bool HandoffKeepCarried = true;   // A/B: false = before v0.65.55 (invsync.py --carry)
+        public static long Handoffs, HandoffKeptCarried, HandoffLogged;
+        public static long HandoffKeptMounted;
         private static float _handAcc;
         private static readonly List<KeyValuePair<int, Vector3d>> _handPlayers = new List<KeyValuePair<int, Vector3d>>();
 
+        /// On another shared object: by the server's record of its attach, or (no record: the playtest's rims had none, the
+        /// lease that passed the car on didn't take them along) by the host's own copy, attached to another item.
+        private static bool Mounted(SEnt se)
+        {
+            if (se.AttachParent != 0 && Server.ContainsKey(se.AttachParent)) return true;
+            return ByNet.TryGetValue(se.NetId, out var e) && e.Root != null && e.Root.attachable != null && e.Root.attachable.attached && AttachedToItem(e.Root);
+        }
+
+        /// A member that came off its car and is on nothing now (not bolted back, not glued to something).
+        /// It can go to somebody near it: a wheel thrown off by a car that drove away would otherwise stay frozen.
+        private static bool LooseSplit(SEnt se) =>
+            se.ParentNet != 0 && se.AttachParent == 0 && se.CarrierNet == 0 && Server.TryGetValue(se.ParentNet, out var car) && car.SplitOff != null && car.SplitOff.Contains(se.PartIndex);
+
         private static void ServerHandoffTick(float dt)
         {
-            if (Mp.Server == null || !HandoffEnabled) return;
+            if (Mp.Server == null) return;
             _handAcc += dt;
             if (_handAcc < 1f) return;
             _handAcc = 0f;
@@ -42,10 +54,13 @@ namespace TLDRevamp.Net
             int n = 0;
             foreach (var se in Server.Values)
             {
-                if (se.PartIndex >= 0 || se.CrashReturnTo >= 0) continue;                       // parts go with their car
-                if (se.Driven && Time.realtimeSinceStartup - se.DrivenAt < 1f) continue;        // its driver keeps it
-                if (HandoffKeepCarried && (se.Held || se.Stored)) { HandoffKeptCarried++; continue; }   // in someone's hands or inventory: theirs, wherever it was last seen
-                if (WornSync && ServerWornNow(se)) { HandoffKeptCarried++; continue; }   // on its owner's head (Entities.Worn)
+                var busy = Busy(se, HandoffBusy);
+                if (busy != BusyKind.None)
+                {
+                    if (busy == BusyKind.Mounted) HandoffKeptMounted++;
+                    else if ((busy & (BusyKind.Held | BusyKind.Stored | BusyKind.Worn)) != 0) HandoffKeptCarried++;
+                    continue;
+                }
                 double ownerD2 = double.MaxValue, bestD2 = nearM * nearM;              // owner not playing: as far as it gets
                 int best = -1;
                 foreach (var p in _handPlayers)
@@ -55,10 +70,12 @@ namespace TLDRevamp.Net
                     else if (d2 < bestD2 && (p.Key == 0 || KnownBy(p.Key).Contains(se.NetId))) { bestD2 = d2; best = p.Key; }
                 }
                 if (best < 0 || ownerD2 <= far2 || bestD2 >= ownerD2) continue;
-                OwnerLog(se, best, "hand-off (nearer player)");
-                se.OwnerId = best; se.Epoch++; Handoffs++;
-                W.Reset(); W.U8(Owner); W.U32(se.NetId); W.VarU32((uint)best); W.U32(se.Epoch);
-                ServerSendAll(W, true, -1);
+                ServerSetOwner(se, best, OwnerChange.Handoff, CrashReturnRule.Keep, W, "hand-off (nearer player)",
+                    afterLog: (changed, to) =>
+                    {
+                        if (HandoffLogged++ < 40) Plugin.Log.LogInfo($"hand-off: net {changed.NetId} {changed.OwnerId} -> {to}, owner's player {System.Math.Sqrt(ownerD2):F0} m from it, new {System.Math.Sqrt(bestD2):F0} m (where {changed.Where}, at rest {changed.AtRest}, locked {changed.Locked} in {changed.LockFrame}, driven {changed.Driven})");
+                    },
+                    beforeSend: static (changed, to) => Handoffs++);
                 CascadeOwner(se);
                 if (++n >= HandPerTick) break;
             }

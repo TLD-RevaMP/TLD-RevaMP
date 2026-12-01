@@ -11,62 +11,17 @@ namespace TLDRevamp.Net
     /// moves, so records carry canonical group-index ids (0xF0000000 + index: no real id gets there); each machine maps
     /// them onto its own items by position in the group, like parts. The server keeps the latest record of every item
     /// for players who join later.
-    public static partial class Entities
+    internal static class EntityResync
     {
-        public const byte Resync = 31;
-        private const uint CanonBase = 0xF0000000u;
-        public static float ResyncInterval = 3f, ResyncBudgetMs = 0.5f;
-        public static long ResyncsSent, ResyncsApplied, ResyncItemsLoaded, ResyncSkipped, PartStatesChanged, ResyncBytes, ResyncItemsSent, ResyncHeld;
-        public static double ResyncCaptureMsMax, ResyncCaptureMsTotal;
-        private static readonly NetWriter WR = new NetWriter();
-
-        private static void ResyncTick(Ent e, float dt)
-        {
-            if (e.Proxy) { e.ResyncHashes = null; e.ResyncCursor = -1; return; }   // owning again later: everything goes out once
-            if (e.Root == null || e.NetId == 0) return;
-            if (!e.ResyncPhased) { e.ResyncPhased = true; e.ResyncAcc = (e.NetId * 0.618034f) % 1f * ResyncInterval; }   // spread over frames
-            if (e.ResyncCursor < 0)
-            {
-                e.ResyncAcc += dt;
-                if (e.ResyncAcc < ResyncInterval) return;
-                e.ResyncAcc = 0f; e.ResyncCursor = 0;
-            }
-            // a pass over the group spreads over frames: at most ~0.5 ms of capturing per object per frame
-            var sw = System.Diagnostics.Stopwatch.StartNew();
-            int n = e.Items.Count;
-            if (e.ResyncHashes == null || e.ResyncHashes.Length != n) e.ResyncHashes = new ulong[n];
-            var map = CanonMap(e.Items);
-            WR.Reset(); WR.U8(Resync); WR.U32(e.NetId); WR.U32(e.Epoch);
-            int countAt = WR.Len; WR.U16(0);
-            int changed = 0;
-            int done = 0;
-            while (e.ResyncCursor < n && (done++ == 0 || sw.Elapsed.TotalMilliseconds < ResyncBudgetMs))
-            {
-                int i = e.ResyncCursor++;
-                var it = e.Items[i];
-                if (it == null || (e.Split != null && e.Split.Contains(i))) continue;   // came off: its own entity syncs it
-                byte[] rec = StateRecord(ItemSnapshot.Capture(it), map, out ulong h);
-                if (h == e.ResyncHashes[i]) continue;
-                e.ResyncHashes[i] = h;
-                WR.VarU32((uint)i); WR.VarU32((uint)rec.Length); WR.Bytes(rec, 0, rec.Length);
-                changed++;
-            }
-            if (e.ResyncCursor >= n) e.ResyncCursor = -1;
-            double ms = sw.Elapsed.TotalMilliseconds; ResyncCaptureMsTotal += ms; if (ms > ResyncCaptureMsMax) ResyncCaptureMsMax = ms;
-            if (changed == 0) { if (e.ResyncCursor < 0) ResyncSkipped++; return; }
-            WR.Buf[countAt] = (byte)changed; WR.Buf[countAt + 1] = (byte)(changed >> 8);
-            ToServer(WR, true);
-            ResyncsSent++; ResyncItemsSent += changed; ResyncBytes += WR.Len;
-        }
-
-        private static Dictionary<uint, uint> CanonMap(List<tosaveitemscript> items)
+        public static long ResyncForeignAttachDropped;
+        internal static Dictionary<uint, uint> CanonMap(List<tosaveitemscript> items)
         {
             var map = new Dictionary<uint, uint>();
-            for (int i = 0; i < items.Count; i++) if (items[i] != null) map[items[i].idInSave] = CanonBase + (uint)i;
+            for (int i = 0; i < items.Count; i++) if (items[i] != null) map[items[i].idInSave] = Entities.CanonBase + (uint)i;
             return map;
         }
 
-        private static byte[] StateRecord(itemDataClass captured, Dictionary<uint, uint> map, out ulong hash, bool withCar = true)
+        internal static byte[] StateRecord(itemDataClass captured, Dictionary<uint, uint> map, out ulong hash, bool withCar = true)
         {
             var d = StateOnly(captured);
             if (!withCar) d.car = new List<save_carscript>();   // the driver's controls: never someone else's edit
@@ -84,7 +39,7 @@ namespace TLDRevamp.Net
         }
 
         /// The owner's baseline at share time: the state everyone gets with the share itself (no resend 3 s later).
-        private static ulong[] StateHashes(List<tosaveitemscript> items, List<itemDataClass> perItem)
+        internal static ulong[] StateHashes(List<tosaveitemscript> items, List<itemDataClass> perItem)
         {
             var map = CanonMap(items);
             var hs = new ulong[items.Count];
@@ -92,10 +47,126 @@ namespace TLDRevamp.Net
             return hs;
         }
 
+        /// Receiving side of the same rule: an attachment to an item must name a group index, never a raw id.
+        internal static void DropUncanonAttach(itemDataClass d)
+        {
+            if (d.attachable != null)
+                ResyncForeignAttachDropped += d.attachable.RemoveAll(a => a != null && a.attachType == (int)save_attachable.attachTypeEmu.toItem && a.parentid < Entities.CanonBase);
+        }
+
+        /// Only the lists ApplyState uses. The rest would make every item look changed on every tick while its car
+        /// moves — attached parts' local positions jitter by micrometres on their joints, dashboard needles move — and
+        /// none of it is applied (poses and wheels stream on their own).
+        internal static itemDataClass StateOnly(itemDataClass d)
+        {
+            var o = new itemDataClass();
+            o.partconditions = d.partconditions; o.tanks = d.tanks; o.usable = d.usable; o.colors = d.colors; o.door_rots = d.door_rots;
+            o.car = d.car; o.ammo = d.ammo; o.ginlamp = d.ginlamp; o.busdoorscript = d.busdoorscript; o.painting = d.painting;
+            o.food = d.food; o.rendszam = d.rendszam;
+            // re-attaching a detached part must reach the other machines — but only WHERE it's attached: lpos jitters by
+            // micrometres on joints and gpos (the attach point in the world) moves with the car, and carrying them made
+            // every attached part "change" every pass while driving: the receivers re-attached the whole dashboard
+            // every 3 s (visible re-insert + hitch). gpos dropped, lpos to the centimetre.
+            o.attachable = new List<save_attachable>();
+            if (d.attachable != null)
+                foreach (var a in d.attachable)
+                {
+                    if (a == null) continue;
+                    var c = new save_attachable(a);
+                    c.gpos = new Vector3d(0, 0, 0);
+                    // in a slot (indexType 2) the slot IS the position; stuck on a collider, the spot counts (to 5 cm)
+                    c.lpos = a.indexType == 2 ? new Vector3d(0, 0, 0)
+                        : new Vector3d(Math.Round(a.lpos.x * 20) / 20, Math.Round(a.lpos.y * 20) / 20, Math.Round(a.lpos.z * 20) / 20);
+                    o.attachable.Add(c);
+                }
+            return o;
+        }
+    }
+
+    public static partial class Entities
+    {
+        public const byte Resync = 31;
+        internal const uint CanonBase = 0xF0000000u;
+        public static float ResyncInterval = 3f, ResyncBudgetMs = 0.5f;
+        public static long ResyncsSent, ResyncsApplied, ResyncItemsLoaded, ResyncSkipped, PartStatesChanged, ResyncBytes, ResyncItemsSent, ResyncHeld;
+        public static double ResyncCaptureMsMax, ResyncCaptureMsTotal;
+        public static long ResyncBudgetFrames;
+        private static readonly NetWriter WR = new NetWriter();
+        private static readonly List<Ent> _resyncOrder = new List<Ent>();
+        private static int _resyncFirst;
+        private static double _resyncFrameMs;
+        private static bool _resyncFrameWorked, _resyncDeferred;
+
+        /// One shared capture allowance; rotate the first entity so a busy car cannot monopolize the spare time.
+        private static void ResyncFrameTick(float dt)
+        {
+            _resyncOrder.Clear(); _resyncOrder.AddRange(Placed()); _resyncFrameMs = 0; _resyncFrameWorked = false;
+            int n = _resyncOrder.Count;
+            if (n == 0) return;
+            _resyncFirst %= n;
+            int next = -1;
+            for (int i = 0; i < n; i++)
+            {
+                int at = (_resyncFirst + i) % n;
+                var e = _resyncOrder[at];
+                _resyncDeferred = false;
+                if (Resolve(e)) ResyncTick(e, dt);   // advance every phase even when captures have to wait
+                if (_resyncDeferred && next < 0) next = at;
+            }
+            _resyncFirst = next >= 0 ? next : (_resyncFirst + 1) % n;
+            if (_resyncFrameWorked && _resyncFrameMs >= ResyncBudgetMs) ResyncBudgetFrames++;
+        }
+
+        private static void ResyncTick(Ent e, float dt)
+        {
+            if (e.Proxy) { e.ResyncHashes = null; e.ResyncCursor = -1; return; }   // owning again later: everything goes out once
+            if (e.Root == null || e.NetId == 0) return;
+            if (!e.ResyncPhased) { e.ResyncPhased = true; e.ResyncAcc = (e.NetId * 0.618034f) % 1f * ResyncInterval; }   // spread over frames
+            if (e.ResyncCursor < 0)
+            {
+                e.ResyncAcc += dt;
+                if (e.ResyncAcc < ResyncInterval) return;
+                e.ResyncAcc = 0f; e.ResyncCursor = 0;
+            }
+            if (_resyncFrameWorked && _resyncFrameMs >= ResyncBudgetMs) { _resyncDeferred = true; return; }
+            _resyncFrameWorked = true;
+            // Once scheduled, a pass advances at least one item; a single capture can exceed the allowance.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            int n = e.Items.Count;
+            if (e.ResyncHashes == null || e.ResyncHashes.Length != n) e.ResyncHashes = new ulong[n];
+            var map = EntityResync.CanonMap(e.Items);
+            WR.Reset(); WR.U8(Resync); WR.U32(e.NetId); WR.U32(e.Epoch); WR.F64(SessionLog.St);
+            int countAt = WR.Len; WR.U16(0);
+            int changed = 0;
+            int done = 0;
+            while (e.ResyncCursor < n && (done++ == 0 || _resyncFrameMs + sw.Elapsed.TotalMilliseconds < ResyncBudgetMs))
+            {
+                int i = e.ResyncCursor++;
+                var it = e.Items[i];
+                if (it == null || (e.Split != null && e.Split.Contains(i))) continue;   // came off: its own entity syncs it
+                if (LiveItemMoving(it)) continue;   // its final reliable record follows the drag, never a stream of full records
+                byte[] rec = EntityResync.StateRecord(ItemSnapshot.Capture(it), map, out ulong h);
+                if (h == e.ResyncHashes[i]) continue;
+                e.ResyncHashes[i] = h;
+                WR.VarU32((uint)i); WR.VarU32((uint)rec.Length); WR.Bytes(rec, 0, rec.Length);
+                changed++;
+            }
+            if (e.ResyncCursor >= n) e.ResyncCursor = -1;
+            double ms = sw.Elapsed.TotalMilliseconds; ResyncCaptureMsTotal += ms; if (ms > ResyncCaptureMsMax) ResyncCaptureMsMax = ms;
+            _resyncFrameMs += ms;
+            if (changed == 0) { if (e.ResyncCursor < 0) ResyncSkipped++; return; }
+            WR.Buf[countAt] = (byte)changed; WR.Buf[countAt + 1] = (byte)(changed >> 8);
+            ToServer(WR, true);
+            ResyncsSent++; ResyncItemsSent += changed; ResyncBytes += WR.Len;
+            SessionLog.Event("resync-sent", e.NetId, from: MyId, count: changed, epoch: e.Epoch);
+        }
+
         /// Server: keep each item's latest record, pass the message on.
         private static void ServerResync(int from, NetReader r)
         {
             uint net = r.U32(), epoch = r.U32();
+            double stamp = r.F64();
+            if (!EntityNumbers.Finite(stamp) || Math.Abs(SessionLog.St - stamp) > 10) return;
             if (!Server.TryGetValue(net, out var se) || se.OwnerId != from || se.Epoch != epoch) return;
             int count = r.U16();
             for (int k = 0; k < count && !r.Bad; k++)
@@ -105,18 +176,22 @@ namespace TLDRevamp.Net
                 var rec = new byte[len]; Buffer.BlockCopy(r.Buf, r.Pos, rec, 0, len); r.Pos += len;
                 bool split = false;
                 foreach (var pn in se.Parts) if (Server.TryGetValue(pn, out var sp) && sp.PartIndex == idx) { split = true; break; }
-                if (!split) se.ItemState[idx] = rec;
+                if (!split)
+                {
+                    se.ItemState[idx] = rec;
+                    SetLiveRecordFloor(new UsableKey { Net = net, Epoch = epoch, Item = idx }, stamp);
+                }
             }
             if (r.Bad) return;
             r.Pos = 0;
             WS.Reset(); WS.Bytes(r.Buf, 0, r.End);
-            ServerSendAll(WS, true, from);
+            RelayResync(se, from, WS);   // to the players near it (Entities.RelayInterest)
         }
 
         /// Server → a player who joins later: every item's latest record in one message.
         private static void WriteResyncAll(NetWriter w, SEnt se)
         {
-            w.Reset(); w.U8(Resync); w.U32(se.NetId); w.U32(se.Epoch); w.U16((ushort)se.ItemState.Count);
+            w.Reset(); w.U8(Resync); w.U32(se.NetId); w.U32(se.Epoch); w.F64(SessionLog.St); w.U16((ushort)se.ItemState.Count);
             foreach (var kv in se.ItemState) { w.VarU32((uint)kv.Key); w.VarU32((uint)kv.Value.Length); w.Bytes(kv.Value, 0, kv.Value.Length); }
         }
 
@@ -133,7 +208,7 @@ namespace TLDRevamp.Net
         private static void SendHandover(Ent e, uint newEpoch)
         {
             if (e.Root == null || e.Items == null || e.NetId == 0) return;
-            var map = CanonMap(e.Items);
+            var map = EntityResync.CanonMap(e.Items);
             WR.Reset(); WR.U8(HandoverState); WR.U32(e.NetId); WR.U32(newEpoch);
             int countAt = WR.Len; WR.U16(0);
             int n = 0;
@@ -141,7 +216,7 @@ namespace TLDRevamp.Net
             {
                 var it = e.Items[i];
                 if (it == null || (e.Split != null && e.Split.Contains(i))) continue;
-                byte[] rec = StateRecord(ItemSnapshot.Capture(it), map, out _, withCar: false);
+                byte[] rec = EntityResync.StateRecord(ItemSnapshot.Capture(it), map, out _, withCar: false);
                 WR.VarU32((uint)i); WR.VarU32((uint)rec.Length); WR.Bytes(rec, 0, rec.Length);
                 n++;
             }
@@ -149,6 +224,7 @@ namespace TLDRevamp.Net
             WR.Buf[countAt] = (byte)n; WR.Buf[countAt + 1] = (byte)(n >> 8);
             ToServer(WR, true);
             HandoversSent++;
+            SessionLog.Event("handover-sent", e.NetId, from: MyId, epoch: newEpoch, count: n);
         }
         /// Server: from the one who just lost it (not the owner), for the current epoch → kept, and to the new owner.
         /// Only from that one, once, within HandoverAcceptS of the change: from anyone else (any player could overwrite
@@ -187,6 +263,7 @@ namespace TLDRevamp.Net
             if (r.Bad || !ByNet.TryGetValue(net, out var e) || e.Proxy || e.Epoch != epoch || Time.realtimeSinceStartup - e.OwnerAt > HandoverWindowS)
             {
                 HandoversLate++;
+                SessionLog.Event("handover-refused", net, to: MyId, epoch: epoch, result: "late, wrong epoch or no longer owner");
                 ByNet.TryGetValue(net, out var le);
                 HandoverLateWhy = "net " + net + " epoch " + epoch + (le == null ? " unknown" : " mine " + le.Epoch + " owner " + le.OwnerId + " proxy " + le.Proxy +
                                   " age " + (Time.realtimeSinceStartup - le.OwnerAt).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
@@ -206,25 +283,19 @@ namespace TLDRevamp.Net
                 if (idx < 0 || idx >= e.Items.Count || e.Items[idx] == null || (e.Split != null && e.Split.Contains(idx))) continue;
                 var d = RecordCodec.Decode(rec);
                 if (d == null) continue;
-                DropUncanonAttach(d);
+                EntityResync.DropUncanonAttach(d);
                 ItemSnapshot.Remap(d, map);
                 ApplyState(e.Items[idx], d);
             }
             HandoversApplied++;
+            SessionLog.Event("handover-applied", net, to: MyId, epoch: epoch, count: count);
         }
 
-        public static long ResyncForeignAttachDropped;
-        /// Receiving side of the same rule: an attachment to an item must name a group index, never a raw id.
-        private static void DropUncanonAttach(itemDataClass d)
-        {
-            if (d.attachable != null)
-                ResyncForeignAttachDropped += d.attachable.RemoveAll(a => a != null && a.attachType == (int)save_attachable.attachTypeEmu.toItem && a.parentid < CanonBase);
-        }
         private static void ApplyResync(NetReader r)
         {
-            uint net = r.U32(); r.U32();
+            uint net = r.U32(); uint epoch = r.U32(); double stamp = r.F64();
             int count = r.U16();
-            if (r.Bad || !ByNet.TryGetValue(net, out var e) || !e.Proxy) return;
+            if (r.Bad || !EntityNumbers.Finite(stamp) || !ByNet.TryGetValue(net, out var e) || !e.Proxy || e.Epoch != epoch) return;
             if (!Resolve(e))
             {
                 // stored here (far away): the records take the new state — what this machine saves and shows on arrival
@@ -239,11 +310,13 @@ namespace TLDRevamp.Net
                     if (e.Split != null && e.Split.Contains(idx)) continue;
                     var fd = RecordCodec.Decode(rec);
                     if (fd == null) continue;
-                    DropUncanonAttach(fd);
+                    EntityResync.DropUncanonAttach(fd);
                     ItemSnapshot.Remap(fd, fmap);
-                    FarResync(e, idx, fd);
+                    if (idx >= 0 && idx < e.ItemIds.Count) EntityCarTuning.CopyTanksAre(e.ItemIds[idx], fd.tanks);
+                    EntityLifetimeStreaming.FarResync(e, idx, fd);
                 }
                 FarResyncs++;
+                SessionLog.Event("resync-applied", net, to: MyId, count: count, epoch: e.Epoch, result: "far store");
                 return;
             }
             var map = new Dictionary<uint, uint>();
@@ -255,53 +328,32 @@ namespace TLDRevamp.Net
                 var rec = new byte[len]; Buffer.BlockCopy(r.Buf, r.Pos, rec, 0, len); r.Pos += len;
                 if (idx < 0 || idx >= e.Items.Count || e.Items[idx] == null) continue;
                 if (e.Split != null && e.Split.Contains(idx)) { ResyncSplitSkipped++; continue; }   // came off: never re-bolted from a car record
-                if (e.EditHoldUntil != null && e.EditHoldUntil.TryGetValue(idx, out float hold) && Time.realtimeSinceStartup < hold) { ResyncHeld++; continue; }   // our edit is on its way to the owner
+                // our edit is on its way to the owner: not shown yet, and not sent again unless it changes
+                bool held = e.EditHoldUntil != null && e.EditHoldUntil.TryGetValue(idx, out float hold) && Time.realtimeSinceStartup < hold;
+                if (held) { ResyncHeld++; CensusAfterHold(e.NetId); }
                 var d = RecordCodec.Decode(rec);
                 if (d == null) continue;
-                DropUncanonAttach(d);
+                EntityResync.DropUncanonAttach(d);
                 ItemSnapshot.Remap(d, map);
-                ApplyState(e.Items[idx], d);
+                if (held) { EntityCarTuning.CopyTanksAre(e.Items[idx].idInSave, d.tanks); continue; }   // what the tank comes to when the hold ends
+                bool useUsables = LiveRecordUsables(e, idx, stamp);
+                LiveRecordApplied(e, idx, stamp);
+                EntityCarTuning.CopyTanksAre(e.Items[idx].idInSave, d.tanks);
+                ApplyState(e.Items[idx], d, applyUsables: useUsables);
                 ResyncItemsLoaded++;
             }
             ResyncsApplied++;
-        }
-
-        /// Only the lists ApplyState uses. The rest would make every item look changed on every tick while its car
-        /// moves — attached parts' local positions jitter by micrometres on their joints, dashboard needles move — and
-        /// none of it is applied (poses and wheels stream on their own).
-        private static itemDataClass StateOnly(itemDataClass d)
-        {
-            var o = new itemDataClass();
-            o.partconditions = d.partconditions; o.tanks = d.tanks; o.usable = d.usable; o.colors = d.colors; o.door_rots = d.door_rots;
-            o.car = d.car; o.ammo = d.ammo; o.ginlamp = d.ginlamp; o.busdoorscript = d.busdoorscript; o.painting = d.painting;
-            o.food = d.food; o.rendszam = d.rendszam;
-            // re-attaching a detached part must reach the other machines — but only WHERE it's attached: lpos jitters by
-            // micrometres on joints and gpos (the attach point in the world) moves with the car, and carrying them made
-            // every attached part "change" every pass while driving: the receivers re-attached the whole dashboard
-            // every 3 s (visible re-insert + hitch). gpos dropped, lpos to the centimetre.
-            o.attachable = new List<save_attachable>();
-            if (d.attachable != null)
-                foreach (var a in d.attachable)
-                {
-                    if (a == null) continue;
-                    var c = new save_attachable(a);
-                    c.gpos = new Vector3d(0, 0, 0);
-                    // in a slot (indexType 2) the slot IS the position; stuck on a collider, the spot counts (to 5 cm)
-                    c.lpos = a.indexType == 2 ? new Vector3d(0, 0, 0)
-                        : new Vector3d(Math.Round(a.lpos.x * 20) / 20, Math.Round(a.lpos.y * 20) / 20, Math.Round(a.lpos.z * 20) / 20);
-                    o.attachable.Add(c);
-                }
-            return o;
+            SessionLog.Event("resync-applied", net, to: MyId, count: count, epoch: e.Epoch);
         }
 
         /// The part of the game's LoadStuff that is state, applied to a live object. Not the rest: physLocks (would
         /// place far items), engine rpm and wheels (they
         /// stream with the pose). Part conditions get the Refresh the game's own load leaves to Start().
-        private static void ApplyState(tosaveitemscript it, itemDataClass d, int kinds = KindAll)
+        private static void ApplyState(tosaveitemscript it, itemDataClass d, int kinds = KindAll, bool applyUsables = true)
         {
             _applyingState = true;
-            try { ApplyStateInner(it, d, kinds); }
-            finally { _applyingState = false; }
+            try { ApplyStateInner(it, d, kinds, applyUsables); }
+            finally { _applyingState = false; LiveLocalBaseline(it); }
         }
 
         /// Same records? (JSON of each element — the game's own serialisable save classes.)
@@ -315,7 +367,6 @@ namespace TLDRevamp.Net
         }
 
         public static long StateListsApplied, StateListsSame, AttachReapplied, ResyncSplitSkipped, PartsRepainted;
-        public static bool RepaintOnApply = true;   // A/B: false = the colour applied without redrawing the part (before v0.65.20)
 
         /// Attached to the same thing in the same place? Only WHERE — never the jittering exact position.
         private static bool SameAttachment(List<save_attachable> remote, List<save_attachable> mine)
@@ -334,10 +385,10 @@ namespace TLDRevamp.Net
         /// Only the parts of the record that differ from this copy are loaded: a fuel tick must not reload the body's
         /// colours, doors, knobs and attachment (each load does real work — materials, refreshes, re-attaching).
         public static long PartLooksChanged;
-        private static void ApplyStateInner(tosaveitemscript it, itemDataClass d, int kinds)
+        private static void ApplyStateInner(tosaveitemscript it, itemDataClass d, int kinds, bool applyUsables)
         {
-            bool K(int bit) => (kinds & bit) != 0;   // an edit names what it changed: only those lists (Entities.Edits)
-            var local = StateOnly(ItemSnapshot.Capture(it));
+            bool K(int bit) => (kinds & bit) != 0 && (bit != KindUsable || applyUsables);   // an edit names what it changed
+            var local = EntityResync.StateOnly(ItemSnapshot.Capture(it));
             bool Diff(System.Collections.IList remote, System.Collections.IList mine)
             {
                 if (SameList(remote, mine)) { StateListsSame++; return false; }
@@ -353,10 +404,18 @@ namespace TLDRevamp.Net
             }
             if (K(KindPart | KindColor) && Diff(d.partconditions, local.partconditions)) savedatascript.Load(it, it.partconditions, d.partconditions);
             if (K(KindTank) && Diff(d.tanks, local.tanks)) { savedatascript.Load(it, it.tanks, d.tanks); Fixes.EmptyTankLoad.EmptyUnrecorded(it, d.tanks); }
-            if (K(KindUsable) && Diff(d.usable, local.usable)) savedatascript.Load(it, it.usables, d.usable);
+            if (K(KindUsable) && Diff(d.usable, local.usable))
+                foreach (var u in d.usable)
+                    if (u != null && it.usables != null && u.ind >= 0 && u.ind < it.usables.Count && it.usables[u.ind] != null)
+                        UsableMerge.Apply(it.usables[u.ind], u.slideValue, u.xRot, u.yRot, u.currentTurnState, u.tunedFloat);
             if (K(KindColor) && Diff(d.colors, local.colors)) savedatascript.Load(it, it.colors, d.colors);
             if (K(KindUsable) && Diff(d.door_rots, local.door_rots)) savedatascript.Load(it, it.door_rots, d.door_rots);
-            if (kinds == KindAll && it.car != null && Diff(d.car, local.car)) savedatascript.Load(it, d.car);
+            if (kinds == KindAll && it.car != null && Diff(d.car, local.car))
+            {
+                savedatascript.Load(it, d.car); EntityCarTuning.BloodFollow(it, d);
+                if (EntityCarSignals.Signals(it.car, out var signal)) it.car.ignition = UsableMerge.Ignition(it.car.ignition, signal.SigHas, signal.SigIgnition);
+            }   // the loader only dirties (Entities.Blood)
+            if (kinds != KindAll && (kinds & KindBlood) != 0) EntityCarTuning.BloodEditApply(it, d);   // a wash on a copy: only "clean" is taken
             if (K(KindAmmo) && it.ammo != null && Diff(d.ammo, local.ammo)) savedatascript.Load(it, d.ammo);
             if (K(KindUsable) && it.ginlamp != null && Diff(d.ginlamp, local.ginlamp)) savedatascript.Load(it, d.ginlamp);
             if (K(KindBusDoor) && it.busdoorscript != null && Diff(d.busdoorscript, local.busdoorscript)) savedatascript.Load(it, d.busdoorscript);
@@ -383,8 +442,18 @@ namespace TLDRevamp.Net
                         pc.Refresh(); PartLooksChanged++; continue;
                     }
                     bool st = before[i * 3] != pc.state || before[i * 3 + 1] != pc.state2 || before[i * 3 + 2] != pc.state3;
-                    bool col = RepaintOnApply && colBefore[i] != pc.color;
-                    if (st || col) { pc.Refresh(); if (st) PartStatesChanged++; else PartsRepainted++; }
+                    bool col = colBefore[i] != pc.color;
+                    if (st || col)
+                    {
+                        pc.Refresh();
+                        if (st)
+                        {
+                            PartStatesChanged++;
+                            var group = SharedGroupOf(it);
+                            if (group != null) SessionLog.Event("part-state", group.NetId, item: group.Items.IndexOf(it), slot: i, to: MyId, count: pc.state);
+                        }
+                        else PartsRepainted++;
+                    }
                 }
         }
     }

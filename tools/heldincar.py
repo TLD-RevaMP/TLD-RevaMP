@@ -20,10 +20,13 @@ VERDICTS = []
 def verdict(name, ok, detail=""):
     VERDICTS.append((name, ok)); print(f"{'PASS' if ok else 'FAIL'}  {name}  {detail}", flush=True)
 def row(x, n): return next((e for e in x("mp entities")["entities"] if e["net"] == n), None)
-def hand(x):
+def hand(x, again=True):
     for f in ("pickedUp", "inHandP"):
         v = g(x, f"mainscript.s.player.{f}.name")
         if isinstance(v, str) and v not in ("", "null"): return f, v
+    # two reads, not one: an item going from one hand field to the other between them read as nothing in the hands
+    # (final run 2026-10-22: one sample of fifteen); empty twice is empty
+    if again: time.sleep(0.1); return hand(x, False)
     return None, None
 def parts(x, car): return x("mp entities")["partsReported"]
 def stop_gently(x):
@@ -37,10 +40,15 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": relay_both(h, L, RELAY)
     if not join_both(h, L): sys.exit("LAPTOP NEVER JOINED")
-    L("set TLDRevamp.TestSafety.BlockAutoSave True")
+    L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
+    for i, a in enumerate(sys.argv):   # --set EntityHands.HandItemDraw=False (A/B flags under TLDRevamp.Net, both games)
+        if a == "--set":
+            k, v = sys.argv[i + 1].split("=", 1)
+            for s_ in (h, L): s_(f"set TLDRevamp.Net.{k} {v}")
+            print(f"set {k} = {v} on both", flush=True)
     gods = {}; shifts = {}
     try:
         for name, s_ in (("host", h), ("laptop", L)):
@@ -92,7 +100,9 @@ with game.ProtectedSession():
         print("laptop spawns:", L(f"devspawn {ITEM}"), flush=True)
         until(lambda: any(e["net"] not in before and not e["car"] for e in L("mp entities")["entities"]), 15)
         net = next(e["net"] for e in L("mp entities")["entities"] if e["net"] not in before and not e["car"])
-        L(f"mp pickupnet {net}"); time.sleep(1.5)
+        # a fresh spawn can refuse the pick-up for a moment (CanPickup false while it settles): try again
+        if not until(lambda: L(f"mp pickupnet {net}"), 10, 1): sys.exit("COULD NOT PICK UP THE SPAWNED ITEM")
+        time.sleep(1.5)
         s0 = int(g(L, "mainscript.s.player.selectedInv")); n_inv = int(g(L, "mainscript.s.player.inventory.Count"))
         L(f"call mainscript.s.player.InvSwitchTo {(s0 + 1) % n_inv} False"); time.sleep(1); L(f"call mainscript.s.player.InvSwitchTo {s0} False"); time.sleep(1.5)
         print("  laptop holds:", hand(L), flush=True)
@@ -116,6 +126,7 @@ with game.ProtectedSession():
         verdict("A RIDING: SAME PLACE IN THE CAR ON BOTH SCREENS", rel and statistics.median(rel) < 0.3 and max(rel) < 0.75, f"median {statistics.median(rel) if rel else -1:.2f} m, max {max(rel, default=-1):.2f} m")
         verdict("A THE HOST SHOWS THE PASSENGER IN THE SEAT", seated and all(seated), f"seated {sum(seated)}/{len(seated)} samples")
         verdict("A RIDING: NEVER SHOWN AS STORED, STILL HELD", not st and not nh, f"stored {st[:3]}, not held {nh[:3]}")
+        print("  A speeds:", [round(v) for v in sp], flush=True)
         verdict("A THE CAR IS NOT SHOVED", min(sp) > KMH * 0.75, f"{min(sp):.0f}-{max(sp):.0f} km/h")
         # B: let go in the car, pick up again
         f_, _ = hand(L)
@@ -152,10 +163,22 @@ with game.ProtectedSession():
         # C: the laptop drives its own car holding it in the right hand, past the host
         L("driveout"); h("driveout"); time.sleep(2)
         print("  after getting out, holds:", hand(L), flush=True)
-        if hand(L)[0] is None: print("  picks it up again:", L(f"mp pickupnet {net}"), flush=True); time.sleep(1.5)
+        if hand(L)[0] is None:
+            r_ = row(L, net) or {}
+            print("  before picking it up again: owner", r_.get("owner"), "proxy", r_.get("proxy"), "pos", r_.get("pos"), "me", L("mp players")["me"], flush=True)
+            cs_ = L(f"mp copystate {net}"); mp_ = L(f"mount probe {net}")
+            print("  its copy: skip", cs_.get("skip"), "carriedBy", cs_.get("carriedBy"), "body", cs_.get("body"), "| physlock", mp_.get("physlock"), "parent", mp_.get("parent"), "rb", mp_.get("rb"),
+                  "| host's record", {k: v for k, v in h(f"mp sent {net}").items() if k in ("where", "atRest", "locked", "lockFrame", "held", "stored")}, flush=True)
+            print("  picks it up again:", L(f"mp pickupnet {net}"), flush=True)
+            for _ in range(6):
+                time.sleep(0.25); r_ = row(L, net) or {}
+                print("  then holds:", hand(L, False), "owner", r_.get("owner"), "held", r_.get("held"), "pos", r_.get("pos"), "me", L("mp players")["me"], flush=True)
+            print("  owner log:", h(f"mp ownerlog {net}"), flush=True)
         # into the inventory: it travels with the player (a test teleport would leave a held item behind)
         L(f"call mainscript.s.player.InvSwitchTo {(s0 + 1) % n_inv} False"); time.sleep(1.5)
-        print("  put away for the walk:", row(L, net) and row(L, net)["stored"], flush=True)
+        r_ = row(L, net) or {}
+        print("  put away for the walk:", r_.get("stored"), "| hand", hand(L), "owner", r_.get("owner"), "proxy", r_.get("proxy"), "held", r_.get("held"),
+              "selected", g(L, "mainscript.s.player.selectedInv"), flush=True)
         rq = L("roadpoint"); Fq = (math.sin(math.radians(rq["yaw"])), math.cos(math.radians(rq["yaw"])))
         r1 = clear_road(L, rq["gx"] + Fq[0] * 60, rq["gz"] + Fq[1] * 60, Fq[0], Fq[1]); yaw1 = r1["yaw"]; R1 = (math.cos(math.radians(yaw1)), -math.sin(math.radians(yaw1)))
         F1 = (math.sin(math.radians(yaw1)), math.cos(math.radians(yaw1)))
@@ -183,7 +206,7 @@ with game.ProtectedSession():
             print("  C drive (t, laptop x/z, km/h):", track, flush=True)
             time.sleep(1.5)
             verdict("C NO PART LOST", parts(h, car2) + parts(L, car2) == q0, f"{q0} -> {parts(h, car2) + parts(L, car2)}")
-        print("  carried frames: laptop sent", g(L, "TLDRevamp.Net.Entities.CarriedSent"), "| host switches", g(h, "TLDRevamp.Net.Entities.CarriedSwitches"), "no car", g(h, "TLDRevamp.Net.Entities.CarriedNoCar"), "release claims", g(h, "TLDRevamp.Net.Entities.CarriedReleasedClaims"), "takeovers", g(h, "TLDRevamp.Net.Entities.CarriedTakeovers"), flush=True)
+        print("  carried frames: laptop sent", g(L, "TLDRevamp.Net.EntityHands.CarriedSent"), "| host switches", g(h, "TLDRevamp.Net.EntityHands.CarriedSwitches"), "no car", g(h, "TLDRevamp.Net.EntityHands.CarriedNoCar"), "release claims", g(h, "TLDRevamp.Net.EntityHands.CarriedReleasedClaims"), "takeovers", g(h, "TLDRevamp.Net.EntityHands.CarriedTakeovers"), flush=True)
         er = [x_("errors") for x_ in (h, L)]
         verdict("NO ERRORS", all(e["errors"] == 0 and e["exceptions"] == 0 for e in er), str([(e["errors"], e["exceptions"], (e.get('kinds') or [])[:3]) for e in er]))
     finally:

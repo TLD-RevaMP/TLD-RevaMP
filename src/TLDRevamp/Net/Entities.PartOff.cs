@@ -1,0 +1,228 @@
+using System.Collections.Generic;
+using UnityEngine;
+
+namespace TLDRevamp.Net
+{
+    public static partial class Entities
+    {
+        /// A one-shot message from an object's owner, stamped with the epoch it saw: the current one, or — from the player
+        /// whose claim was the last ownership change — the one before it. A claimer owns the object here at once
+        /// (provisional) and keeps sending with the old epoch until the server's Owner reply: the grab that claims an item
+        /// also takes it off what it was stuck to, and that DetachSync, dropped for its epoch, left the item stuck on every
+        /// other screen and in the server's record for later joiners (d71ad45, the 2026-10-22 bug hunt: gluepick.py).
+        private static bool ClaimEpochOk(SEnt se, int from, uint epoch) =>
+            se.Epoch == epoch || se.ClaimedBy == from && se.OwnerId == from && se.ClaimedFromEpoch == epoch && se.Epoch == epoch + 1
+                                 && Time.realtimeSinceStartup - se.ClaimedAt < ClaimEpochGraceS;
+        /// How long after its claim a claimer's old-epoch messages still count: its Owner reply's round trip, with room.
+        public static float ClaimEpochGraceS = 3f;
+        public static long PartOffAlreadyOff;
+
+        /// The member's own save script in its prefab. Most prefabs carry it on their top object; Bus01Full is a holder
+        /// whose BusFront child carries it (BusBack beside it, the parts under both with their own). Looked up on the top
+        /// object only, every part-off from a bus was refused ("prefab slot": the engine taken out of a friend's bus in
+        /// the 2026-10-24 playtest stayed in on every other screen). The shallowest one is the member's; deeper ones are
+        /// parts of it.
+        private static tosaveitemscript PrefabSave(GameObject prefab)
+        {
+            var root = prefab.GetComponent<tosaveitemscript>();
+            if (root != null) return root;
+            int best = int.MaxValue;
+            foreach (var s in prefab.GetComponentsInChildren<tosaveitemscript>(true))
+            {
+                if (s == null) continue;
+                int depth = 0;
+                for (var t = s.transform; t != null; t = t.parent) depth++;
+                if (depth < best) { best = depth; root = s; }
+            }
+            return root;
+        }
+
+        private static string CheckPartOff(SEnt car, int idx, Vector3d pos, Quaternion rot)
+        {
+            if (!EntityNumbers.Finite(pos) || !EntityNumbers.Finite(rot)) return "non-finite pose";
+            double reach = 50;
+            if (car.HasState && car.ReceivedStateEpoch == car.Epoch)
+            {
+                // Beyond InterestM the owner sends poses every 5 s, but a crash reports PartOff immediately.
+                // DrivenAt is the server receipt time of that pose. Allow travel at the game's speed cap,
+                // including acceleration since the sample, for at most 6 s (refresh + delivery), never over 500 m.
+                double age = Time.realtimeSinceStartup - car.DrivenAt;
+                double cap = mainscript.s != null ? mainscript.s.maxCarVelocity : 70;
+                if (!EntityNumbers.Finite(cap) || cap <= 1) cap = 70;
+                if (EntityNumbers.Finite(age)) reach = System.Math.Min(500, reach + cap * System.Math.Min(6, System.Math.Max(0, age)));
+            }
+            double dx = pos.x - car.Where.x, dy = pos.y - car.Where.y, dz = pos.z - car.Where.z;
+            if ((!EntityNumbers.Finite(car.Where) || dx * dx + dy * dy + dz * dz > reach * reach) && !NearSplitPart(car, pos, reach)) return "pose too far";
+            double q = (double)rot.x * rot.x + (double)rot.y * rot.y + (double)rot.z * rot.z + (double)rot.w * rot.w;
+            if (q < 0.25 || q > 4) return "invalid rotation";
+            var group = GroupRecord(car);
+            if (idx <= 0 || group == null || group.items == null || idx >= group.items.Count || group.items[idx] == null) return "item index";
+            if (car.SplitOff.Contains(idx) || (car.Gone != null && car.Gone.Contains(idx))) return "already detached or gone";
+            foreach (uint net in car.Parts)
+                if (Server.TryGetValue(net, out var part) && part.PartIndex == idx) return "already detached";
+            var state = group;
+            bool canonical = false;
+            if (car.ItemState.TryGetValue(idx, out var bytes))
+            {
+                state = RecordCodec.Decode(bytes);
+                if (state == null) return "item record";
+                canonical = true;   // resync/handover records contain state only, addressed by group index
+            }
+            string why = PartOffAttached(car, group, state, canonical, idx);
+            // Off on the owner, its part-off refused or never sent: its next record says so, and the owner saying it again
+            // would be refused as "not attached" while the part stays on on every other screen. A copy has just reported
+            // that (Entities.Repair: ServerCensusRepair): what the group was shared with counts too.
+            if (why == "not attached" && canonical && car.RepairOff != null && car.RepairOff.Contains(idx)) why = PartOffAttached(car, group, group, false, idx);
+            return why;
+        }
+
+        private static string PartOffAttached(SEnt car, itemDataClass group, itemDataClass state, bool canonical, int idx)
+        {
+            if (state.attachable == null) return "not attached";
+            foreach (var at in state.attachable)
+            {
+                if (at == null || at.id != (canonical ? CanonBase + (uint)idx : group.items[idx].id)) continue;
+                // bolted into a slot (indexType 2), or glued onto a collider of its parent (indexType 1: the game's glue key and
+                // MountAnything's mounts). A glued member refused here stayed on the other player's screen when the owner took it
+                // off (a bottle taken off a car did not come off for the other player, playtest 2026-10-29).
+                bool slotted = at.indexType == 2;
+                if (at.attachType != 1 || (at.indexType != 2 && !(at.indexType == 1)) || at.index < 0) return "not attached to a slot";
+                for (int p = 0; p < group.items.Count; p++)
+                {
+                    var parent = group.items[p];
+                    if (parent == null || (canonical ? CanonBase + (uint)p : parent.id) != at.parentid || p == idx || (car.Gone != null && car.Gone.Contains(p))) continue;
+                    // A member split into its own entity still carries what is bolted onto it: the mirror on a door bolted
+                    // back on, the tyre and hubcap on a wheel taken off (lying loose, in a player's hands, or bolted onto
+                    // another car). Those stay in the original group, so their part-off names the split member as slot
+                    // parent. Before, only a door bolted back onto this car counted: the tyre or hubcap taken off a
+                    // wheel that had come off was refused ("slot parent", 3 in the 2026-10-24 playtest) and stayed on
+                    // the wheel on every other screen. A split member that is gone from the server still doesn't count.
+                    if (car.SplitOff.Contains(p))
+                    {
+                        bool present = false;
+                        foreach (uint pn in car.Parts)
+                            if (Server.TryGetValue(pn, out var split) && split.PartIndex == p)
+                            { present = true; break; }
+                        if (!present) continue;
+                    }
+                    if (!slotted) return null;   // glued on a collider: no slot of the parent's prefab to check
+                    GameObject prefab;
+                    try { prefab = itemdatabase.s != null ? itemdatabase.s.Item(parent.prefabID) : null; }
+                    catch { return "prefab slot"; }
+                    var root = prefab != null ? PrefabSave(prefab) : null;
+                    if (prefab != null && (root == null || root.partslotscripts == null || at.index >= root.partslotscripts.Count || root.partslotscripts[at.index] == null)) return "prefab slot";
+                    return null;
+                }
+                return "slot parent";
+            }
+            return "not attached";
+        }
+
+        /// The tyre on a wheel carried away from its car comes off where the wheel is, not where the car is.
+        private static bool NearSplitPart(SEnt car, Vector3d pos, double reach)
+        {
+            foreach (uint pn in car.Parts)
+            {
+                if (!Server.TryGetValue(pn, out var part) || !EntityNumbers.Finite(part.Where)) continue;
+                double dx = pos.x - part.Where.x, dy = pos.y - part.Where.y, dz = pos.z - part.Where.z;
+                if (dx * dx + dy * dy + dz * dz <= reach * reach) return true;
+            }
+            return false;
+        }
+        /// The group member bolted into `slot` of member `parentIdx`, or -1.
+        private static int CarriedMember(SEnt car, int parentIdx, int slot)
+        {
+            var group = GroupRecord(car);
+            if (group == null || group.items == null || parentIdx <= 0 || parentIdx >= group.items.Count || group.items[parentIdx] == null) return -1;
+            for (int i = 1; i < group.items.Count; i++)
+            {
+                if (i == parentIdx || group.items[i] == null || car.SplitOff.Contains(i) || (car.Gone != null && car.Gone.Contains(i))) continue;
+                var state = group; bool canonical = false;
+                if (car.ItemState.TryGetValue(i, out var bytes))
+                {
+                    state = RecordCodec.Decode(bytes);
+                    if (state == null) continue;
+                    canonical = true;
+                }
+                if (state.attachable == null) continue;
+                uint id = canonical ? CanonBase + (uint)i : group.items[i].id, parent = canonical ? CanonBase + (uint)parentIdx : group.items[parentIdx].id;
+                foreach (var at in state.attachable)
+                    if (at != null && at.id == id && at.attachType == 1 && at.indexType == 2 && at.index == slot && at.parentid == parent) return i;
+            }
+            return -1;
+        }
+
+        private static void RefusePartOff(int from, uint carNet, int idx, uint epoch, string why)
+        {
+            PartOffRejected++;
+            SessionLog.Event("part-off-refused", carNet, item: idx, from: from, epoch: epoch, result: why);
+            PartRejects += "srv(car" + carNet + " from" + from + " " + why + ") ";
+            // The game already detached locally; do not leave that disagreement silent on the owner.
+            Plugin.Log.LogWarning($"player {from}: part-off refused: car {carNet}, item {idx}, epoch {epoch}: {why}; their local detach was not shared");
+            EntityAttachments.TellPartOffRefused(from, carNet);
+        }
+
+        private static void ServerPartOff(int from, NetReader r)
+        {
+            uint carNet = r.U32(), epoch = r.U32(); int idx = (int)r.VarU32();
+            var pos = new Vector3d(r.F64(), r.F64(), r.F64()); var rot = new Quaternion(r.F32(), r.F32(), r.F32(), r.F32());
+            if (!r.Bad && r.Remaining > 0) { ServerCarriedOff(from, carNet, epoch, (int)r.VarU32(), pos, rot, r); return; }
+            Server.TryGetValue(carNet, out var car);
+            // off already (another player's take-off, split here first): the sender's own detach agrees with it. Refused, the
+            // sender was told "a part that came off your car could not be shared" for a part that was (itemchaos glue
+            // scenarios: the owner's part-off after the host took a glued thing off its car)
+            if (!r.Bad && r.Remaining == 0 && car != null && car.SplitOff.Contains(idx)) { PartOffAlreadyOff++; SessionLog.Event("part-off-already", carNet, item: idx, from: from, epoch: epoch, result: "already detached or gone"); return; }
+            // the previous owner's too, within HandoverAcceptS, stamped with the epoch it owned in: in a crash takeover both
+            // machines simulate the crash for a moment and the parts its own physics threw off were refused ("wrong owner"),
+            // on screen off there and on everywhere else (as ServerCarriedOff already allows)
+            bool prev = car != null && car.OwnerId != from && car.PrevOwnerId == from && Time.realtimeSinceStartup - car.PrevOwnerAt <= HandoverAcceptS && epoch + 1 == car.Epoch;
+            string why = r.Bad || r.Remaining != 0 ? "malformed" : car == null ? "missing car" : car.OwnerId != from && !prev ? "wrong owner" : !prev && !ClaimEpochOk(car, from, epoch) ? "epoch" : CheckPartOff(car, idx, pos, rot);
+            if (why != null) { RefusePartOff(from, carNet, idx, epoch, why); return; }
+            SplitPart(car, idx, from, pos, rot, 0, -1);
+        }
+
+        private static void ServerCarriedOff(int from, uint carrierNet, uint epoch, int slot, Vector3d pos, Quaternion rot, NetReader r)
+        {
+            Server.TryGetValue(carrierNet, out var carrier);
+            SEnt car = null;
+            if (carrier != null) Server.TryGetValue(carrier.ParentNet, out car);
+            int idx = car != null ? CarriedMember(car, carrier.PartIndex, slot) : -1;
+            string why = r.Bad || r.Remaining != 0 ? "malformed" : carrier == null ? "missing carrier" : car == null ? "carrier has no group"
+                : carrier.OwnerId != from && !(carrier.PrevOwnerId == from && Time.realtimeSinceStartup - carrier.PrevOwnerAt <= HandoverAcceptS) ? "wrong owner"
+                : !EntityNumbers.Finite(pos) || !EntityNumbers.Finite(rot) ? "non-finite pose" : idx < 0 ? "no such part on the carrier" : null;
+            if (why != null) { RefusePartOff(from, carrierNet, slot, epoch, why); return; }
+            SplitPart(car, idx, from, pos, rot, carrierNet, slot);
+        }
+
+        private static void SplitPart(SEnt car, int idx, int from, Vector3d pos, Quaternion rot, uint carrierNet, int carrierSlot)
+        {
+            // Membership is consumed before broadcasting and survives both ownership changes and part removal.
+            car.SplitOff.Add(idx);
+            car.RepairOff?.Remove(idx);
+            var part = new SEnt { NetId = _nextNet++, OwnerId = from, Epoch = 1, ParentNet = car.NetId, PartIndex = idx, HasState = true, Pos = pos, Rot = rot, Where = pos, CarrierNet = carrierNet, CarrierSlot = carrierSlot };
+            Server[part.NetId] = part;
+            foreach (var kv in Known) if (kv.Value.Contains(car.NetId)) kv.Value.Add(part.NetId);
+            car.Parts.Add(part.NetId);
+            car.ItemState.Remove(idx);
+            WritePartDetached(W, part);
+            ServerSendAll(W, true, -1);
+        }
+    }
+
+    internal static partial class EntityAttachments
+    {
+        public static float PartOffToldS = 30f;
+        private static readonly System.Collections.Generic.Dictionary<(int, uint), float> _partOffToldAt = new System.Collections.Generic.Dictionary<(int, uint), float>();
+
+        internal static void TellPartOffRefused(int from, uint carNet)
+        {
+            // once per player and car in PartOffToldS: a crash throws off many parts at once (review 2026-10-22, #20)
+            var told = (from, carNet); float now = Time.realtimeSinceStartup;
+            if (!_partOffToldAt.TryGetValue(told, out float at) || now - at >= PartOffToldS)
+            {
+                _partOffToldAt[told] = now;
+                Entities.TellAttachmentRefused(from, "A part that came off your car could not be shared with the other players, so for them it is still on.");
+            }
+        }
+    }
+}

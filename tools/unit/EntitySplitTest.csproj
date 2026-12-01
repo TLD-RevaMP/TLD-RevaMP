@@ -1,0 +1,156 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/TLDRevamp/Diagnostics/QuietErrors.cs" />
+    <Compile Include="EntityKernelFactsChecks.cs" />
+    <Compile Include="EntityKernelFactsStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Ground.cs" />
+    <Compile Include="EntityPhysicsChecks.cs" />
+    <Compile Include="EntityPhysicsStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/CrashGuard.cs" />
+    <Compile Include="EntityProxyPresentationChecks.cs" />
+    <Compile Include="EntityProxyPresentationStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.EngineBinding.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/CompactPoseCodec.cs" />
+    <Compile Include="EntityLifetimeStreamingChecks.cs" />
+    <Compile Include="EntityLifetimeStreamingStubs.cs" />
+    <Compile Include="EntityCargoInteractionChecks.cs" />
+    <Compile Include="EntityCargoInteractionStubs.cs" />
+    <Compile Include="EntityAttachmentsChecks.cs" />
+    <Compile Include="EntityAttachmentsStubs.cs" />
+    <Compile Include="EntityAuthorityInterestChecks.cs" />
+    <Compile Include="EntityAuthorityInterestStubs.cs" />
+    <Compile Include="EntityLeasesChecks.cs" />
+    <Compile Include="EntityLeasesStubs.cs" />
+    <Compile Include="EntitySplitTest.cs" />
+    <Compile Include="EntityLocksStubs.cs" />
+    <Compile Include="EntityLocksChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.PhysLock.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.LockPose.cs" />
+    <Compile Include="EntityResyncEditsStubs.cs" />
+    <Compile Include="EntityResyncEditsChecks.cs" />
+    <Compile Include="EntityHitchChecks.cs" />
+    <Compile Include="EntityHitchStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/HitchAuthority.cs" />
+    <Compile Include="EntityTelemetryStubs.cs" />
+    <Compile Include="EntityUsablesStubs.cs" />
+    <Compile Include="EntityUsablesChecks.cs" />
+    <Compile Include="EntityTelemetryChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.CarDiag.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.LockDiag.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Status.cs" />
+    <Compile Include="EntityReproStubs.cs" />
+    <Compile Include="EntityReproChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/ReproData.cs" />
+    <Compile Include="../../src/TLDRevamp/ReproCarState.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Repro.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.ReproDrive.cs" />
+    <Compile Include="EntityAIStubs.cs" />
+    <Compile Include="EntityRabbitsStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Rabbits.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RabbitOwners.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RabbitRole.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RabbitState.cs" />
+    <Compile Include="EntityRabbitsChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/RabbitStateCodec.cs" />
+    <Compile Include="EntityAIChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Ai.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Tumbleweeds.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/InterestRules.cs" />
+    <Compile Include="EntityRagdollsStubs.cs" />
+    <Compile Include="EntityRagdollsChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Ragdoll.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Death.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Corpses.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/RagdollWire.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/StateTail.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/BandwidthRules.cs" />
+    <Compile Include="EntityHandsStubs.cs" />
+    <Compile Include="EntityHandsChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Carried.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.HandItems.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Worn.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/HandItemPose.cs" />
+    <Compile Include="EntitySeatsStubs.cs" />
+    <Compile Include="EntitySeatsChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Seat.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Seats.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.SeatAim.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Shotgun.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.IgnitionKey.cs" />
+    <Compile Include="EntityTuningStubs.cs" />
+    <Compile Include="EntityTuningChecks.cs" />
+    <Compile Include="EntityDoorChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/CarTuning.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/TankAdds.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.CarTune.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Blood.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.CopyFluids.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.BusDoors.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.CarDoors.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.DoorAttachments.cs" />
+    <Compile Include="EntitySplitStubs.cs" />
+    <Compile Include="EntityEffectsStubs.cs" />
+    <Compile Include="EntityEffectsChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.PlayerSounds.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.ShotFx.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Spray.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Explosions.cs" />
+
+    <Compile Include="EntityCodecVectors.cs" />
+    <Compile Include="EntityCarSignalsChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.CarSignals.cs" />
+    <Compile Include="../../src/TLDRevamp/Reflect.cs" />
+    <Compile Include="../../src/TLDRevamp.Dev/BridgeReflect.cs" />
+    <Compile Include="$(IntermediateOutputPath)FeatureWire.gFeatures.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Radio.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Clock.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.Storms.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.DetachCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.RotCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.StateCodec.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/ClockMath.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
+    <Compile Include="EntityDiagChecks.cs" />
+    <Compile Include="EntityDiagStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/PartWatchRules.cs" />
+    <Compile Include="EntityRepairChecks.cs" />
+    <Compile Include="EntityRepairStubs.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.OwnerChange.cs" />
+  </ItemGroup>
+  <Target Name="ExtractFeatureWire" BeforeTargets="CoreCompile">
+    <PropertyGroup>
+      <PythonExecutable Condition="'$(PythonExecutable)' == '' And '$(OS)' == 'Windows_NT'">py -3</PythonExecutable>
+      <PythonExecutable Condition="'$(PythonExecutable)' == ''">python3</PythonExecutable>
+    </PropertyGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractKernelFacts.py&quot; &quot;$(IntermediateOutputPath)KernelFacts.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)KernelFacts.g.cs" /></ItemGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractPhysicsBoundary.py&quot; &quot;$(IntermediateOutputPath)PhysicsFeature.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractProxyPresentationBoundary.py&quot; &quot;$(IntermediateOutputPath)ProxyPresentation.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractLifetimeStreaming.py&quot; &quot;$(IntermediateOutputPath)LifetimeStreaming.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)LifetimeStreaming.g*.cs" /><Compile Include="$(IntermediateOutputPath)ProxyPresentation.g*.cs" /><Compile Include="$(IntermediateOutputPath)PhysicsFeature.g*.cs" /></ItemGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractFeatureWire.py&quot; &quot;$(IntermediateOutputPath)FeatureWire.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractCargoInteraction.py&quot; &quot;$(IntermediateOutputPath)CargoInteraction.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)CargoInteraction.g*.cs" /></ItemGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractAIWire.py&quot; &quot;$(IntermediateOutputPath)AIWire.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractTelemetryBoundary.py&quot; &quot;$(IntermediateOutputPath)TelemetryBoundary.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractUsablesBoundary.py&quot; &quot;$(IntermediateOutputPath)UsablesBoundary.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractResyncEditsBoundary.py&quot; &quot;$(IntermediateOutputPath)ResyncEditsBoundary.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractHitchBoundary.py&quot; &quot;$(IntermediateOutputPath)HitchFeature.g.cs&quot; feature" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractAttachmentsBoundary.py&quot; &quot;$(IntermediateOutputPath)AttachmentsFeature.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)AttachmentsFeature.g.cs" /></ItemGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractLeasesBoundary.py&quot; &quot;$(IntermediateOutputPath)LeasesFeature.g.cs&quot;" />
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractAuthorityInterestBoundary.py&quot; &quot;$(IntermediateOutputPath)AuthorityInterestFeature.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)AuthorityInterestFeature.g*.cs" /></ItemGroup>
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)LeasesFeature.g.cs" /></ItemGroup>
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)HitchFeature.g.cs" /><Compile Include="$(IntermediateOutputPath)ResyncEditsBoundary.g*.cs" /><Compile Include="$(IntermediateOutputPath)UsablesBoundary.g*.cs" /><Compile Include="$(IntermediateOutputPath)TelemetryBoundary.g.cs" /><Compile Include="$(IntermediateOutputPath)FeatureWire.g.cs" /><Compile Include="$(IntermediateOutputPath)AIWire.g.cs" /></ItemGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractEntityRepair.py&quot; &quot;$(IntermediateOutputPath)EntityRepair.g.cs&quot;" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)EntityRepair.g*.cs" /></ItemGroup>
+    <Exec Command="$(PythonExecutable) -I &quot;$(MSBuildThisFileDirectory)ExtractEntityDiag.py&quot; &quot;$(IntermediateOutputPath)EntityDiag.g.cs&quot; $(DiagBaseline)" />
+    <ItemGroup><Compile Include="$(IntermediateOutputPath)EntityDiag.g.cs" /></ItemGroup>
+  </Target>
+  <ItemGroup>
+    <Compile Include="../../src/TLDRevamp/Net/Entities.InUse.cs" />
+    <Compile Include="EntityInUseUnusedLookups.cs" />
+  </ItemGroup>
+</Project>

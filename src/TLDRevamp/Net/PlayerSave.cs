@@ -17,41 +17,105 @@ namespace TLDRevamp.Net
     /// the host's world save (they live in the records). Enabled false = before v0.67.0 (everyone starts fresh).
     public static class PlayerSave
     {
-        public static bool Enabled = true;
         public static float RecordEveryS = 30f;
         public const byte Record = 67;    // client → server: str player json, pos, u8 dead, varuint n × (u32 local id, u32 net, varuint len, bytes), [varuint m × u32 local id worn]
         public const byte Restore = 68;   // server → client: str player json, pos, u8 dead, varuint n × (u32 local id, varuint len, bytes), [varuint m × u32 local id worn]
-        public static bool ShareWornLate = true;   // A/B: false = before v0.68.5 (shared loose, then put on)
-        public static bool KeepWorn = true;   // A/B: false = before v0.68.2 (what they wore stayed in the world without them)
         public const int MaxRecordBytes = 4 << 20, MaxItems = 64;
+        public static long RestoreKept, RestoreConfirmedItems;
         public static long RecordsSent, RecordsIn, RecordsRefused, Pocketed, Restored, ItemsRestored, ItemsDropped, FilesWritten, SaveFiltered, WornRestored;
         public static string Last = "";
 
         // ------------------------------------------------------------------ joiner
 
-        private static float _nextRecord;
         private static NetReader _pending;   // a Restore that came before Ready: applied once the world is ours to play in
+        private static List<uint> _restoredReport;   // the old ids that came back, for the next record
 
-        /// Per frame (Plugin): a joiner's record now and then.
+        /// The death state machine (DeathState.cs) holds the phase AND the record budget. The budget belongs to
+        /// the session, so it lives with the phase: when they were two objects they could disagree, and a death
+        /// screen then either flooded the record or held the budget forever.
+        private static DeathState Budget()
+        {
+            var d = SessionRules.Death;
+            // The configured interval is the budget's interval: the setting that says how often the ordinary record
+            // goes out must be the same number the budget uses, or the setting would only change the game and not
+            // the record.
+            if (Math.Abs(d.Interval - RecordEveryS) > 0.001) d.SetInterval(RecordEveryS);
+            return d;
+        }
+
+        /// Per frame (Plugin): a joiner's record now and then. The budget decides: a periodic record is due every
+        /// RecordEveryS seconds while the player is alive, and never while the death screen holds the budget (the
+        /// death screen sends exactly one record, the one that names the death point).
+        ///
+        /// The bound is the point: while a death anchor is held, this method must not send a record per frame. The
+        /// budget's periodic timer only moves when a record really went out, and the death screen's own record is
+        /// spent exactly once, so the number of records a death can produce is bounded by the budget and not by the
+        /// length of the death screen.
         public static void Tick()
         {
+            // The self-heal runs for every machine, the host included: the host dies too (the host's own death
+            // screen), and its death must be given up the same way when the respawn never comes. It is before the
+            // joiner's checks on purpose: the heal must not depend on being a client.
+            SessionRules.DeathSyncWithGame();
             var c = Mp.Client;
-            if (!Enabled || c == null || c.Bot != null || !c.Ready) return;
-            if (Time.unscaledTime < _nextRecord) return;
-            _nextRecord = Time.unscaledTime + RecordEveryS;
+            if (c == null || c.Player != null || !c.Ready) return;
+            var b = Budget();
+            // The budget decides; the sending path commits what it really sent. A record that could not be sent
+            // (no player yet, the game not ready) must not use up the budget and must not be counted.
+            var decision = b.DecidePeriodic(Time.unscaledTimeAsDouble);
+            if (decision != DeathState.RecordDecision.Send) return;
+            if (!SendRecord()) return;
+            b.PeriodicSent(Time.unscaledTimeAsDouble);
+        }
+
+        /// The one record of the death screen: the player's dead state at the death point. A second attempt is
+        /// refused by the budget, so the death screen never sends a full record per frame.
+        internal static void SendDeathRecord()
+        {
+            var b = Budget();
+            if (!b.TryDeathRecord()) { Last = "death record: budget spent (" + b.Suppressed + " suppressed)"; return; }
+            if (!SendRecord()) { Last = "death record: not sent (" + Last + ")"; b.DeathRecordFailed(); return; }
+            b.DeathRecordSentOk();
+        }
+
+        /// The fresh alive record after the respawn: the player's new position, the things they carried released.
+        internal static void SendRespawnRecord()
+        {
+            var b = Budget();
+            if (!b.TryRespawnRecord()) { Last = "respawn record: budget spent (" + b.Suppressed + " suppressed)"; return; }
+            if (!SendRecord()) { Last = "respawn record: not sent (" + Last + ")"; b.RespawnRecordFailed(); return; }
+            b.RespawnRecordSentOk();
+            // The periodic timer was moved by the machine's respawn step (the death screen held it for as long as
+            // it lasted). It is not moved again here: the machine owns the timer, so the phase and the timer can
+            // never disagree.
+        }
+
+        /// A plain alive record: the player is alive and where they are. It is not one of the death's records (the
+        /// death was refused or given up), so it does not touch the death counters — but the host still needs to
+        /// know the player is alive.
+        internal static void SendAliveRecord()
+        {
+            if (Mp.Client == null || Mp.Client.Player != null) return;
             SendRecord();
         }
 
         /// The joiner's game: its player as its own save would write it, to the host.
-        internal static void SendRecord()
+        /// True when the record really went out. The budget counts what went out, not what was attempted: a record
+        /// that could not be built (no player yet) must not use up the one death record.
+        internal static bool SendRecord()
         {
             var c = Mp.Client;
             var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (c == null || pl == null || savedatascript.s == null) return;
+            if (c == null || pl == null || savedatascript.s == null) { Last = "record: no player"; return false; }
             save_player sp;
-            try { sp = new save_player(pl); } catch (Exception e) { Last = "record: " + e.Message; return; }
+            try { sp = new save_player(pl); } catch (Exception e) { Last = "record: " + e.Message; return false; }
             sp.sit = false;   // seats are the host's world's objects: placed on foot
-            bool dead = (mainscript.s != null && mainscript.s.died) || sp.hp <= 0f;
+            // hp at 0 is death only for a player the game would let die (fpscontroller.Death): god mode, fly and the
+            // landing immunity after a teleport keep them alive at 0. Counted dead, the host hid their body until the
+            // hp came back (tools/hitcheck.py 2026-10-22: no body to aim at for 5 s), and a player leaving then came
+            // back as dead: their things on the ground, a fresh start.
+            bool immune = (kaposztaleves.s != null && (kaposztaleves.s.settings.god || kaposztaleves.s.settings.fly)) || pl.godModeTillGrounded;
+            bool dead = (mainscript.s != null && mainscript.s.died) || (sp.hp <= 0f && !immune);
             var ids = new List<uint>();
             if (sp.inventory != null) foreach (var id in sp.inventory) if (id != 0 && !ids.Contains(id)) ids.Add(id);
             // the item in the hands: save_player looks for tosaveitemscript on the pickupable itself; it can sit on a parent
@@ -61,7 +125,7 @@ namespace TLDRevamp.Net
             if (sp.heldItem && sp.heldItemID != 0 && !ids.Contains(sp.heldItemID)) ids.Add(sp.heldItemID);
             // what they wear (hats, glasses: fpscontroller.weared) — save_player keeps no list of it
             var worn = new List<uint>();
-            if (KeepWorn && pl.weared != null)
+            if (pl.weared != null)
                 foreach (var wp in pl.weared)
                 {
                     var wt = wp != null ? (wp.tosave != null ? wp.tosave : wp.GetComponent<tosaveitemscript>()) : null;
@@ -69,7 +133,10 @@ namespace TLDRevamp.Net
                     ids.Add(wt.idInSave); worn.Add(wt.idInSave);
                 }
             var w = new NetWriter();
-            w.U8(Record); w.Str(JsonUtility.ToJson(sp)); Protocol.WritePos(w, Mp.LocalGlobal()); w.U8((byte)(dead ? 1 : 0));
+            // A dead player's Death2/Update sequence moves the transform under the ragdoll's head. Once the death
+            // anchor has been captured, every record of that death names where the player actually fell.
+            var recordAt = dead && SessionRules.HasDeathAnchor ? SessionRules.DeathAnchor : Mp.LocalGlobal();
+            w.U8(Record); w.Str(JsonUtility.ToJson(sp)); Protocol.WritePos(w, recordAt); w.U8((byte)(dead ? 1 : 0));
             var rows = new List<(uint id, uint net, byte[] rec)>();
             var missed = new List<string>();
             foreach (var id in ids)
@@ -84,23 +151,36 @@ namespace TLDRevamp.Net
             w.VarU32((uint)rows.Count);
             foreach (var (id, net, rec) in rows) { w.U32(id); w.U32(net); w.VarU32((uint)rec.Length); w.Bytes(rec, 0, rec.Length); }
             w.VarU32((uint)worn.Count); foreach (var id in worn) w.U32(id);   // (an older host stops reading before this)
-            if (w.Len > MaxRecordBytes) { Last = "record too large: " + w.Len + " B"; return; }
+            w.Bool(_restoredReport != null);
+            if (_restoredReport != null) { w.VarU32((uint)_restoredReport.Count); foreach (var id in _restoredReport) w.U32(id); }
+            if (w.Len > MaxRecordBytes) { Last = "record too large: " + w.Len + " B"; return false; }
             c.SendRaw(w, SteamTransport.SendReliable);
+            _restoredReport = null;
             RecordsSent++;
             Last = $"record sent: {rows.Count} items ({worn.Count} worn), {w.Len} B{(dead ? ", dead" : "")}{(missed.Count > 0 ? ", not kept " + string.Join(" ", missed) : "")}; ids {string.Join(",", ids)}, held {(held != null ? held.name + "/" + held.idInSave : "none")} (hand {(pl.inHandP != null ? pl.inHandP.name : "-")}, picked {(pl.pickedUp != null ? pl.pickedUp.name : "-")})";
+            return true;
         }
 
         /// Leaving (Mp.Stop): the last record goes out before the connection closes.
         internal static void ClientLeaving()
         {
             var c = Mp.Client;
-            if (!Enabled || c == null || c.Bot != null || !c.Ready) return;
+            if (c == null || c.Player != null || !c.Ready) return;
+            if (_pending != null) ClientReady();   // the player wasn't there yet
+            // A dead player leaves: the record that goes out is the death one (at the anchor), not a fresh one.
+            if (SessionRules.HasDeathAnchor) { SendDeathRecord(); return; }
             SendRecord();
         }
 
+        /// Session over (Mp.Stop, after ClientLeaving): a Restore still waiting for Ready (the join was cancelled while it
+        /// loaded) and the report of what came back are that host's. Kept, the next join applied them in another host's
+        /// world: the first host's pocket and player state, where the second host had no record of this player.
+        internal static void ClientSessionEnded() { _pending = null; _restoredReport = null; }
+
         internal static void ClientRestoreIn(NetReader r)
         {
-            if (!Enabled || Mp.Client == null || Mp.Client.Bot != null) return;
+            if (Mp.Client == null || Mp.Client.Player != null) return;
+            if ((DevHooks.RestoreDrop?.Invoke() ?? "") == "all") { Last = "restore: ignored (test)"; return; }
             var copy = new NetReader(); copy.Load(r.Remaining); Buffer.BlockCopy(r.Buf, r.Pos, copy.Buf, 0, r.Remaining);
             _pending = copy;
             if (Mp.Client.Ready) ClientReady();
@@ -116,13 +196,14 @@ namespace TLDRevamp.Net
 
         internal static void ClientReady()
         {
-            _nextRecord = Time.unscaledTime + 5f;
-            var r = _pending; _pending = null;
+            Budget().SchedulePeriodic(Time.unscaledTimeAsDouble + 5.0);   // the first periodic record comes soon after the join
+            var r = _pending;
             if (r == null) return;
-            string json = r.Str(); var g = Protocol.ReadPos(r); bool dead = r.U8() == 1; int n = (int)r.VarU32();
-            if (r.Bad || n < 0 || n > MaxItems) { Last = "restore: bad message"; return; }
             var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (pl == null || savedatascript.s == null) { Last = "restore: no player"; return; }
+            if (pl == null || savedatascript.s == null) { Last = "restore: no player"; return; }   // Tick tries again
+            _pending = null;
+            string json = r.Str(); var g = Protocol.ReadPos(r); bool dead = r.U8() == 1; int n = (int)r.VarU32();
+            if (r.Bad || n < 0 || n > MaxItems) { Last = "restore: bad message"; _restoredReport = new List<uint>(); return; }
             save_player sp = null;
             try { if (!string.IsNullOrEmpty(json)) sp = JsonUtility.FromJson<save_player>(json); } catch (Exception e) { Last = "restore json: " + e.Message; }
             var here = Mp.LocalGlobal();
@@ -144,10 +225,12 @@ namespace TLDRevamp.Net
                 if (r.Bad) wornOld.Clear();
             }
             var shareAfterWear = new List<tosaveitemscript>();
+            int.TryParse((DevHooks.RestoreDrop?.Invoke() ?? ""), out int testDrop);
             foreach (var (oldId, bytes) in bodies)
             {
                 try
                 {
+                    if (testDrop-- > 0) continue;
                     var d = RecordCodec.Decode(bytes);
                     if (d == null || d.items == null || d.items.Count == 0) continue;
                     uint rootOld = d.items[0].id;
@@ -155,8 +238,8 @@ namespace TLDRevamp.Net
                     var m = ItemSnapshot.SpawnGroup(d);
                     if (!m.TryGetValue(rootOld, out uint rootNew) || !savedatascript.s.items.TryGetValue(rootNew, out var root) || root == null) continue;
                     map[oldId] = rootNew;
-                    // what they wore is shared once it is on their head again (the share then says so: Entities.WornInShare)
-                    if (ShareWornLate && !dead && wornOld.Contains(oldId)) shareAfterWear.Add(root);
+                    // what they wore is shared once it is on their head again (the share then says so: EntityHands.WornInShare)
+                    if (!dead && wornOld.Contains(oldId)) shareAfterWear.Add(root);
                     else Entities.ShareItem(root, null);
                     ItemsRestored++;
                 }
@@ -186,7 +269,8 @@ namespace TLDRevamp.Net
             Restored++;
             Last = $"restored: {map.Count}/{n} items ({wornOld.Count} worn){(dead ? " on the ground (died: fresh)" : "")}";
             Plugin.Log.LogInfo("player save " + Last);
-            SendRecord();   // the host's record now names the new copies
+            _restoredReport = new List<uint>(map.Keys);
+            SendRecord();   // the host's record now names the new copies, and what came back
         }
 
         // ------------------------------------------------------------------ host
@@ -197,19 +281,11 @@ namespace TLDRevamp.Net
             public string Name = "", Json = ""; public Vector3d G; public bool Dead, Present; public int PlayerId = -1;
             public List<Item> Items = new List<Item>();
             public List<uint> Worn = new List<uint>();   // local ids (Item.Id) of the items they wore
+            public List<Item> Handed = new List<Item>();   // handed back, not confirmed: still theirs if they leave (RestoreConfirmed)
+            public List<uint> HandedWorn = new List<uint>();
+            public int HandedSent;   // the first so many of Handed went out; the rest stay for the next join (MaxItems)
         }
         private static readonly Dictionary<ulong, Rec> _recs = new Dictionary<ulong, Rec>();
-        private static int _seed;
-
-        /// The records on disk go with the world save they were written with: a file next to it (`<save>.players`, as the
-        /// lease table's `.leases`), written with every save of the world and moved with the autosave rotation. Before,
-        /// one file per world seed, also written when a player left and when the host stopped. Going to the main menu
-        /// stops the session without saving the world, so the next session loaded an older world with newer records: a
-        /// lamp picked up after the last save lay on the ground (old world) and came back in the pocket (new record),
-        /// twice; one dropped after it was in neither (menunosave.py). And a new world with the same seed took the old
-        /// world's records (rejoin.py, fixed seed). Now a world loaded from a save has the records saved with it, a new
-        /// world none.
-        public static bool WithSaveFile = true;   // A/B: false = one file per seed, written on leave and stop too (v0.68.2)
         private static int _sceneLoads, _recsScene = -1;
         internal static void SceneLoaded() { _sceneLoads++; }
 
@@ -219,8 +295,7 @@ namespace TLDRevamp.Net
             if (_recsScene == _sceneLoads) return;
             _recsScene = _sceneLoads;
             _recs.Clear();
-            if (!Enabled) return;
-            var save = Entities.WorldSaveFile;
+            var save = EntityWorldLeases.WorldSaveFile;
             if (save == null) { Plugin.Log.LogInfo("player save: new world, no records"); return; }
             try
             {
@@ -235,31 +310,15 @@ namespace TLDRevamp.Net
         /// memory, newer than the file).
         internal static void ServerStart()
         {
-            if (WithSaveFile)
-            {
-                EnsureWorldRecs();
-                foreach (var rec in _recs.Values) rec.Present = false;
-                return;
-            }
-            if (_seed != Mp.Seed()) _recs.Clear();
+            EnsureWorldRecs();
             foreach (var rec in _recs.Values) rec.Present = false;
-            _seed = Mp.Seed();
-            if (!Enabled) return;
-            try
-            {
-                var f = ReadFile(SeedFilePath(_seed));
-                if (f == null) return;
-                foreach (var kv in f) if (!_recs.ContainsKey(kv.Key)) _recs[kv.Key] = kv.Value;
-                Plugin.Log.LogInfo($"player save: {_recs.Count} players' records loaded for this world");
-            }
-            catch (Exception e) { Plugin.Log.LogWarning("player save: records not loaded: " + e.Message); }
         }
 
         internal static void ServerRecord(int from, ulong steam, string name, NetReader r)
         {
-            if (!Enabled || steam == 0) return;   // no player save without an authenticated Steam account (MpServer.Identify)
+            if (steam == 0) return;   // no player save without an authenticated Steam account (MpServer.Identify)
             string json = r.Str(); var g = Protocol.ReadPos(r); bool dead = r.U8() == 1; int n = (int)r.VarU32();
-            if (r.Bad || n < 0 || n > MaxItems || !Entities.Finite(g)) { RecordsRefused++; return; }
+            if (r.Bad || n < 0 || n > MaxItems || !EntityNumbers.Finite(g)) { RecordsRefused++; return; }
             var rec = new Rec { Name = name ?? "", Json = json ?? "", G = g, Dead = dead, Present = true, PlayerId = from };
             for (int i = 0; i < n; i++)
             {
@@ -276,14 +335,26 @@ namespace TLDRevamp.Net
                 for (int i = 0; i < m && i < MaxItems && !r.Bad; i++) { uint id = r.U32(); if (!r.Bad && rec.Items.Exists(x => x.Id == id)) rec.Worn.Add(id); }
                 if (r.Bad) rec.Worn.Clear();
             }
+            if (_recs.TryGetValue(steam, out var before)) { rec.Handed = before.Handed; rec.HandedWorn = before.HandedWorn; rec.HandedSent = before.HandedSent; }
+            if (!r.Bad && r.Remaining > 0 && r.Bool())
+            {
+                int back = (int)r.VarU32();
+                var restored = new HashSet<uint>();
+                for (int i = 0; i < back && !r.Bad; i++) restored.Add(r.U32());
+                if (!r.Bad) ConfirmHanded(rec, restored);
+            }
             _recs[steam] = rec;
             RecordsIn++;
+            // The host's view of the player: the record says the player is dead, so the remote body goes away and
+            // the corpse that is shared is what the others see where the player fell. (Without this the other
+            // machines saw a body standing upright next to its own corpse for the whole death screen.)
+            if (Mp.Server != null) RemotePlayers.SetDead(from, dead);
         }
 
         /// A joiner left (or the host stops): what is still in their pocket leaves the world with them.
         internal static void ServerOnLeave(int playerId, ulong steam)
         {
-            if (!Enabled || steam == 0 || !_recs.TryGetValue(steam, out var rec) || !rec.Present || rec.PlayerId != playerId) return;
+            if (steam == 0 || !_recs.TryGetValue(steam, out var rec) || !rec.Present || rec.PlayerId != playerId) return;
             rec.Present = false;
             var keep = new List<Item>();
             foreach (var it in rec.Items)
@@ -294,17 +365,15 @@ namespace TLDRevamp.Net
             }
             rec.Items = keep;
             rec.Worn.RemoveAll(id => !keep.Exists(x => x.Id == id));
+            TakeHandedBack(rec);
             Last = $"player {playerId} left: {keep.Count} items in their pocket ({rec.Worn.Count} worn)";
             Plugin.Log.LogInfo("player save: " + Last);
-            if (keep.Count > 0 && !WithSaveFile) WriteFile(SeedFilePath(_seed));   // else: on disk with the next save of the world
         }
 
         /// The host ends the session: everyone's pocket leaves the world, the records go to disk.
         internal static void ServerStopping(List<Session.Player> players)
         {
-            if (!Enabled) return;
             foreach (var p in players) if (!p.Host) ServerOnLeave(p.Id, p.SteamId);
-            if (!WithSaveFile) WriteFile(SeedFilePath(_seed));   // else: the session-end save (or a later save of this world)
             foreach (var rec in _recs.Values) rec.Present = false;
         }
 
@@ -312,7 +381,7 @@ namespace TLDRevamp.Net
         internal static bool ServerSpot(ulong steam, out double gx, out double gz)
         {
             gx = gz = 0;
-            if (!Enabled || steam == 0 || !_recs.TryGetValue(steam, out var rec) || rec.Present || rec.Dead) return false;
+            if (steam == 0 || !_recs.TryGetValue(steam, out var rec) || rec.Present || rec.Dead) return false;
             gx = rec.G.x; gz = rec.G.z;
             return true;
         }
@@ -320,18 +389,40 @@ namespace TLDRevamp.Net
         /// After the JoinSpot: their record back to them (their next record replaces it here).
         internal static void ServerSendRestore(int playerId, ulong steam, Action<NetWriter> send)
         {
-            if (!Enabled || steam == 0 || !_recs.TryGetValue(steam, out var rec) || rec.Present) return;
+            if (steam == 0 || !_recs.TryGetValue(steam, out var rec) || rec.Present) return;
             var w = new NetWriter();
+            int count = Math.Min(rec.Items.Count, MaxItems);   // a pocket of MaxItems and an item that couldn't come back last time: the rest next time
             w.U8(Restore); w.Str(rec.Dead ? "" : rec.Json); Protocol.WritePos(w, rec.G); w.U8((byte)(rec.Dead ? 1 : 0));
-            w.VarU32((uint)rec.Items.Count);
-            foreach (var it in rec.Items) { w.U32(it.Id); w.VarU32((uint)it.Rec.Length); w.Bytes(it.Rec, 0, it.Rec.Length); }
+            w.VarU32((uint)count);
+            for (int i = 0; i < count; i++) { var it = rec.Items[i]; w.U32(it.Id); w.VarU32((uint)it.Rec.Length); w.Bytes(it.Rec, 0, it.Rec.Length); }
             var worn = rec.Dead ? new List<uint>() : rec.Worn;   // died: everything lies where they fell
             w.VarU32((uint)worn.Count); foreach (var id in worn) w.U32(id);
             send(w);
             ItemsDropped += rec.Dead ? rec.Items.Count : 0;
             // handed back: from here their own game has them (its next record names the new copies)
+            { rec.Handed = rec.Items; rec.HandedWorn = rec.Worn; rec.HandedSent = count; }
             rec.Items = new List<Item>(); rec.Worn = new List<uint>(); rec.Present = true; rec.PlayerId = playerId; rec.Dead = false;
             Plugin.Log.LogInfo($"player save: {rec.Name} is back");
+        }
+
+        /// The joiner's record says what came back: the rest of what was handed back stays theirs, for the next time they join.
+        private static void ConfirmHanded(Rec rec, HashSet<uint> restored)
+        {
+            var (kept, gone) = RestoreHandover.StillOwed(rec.Handed, x => x.Id, rec.HandedSent, restored);
+            RestoreConfirmedItems += gone;
+            RestoreKept += kept.Count;
+            if (kept.Count > 0) Plugin.Log.LogWarning($"player save: {kept.Count} of {rec.Handed.Count} items of {rec.Name} didn't come back in their game: kept for their next join");
+            rec.Handed = kept;
+            rec.HandedWorn.RemoveAll(id => !kept.Exists(x => x.Id == id));
+            rec.HandedSent = 0;
+        }
+
+        /// They left: what they never confirmed goes back with their pocket.
+        private static void TakeHandedBack(Rec rec)
+        {
+            if (rec.Handed.Count == 0) return;
+            rec.Items.AddRange(rec.Handed); rec.Worn.AddRange(rec.HandedWorn);
+            rec.Handed = new List<Item>(); rec.HandedWorn = new List<uint>(); rec.HandedSent = 0;
         }
 
         // ------------------------------------------------------------------ disk
@@ -340,7 +431,6 @@ namespace TLDRevamp.Net
         /// assembly: every file ever written was "{}" (found 2026-10-17, menunosave.py), so after a restart of the host's
         /// game no joiner got their pocket back, and those items had left the world with them.
         private const uint FileMagic = 0x31505254;   // "TRP1"
-        private static string SeedFilePath(int seed) => Path.Combine(pathscript.SavePath(), "revamp-players-" + seed + ".bin");
 
         /// The file, or when it is missing or unreadable (the game stopped while it was being written), the one being
         /// written (.tmp) or the one before (.bak).
@@ -383,7 +473,6 @@ namespace TLDRevamp.Net
 
         private static void WriteFile(string path)
         {
-            if (!Enabled) return;
             try
             {
                 var w = new NetWriter();
@@ -392,9 +481,10 @@ namespace TLDRevamp.Net
                 {
                     var rec = kv.Value;
                     w.U64(kv.Key); w.Str(rec.Name); w.Str(rec.Json); w.F64(rec.G.x); w.F64(rec.G.y); w.F64(rec.G.z); w.Bool(rec.Dead);
-                    w.VarU32((uint)rec.Items.Count);
+                    w.VarU32((uint)(rec.Items.Count + rec.Handed.Count));   // the game can stop before the joiner confirmed
                     foreach (var it in rec.Items) { w.U32(it.Id); w.VarU32((uint)it.Rec.Length); w.Bytes(it.Rec, 0, it.Rec.Length); }
-                    w.VarU32((uint)rec.Worn.Count); foreach (var id in rec.Worn) w.U32(id);
+                    foreach (var it in rec.Handed) { w.U32(it.Id); w.VarU32((uint)it.Rec.Length); w.Bytes(it.Rec, 0, it.Rec.Length); }
+                    w.VarU32((uint)(rec.Worn.Count + rec.HandedWorn.Count)); foreach (var id in rec.Worn) w.U32(id); foreach (var id in rec.HandedWorn) w.U32(id);
                 }
                 using (var fs = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write)) fs.Write(w.Buf, 0, w.Len);
                 // swapped in one step, the previous file kept as .bak (a delete then a move left no file between them)
@@ -412,7 +502,7 @@ namespace TLDRevamp.Net
             [HarmonyPostfix]
             private static void Postfix(savedata _data)
             {
-                if (!Enabled || Mp.Server == null || _data == null || _data.itemData == null) return;
+                if (Mp.Server == null || _data == null || _data.itemData == null) return;
                 try
                 {
                     var drop = new HashSet<uint>();
@@ -420,10 +510,9 @@ namespace TLDRevamp.Net
                         if (rec.Present)
                             foreach (var it in rec.Items)
                                 if (it.Net != 0 && Entities.ServerInPocket(it.Net, rec.PlayerId)) Entities.LocalIdsOf(it.Net, drop);
-                    if (drop.Count > 0) SaveFiltered += Entities.DropFromSave(_data.itemData, drop);
+                    if (drop.Count > 0) SaveFiltered += EntityPlayerSave.DropFromSave(_data.itemData, drop);
                 }
                 catch (Exception e) { Plugin.Log.LogWarning("player save: pocket items not kept out of the save: " + e.Message); }
-                if (!WithSaveFile) WriteFile(SeedFilePath(_seed));
             }
         }
 
@@ -433,12 +522,12 @@ namespace TLDRevamp.Net
         private static class RecordsWithSave
         {
             [HarmonyPrefix]   // before the lease table's postfix moves the world on to the new file
-            private static void Prefix() { if (Enabled && WithSaveFile && Mp.Client == null) EnsureWorldRecs(); }
+            private static void Prefix() { if (Mp.Client == null) EnsureWorldRecs(); }
 
             [HarmonyPostfix]
             private static void Postfix(string _text, bool __runOriginal)
             {
-                if (!Enabled || !WithSaveFile || !__runOriginal || Mp.Client != null || _recsScene != _sceneLoads) return;
+                if (!__runOriginal || Mp.Client != null || _recsScene != _sceneLoads) return;
                 try
                 {
                     var path = pathscript.SaveDataName(pathscript.UnDuckStringBecauseItIsDuckedByDefault(_text)) + ".players";
@@ -449,16 +538,46 @@ namespace TLDRevamp.Net
             }
         }
 
+        // ------------------------------------------------------------------ the host's list (MpScreen)
+
+        /// A saved player who is not in the game now: what the host's Multiplayer screen lists under the players.
+        public sealed class Away { public ulong Steam; public string Name; public bool Dead; public int Items, Worn; public Vector3d G; }
+
+        public static List<Away> AwayPlayers()
+        {
+            var list = new List<Away>();
+            if (Mp.Server == null) return list;
+            foreach (var kv in _recs)
+                if (!kv.Value.Present)
+                    list.Add(new Away { Steam = kv.Key, Name = kv.Value.Name, Dead = kv.Value.Dead, Items = kv.Value.Items.Count, Worn = kv.Value.Worn.Count, G = kv.Value.G });
+            list.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            return list;
+        }
+
+        /// The host forgets a saved player who is away: their record goes, and with it what they carried (it left the
+        /// world with them); on the file with the next save of the world. They join again as new.
+        public static long Forgotten;
+        public static bool Forget(ulong steam)
+        {
+            if (Mp.Server == null || !_recs.TryGetValue(steam, out var rec) || rec.Present) return false;
+            _recs.Remove(steam);
+            Forgotten++;
+            Last = $"forgot {rec.Name}: {rec.Items.Count} items gone with the record";
+            Plugin.Log.LogInfo("player save: " + Last);
+            return true;
+        }
+
         public static string Stats()
         {
             var rows = new List<string>();
             foreach (var kv in _recs)
-                rows.Add("{\"name\":" + Json.Str(kv.Value.Name) + ",\"present\":" + (kv.Value.Present ? "true" : "false") + ",\"dead\":" + (kv.Value.Dead ? "true" : "false") +
+                // the Steam ID is in the row: a test must say *which* player's record it checked, not "a record".
+                rows.Add("{\"steam\":" + kv.Key + ",\"name\":" + Json.Str(kv.Value.Name) + ",\"present\":" + (kv.Value.Present ? "true" : "false") + ",\"dead\":" + (kv.Value.Dead ? "true" : "false") +
                          ",\"items\":" + kv.Value.Items.Count + ",\"gx\":" + kv.Value.G.x.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
                          ",\"gz\":" + kv.Value.G.z.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "}");
-            return "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"sent\":" + RecordsSent + ",\"in\":" + RecordsIn + ",\"refused\":" + RecordsRefused +
+            return "{\"enabled\":" + ("true") + ",\"sent\":" + RecordsSent + ",\"in\":" + RecordsIn + ",\"refused\":" + RecordsRefused +
                    ",\"pocketed\":" + Pocketed + ",\"restored\":" + Restored + ",\"itemsRestored\":" + ItemsRestored + ",\"wornRestored\":" + WornRestored + ",\"wornLog\":" + Json.Str(WornLog) + ",\"files\":" + FilesWritten +
-                   ",\"saveFiltered\":" + SaveFiltered + ",\"last\":" + Json.Str(Last) + ",\"players\":[" + string.Join(",", rows) + "]}";
+                   ",\"saveFiltered\":" + SaveFiltered + ",\"forgotten\":" + Forgotten + ",\"deathAnchor\":" + SessionRules.DeathStats() + ",\"last\":" + Json.Str(Last) + ",\"players\":[" + string.Join(",", rows) + "]}";
         }
     }
 }

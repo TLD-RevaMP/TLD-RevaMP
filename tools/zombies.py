@@ -9,7 +9,7 @@ dev toggle, runtime-only, restored after). The host spawns two creatures (the de
   C REF   : the host shoots creature 2 itself the same way — how many shots the game needs; dead on the copy too
   A also: it stays on the laptop — never turns to the host 30 m off while at the laptop (v0.65.42; --no-sticky: before)
   C uses a fresh creature (creature 2 chased the laptop beside creature 1: the laptop's volley killed it — run 7)
-  tools/zombies.py [--no-build] [--relay iad|off] [--ai <itemdatabase index>] [--no-sticky]"""
+  tools/zombies.py [--no-build] [--relay iad|off] [--ai <itemdatabase index>]"""
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
@@ -63,18 +63,17 @@ gods = {}
 try:
     with game.ProtectedSession():
         b = seeded_both(L)
-        for s in (b, L): s("set TLDRevamp.TestSafety.BlockAutoSave True")
+        for s in (b, L): s("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
         if RELAY: print("relay only via", RELAY, b(f"net relay {RELAY}"), L(f"net relay {RELAY}"), flush=True)
         b("mp host 27070")
         if RELAY: L(f"mp joinid {b('net me')['steamId']}")
         else: L(f"mp join {DESKTOP_IP}:27070")
         if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True")
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
         for name, s in (("host", b), ("laptop", L)):
             gods[name] = (s, g(s, "kaposztaleves.s.settings.god"))
             s("set kaposztaleves.s.settings.god True")
         print("god mode on both (was", {k: v[1] for k, v in gods.items()}, ")", flush=True)
-        if "--no-sticky" in sys.argv: b("set TLDRevamp.Net.Entities.AiStickyRemote False")
         ids = b("mp aiids")["ai"]
         print("creatures in the item database:", ids, flush=True)
         aid = arg("--ai", ids[0][0] if ids else None, int)

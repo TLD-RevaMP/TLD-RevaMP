@@ -85,24 +85,11 @@ namespace TLDRevamp.Net
             savedatascript.s.LoadStuff(sd, id, true);
             return savedatascript.s.items.TryGetValue(id, out var t) ? t : null;
         }
-
-        // ------------------------------------------------------------------ groups (a car + its parts + locked items)
-
-        /// The item, everything attached/parented under it, the parts in its part slots, and items locked in it
-        /// (physLocks), closed over those links.
-        /// Part slots count on their own: a slot can sit on a body outside the item's hierarchy. Bus01's rear section
-        /// (BusBack: its own Rigidbody, a ConfigurableJoint to BusFront, no tosaveitemscript) carries the rear wheel slots,
-        /// listed in BusFront's partslotscripts — the wheels there are in no transform under BusFront. Before v0.64.3 a
-        /// shared bus went out with 6 of its 8 wheel sets (busprobe --mp: host record 24 items, spawner 28; groupdiag).
-        /// The local player sits under the car's seat while seated (fpscontroller.GetIn parents it to the sit point): what it
-        /// wears, holds or carries is its own shared object, not the car's — taken into a car shared then (sitting down in
-        /// an unshared car shares it), the other machines got a second hat in the car. Skipped (A/B: false = before v0.68.2).
-        public static bool SkipPlayersThings = true;
         public static long PlayersThingsSkipped;
 
         public static List<tosaveitemscript> Group(tosaveitemscript root)
         {
-            var me = SkipPlayersThings && mainscript.s != null ? mainscript.s.player : null;
+            var me = mainscript.s != null ? mainscript.s.player : null;
             if (me != null && root != null && root.transform.IsChildOf(me.transform)) me = null;   // a thing of the player's itself: as before
             var list = new List<tosaveitemscript>();
             var seen = new HashSet<uint>();
@@ -116,6 +103,7 @@ namespace TLDRevamp.Net
                 foreach (var ch in it.GetComponentsInChildren<tosaveitemscript>(true))
                 {
                     if (seen.Contains(ch.idInSave)) continue;
+                    if (ch != root && ch.attachable != null && ch.attachable.utanfuto != null) continue;
                     if (me != null && ch.transform.IsChildOf(me.transform)) { PlayersThingsSkipped++; continue; }
                     queue.Enqueue(ch);
                 }
@@ -123,7 +111,7 @@ namespace TLDRevamp.Net
                     foreach (var slot in it.partslotscripts)
                         if (slot != null && slot.parts != null)
                             foreach (var part in slot.parts)
-                                if (part != null && part.tosave != null && !seen.Contains(part.tosave.idInSave)) queue.Enqueue(part.tosave);
+                                if (part != null && part.utanfuto == null && part.tosave != null && !seen.Contains(part.tosave.idInSave)) queue.Enqueue(part.tosave);
                 var d = Capture(it);
                 foreach (var pl in d.physLocks)
                     if (pl.IDs != null)
@@ -176,7 +164,7 @@ namespace TLDRevamp.Net
                 if (v == null) continue;
                 if (f.FieldType == typeof(uint)) { if (map.TryGetValue((uint)v, out var nv)) f.SetValue(o, nv); }
                 else if (v is List<uint> lu) { for (int i = 0; i < lu.Count; i++) if (map.TryGetValue(lu[i], out var nv)) lu[i] = nv; }
-                else if (v is uint[] au) { for (int i = 0; i < au.Length; i++) if (map.TryGetValue(au[i], out var nv)) au[i] = nv; }
+                else if (f.FieldType == typeof(uint[]) && v is uint[] au) { for (int i = 0; i < au.Length; i++) if (map.TryGetValue(au[i], out var nv)) au[i] = nv; }
                 else if (v is IList inner) { for (int i = 0; i < inner.Count; i++) if (inner[i] != null && !(inner[i] is string) && !inner[i].GetType().IsPrimitive) { var ne = RemapObj(inner[i], map, depth + 1); if (inner[i].GetType().IsValueType) inner[i] = ne; } }
                 else if (!f.FieldType.IsPrimitive && !f.FieldType.IsEnum && !(v is string) && (v is iid || v is iid2 || f.FieldType.IsDefined(typeof(System.SerializableAttribute), false)))
                 { var nv2 = RemapObj(v, map, depth + 1); if (f.FieldType.IsValueType) f.SetValue(o, nv2); }
@@ -275,162 +263,7 @@ namespace TLDRevamp.Net
             }
         }
 
-        /// Round trip of the group of the nearest car (bridge `itemsnap group`).
-        /// Bridge `itemsnap groupdiag [r]`: the nearest car's group, and every item within r m that isn't in it — with
-        /// how it's held (transform parent, attachable.attached/point/slot, the point's tosave parent, joint body).
-        public static string GroupDiag(float r)
-        {
-            if (savedatascript.s == null || mainscript.s == null || mainscript.s.player == null) return "{\"error\":\"not in game\"}";
-            var p = mainscript.s.player.transform.position;
-            tosaveitemscript car = null; float best = float.MaxValue;
-            foreach (var it in savedatascript.s.items.Values)
-                if (it != null && it.car != null && it.transform.parent == null) { float dd = (it.transform.position - p).sqrMagnitude; if (dd < best) { best = dd; car = it; } }
-            if (car == null) return "{\"error\":\"no car\"}";
-            var group = Group(car);
-            var inG = new HashSet<tosaveitemscript>(group);
-            var outRows = new List<string>();
-            foreach (var it in savedatascript.s.items.Values)
-            {
-                if (it == null || inG.Contains(it) || (it.transform.position - car.transform.position).magnitude > r) continue;
-                var a = it.attachable;
-                string Path(Transform t) { var parts = new List<string>(); for (int n = 0; t != null && n < 6; n++, t = t.parent) parts.Add(t.name); return string.Join("<", parts); }
-                var pt = a != null ? a.point : null;
-                var ptHost = pt != null ? pt.GetComponentInParent<tosaveitemscript>() : null;
-                var j = it.GetComponent<Joint>();
-                outRows.Add("{\"name\":" + Json.Str(it.name) + ",\"id\":" + it.idInSave + ",\"parent\":" + Json.Str(Path(it.transform.parent)) +
-                            ",\"attachable\":" + (a != null ? "true" : "false") + ",\"attached\":" + (a != null && a.attached ? "true" : "false") +
-                            ",\"point\":" + Json.Str(pt != null ? Path(pt) : "") + ",\"pointHost\":" + Json.Str(ptHost != null ? ptHost.name + "#" + ptHost.idInSave : "") +
-                            ",\"slot\":" + Json.Str(a != null && a.slot != null ? Path(a.slot.transform) : "") +
-                            ",\"lastRoot\":" + Json.Str(a != null && a.lastRoot != null ? a.lastRoot.name : "") +
-                            ",\"joint\":" + Json.Str(j != null && j.connectedBody != null ? j.connectedBody.name : "") +
-                            ",\"active\":" + (it.gameObject.activeInHierarchy ? "true" : "false") + "}");
-            }
-            // the roots the outside items hang under: their components, joints, and which fields of the car point at them
-            var foreignRoots = new HashSet<Transform>();
-            foreach (var it in savedatascript.s.items.Values)
-                if (it != null && !inG.Contains(it) && (it.transform.position - car.transform.position).magnitude <= r) foreignRoots.Add(it.transform.root);
-            var rootRows = new List<string>();
-            foreach (var fr in foreignRoots)
-            {
-                var comps = new List<string>(); foreach (var c in fr.GetComponents<Component>()) if (c != null) comps.Add(c.GetType().Name);
-                var joints = new List<string>(); foreach (var jj in fr.GetComponentsInChildren<Joint>(true)) joints.Add(jj.name + "->" + (jj.connectedBody != null ? jj.connectedBody.name : "null"));
-                var refs = new List<string>();
-                foreach (var mb in car.GetComponentsInChildren<MonoBehaviour>(true))
-                {
-                    if (mb == null) continue;
-                    foreach (var f in mb.GetType().GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
-                    {
-                        object v; try { v = f.GetValue(mb); } catch { continue; }
-                        Transform tt = v is Component cc && cc != null ? cc.transform : v is GameObject go && go != null ? go.transform : null;
-                        if (tt != null && tt.root == fr && tt.root != car.transform.root) refs.Add(mb.GetType().Name + "(" + mb.name + ")." + f.Name + "=" + tt.name);
-                        if (refs.Count > 40) break;
-                    }
-                }
-                rootRows.Add("{\"root\":" + Json.Str(fr.name) + ",\"comps\":" + Json.Str(string.Join(" ", comps)) + ",\"joints\":" + Json.Str(string.Join(" ", joints)) +
-                             ",\"refsFromCar\":" + Json.Str(string.Join(" | ", refs)) + "}");
-            }
-            var names = new List<string>(); foreach (var g in group) names.Add(g.name + "#" + g.idInSave);
-            return "{\"car\":" + Json.Str(car.name + "#" + car.idInSave) + ",\"group\":" + group.Count + ",\"members\":" + Json.Str(string.Join(" ", names)) +
-                   ",\"outside\":[" + string.Join(",", outRows) + "],\"roots\":[" + string.Join(",", rootRows) + "]}";
-        }
-
-        public static string TestGroup()
-        {
-            if (savedatascript.s == null || mainscript.s == null || mainscript.s.player == null) return "{\"error\":\"not in game\"}";
-            var p = mainscript.s.player.transform.position;
-            tosaveitemscript car = null; float best = float.MaxValue;
-            foreach (var it in savedatascript.s.items.Values)
-                if (it != null && it.car != null && it.transform.parent == null) { float dd = (it.transform.position - p).sqrMagnitude; if (dd < best) { best = dd; car = it; } }
-            if (car == null) return "{\"error\":\"no car\"}";
-            var group = Group(car);
-            byte[] b0 = RecordCodec.Encode(CaptureGroup(group));
-            var d = RecordCodec.Decode(b0);
-            Move(d, new Vector3d(0, 0, 6));
-            var map = SpawnGroup(d);
-            var back = new Dictionary<uint, uint>();
-            foreach (var kv in map) back[kv.Value] = kv.Key;
-            var copies = new List<tosaveitemscript>();
-            foreach (var kv in map) if (savedatascript.s.items.TryGetValue(kv.Value, out var c)) copies.Add(c);
-            // compare right away, records normalised: ids mapped back, positions zeroed, lists sorted by id
-            var dc = CaptureGroup(copies); Remap(dc, back);
-            var d0 = RecordCodec.Decode(b0);
-            string a = Normalised(d0), bb = Normalised(dc);
-            int k = 0; while (k < a.Length && k < bb.Length && a[k] == bb[k]) k++;
-            string res = "{\"car\":" + Json.Str(car.name) + ",\"items\":" + group.Count + ",\"spawned\":" + copies.Count + ",\"bytes\":" + b0.Length +
-                         ",\"identical\":" + (a == bb ? "true" : "false") +
-                         (a == bb ? "" : ",\"diffAt\":" + k + ",\"orig\":" + Json.Str(a.Substring(Math.Max(0, k - 80), Math.Min(200, a.Length - Math.Max(0, k - 80)))) +
-                                         ",\"copy\":" + Json.Str(bb.Substring(Math.Max(0, k - 80), Math.Min(200, bb.Length - Math.Max(0, k - 80))))) + "}";
-            KeepCopy = copies;
-            if (Full) res = res.Substring(0, res.Length - 1) + ",\"origJson\":" + a + ",\"copyJson\":" + bb + "}";
-            return res;
-        }
-
         public static List<tosaveitemscript> KeepCopy;
         public static bool Full;
-
-        private static string Normalised(itemDataClass d)
-        {
-            foreach (var it in d.items) it.transform = new posRotd(new Vector3d(0, 0, 0), Vector3.zero);
-            foreach (var f in ListFields)
-                if (f.GetValue(d) is IList list && list.Count > 1)
-                {
-                    var arr = new List<object>(); foreach (var o in list) arr.Add(o);
-                    arr.Sort((x, y) => IdOf(x).CompareTo(IdOf(y)));
-                    list.Clear(); foreach (var o in arr) list.Add(o);
-                }
-            return JsonUtility.ToJson(d);
-        }
-
-        private static long IdOf(object o) => o is iid2 b ? ((long)b.id << 16) + b.ind : o is iid a ? (long)a.id << 16 : 0;
-
-        public static string Test(int n)
-        {
-            if (savedatascript.s == null || mainscript.s == null || mainscript.s.player == null) return "{\"error\":\"not in game\"}";
-            var p = mainscript.s.player.transform.position;
-            var near = new List<tosaveitemscript>();
-            foreach (var it in savedatascript.s.items.Values)
-                if (it != null && it.gameObject.activeInHierarchy && it.transform.parent == null) near.Add(it);
-            near.Sort((a, b) => (a.transform.position - p).sqrMagnitude.CompareTo((b.transform.position - p).sqrMagnitude));
-            var rows = new List<string>();
-            int same = 0, diff = 0, failed = 0;
-            for (int i = 0; i < near.Count && i < n; i++)
-            {
-                var orig = near[i];
-                string name = orig.name.Replace("(Clone)", "");
-                try
-                {
-                    byte[] b0 = RecordCodec.Encode(Capture(orig));
-                    var d = RecordCodec.Decode(b0);
-                    if (d == null) { failed++; rows.Add(Json.Str(name + ": decode failed")); continue; }
-                    uint nid = savedatascript.s.GetNewKey();
-                    Rekey(d, orig.idInSave, nid);
-                    Move(d, new Vector3d(3, 0.5, 0));
-                    var copy = Spawn(d, nid);
-                    if (copy == null) { failed++; rows.Add(Json.Str(name + ": spawn failed")); continue; }
-                    // compare right away (before physics moves the copy): records with id/position aligned
-                    var dc = Capture(copy);
-                    Rekey(dc, nid, orig.idInSave);
-                    var d0 = RecordCodec.Decode(b0);
-                    foreach (var it in dc.items) it.transform = new posRotd(new Vector3d(0, 0, 0), Vector3.zero);
-                    foreach (var it in d0.items) it.transform = new posRotd(new Vector3d(0, 0, 0), Vector3.zero);
-                    var ba = RecordCodec.Encode(d0); var bb = RecordCodec.Encode(dc);
-                    bool eq = ba.Length == bb.Length;
-                    for (int q = 0; eq && q < ba.Length; q++) if (ba[q] != bb[q]) eq = false;
-                    if (eq) { same++; rows.Add(Json.Str(name + ": identical (" + b0.Length + " B)")); }
-                    else
-                    {
-                        diff++;
-                        string a = ToJson(d0), bj = ToJson(dc);
-                        int k = 0; while (k < a.Length && k < bj.Length && a[k] == bj[k]) k++;
-                        int s0 = Math.Max(0, k - 60);
-                        rows.Add(Json.Str(name + ": DIFF (json view at " + k + ") orig …" + a.Substring(s0, Math.Min(140, a.Length - s0)) + " | copy …" + bj.Substring(s0, Math.Min(140, bj.Length - s0))));
-                    }
-                    UnityEngine.Object.Destroy(copy.gameObject);
-                    savedatascript.s.items.Remove(nid);
-                }
-                catch (Exception e) { failed++; rows.Add(Json.Str(name + ": " + e.GetType().Name + " " + e.Message)); }
-            }
-            return "{\"schema\":\"" + RecordCodec.SchemaHash(typeof(itemDataClass)).ToString("X16") + "\",\"unsupported\":" + Json.Str(RecordCodec.Unsupported) + ",\"tested\":" + (same + diff + failed) + ",\"identical\":" + same + ",\"different\":" + diff + ",\"failed\":" + failed + ",\"rows\":[" + string.Join(",", rows) + "]}";
-        }
     }
 }

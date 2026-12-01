@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
+using Ent = TLDRevamp.Net.Entities.Ent;
 
 namespace TLDRevamp.Net
 {
@@ -19,9 +20,9 @@ namespace TLDRevamp.Net
     /// Breakables (bottles, windows, lamps, the creatures' bodies): a hit on a COPY — a shot, a push by a body this
     /// machine simulates — goes to the owner, which runs the game's own TryBreak there; the owner's Break is replayed on
     /// every copy (sound, slice, the creature's death) without a second gib — the gib is the owner's.
-    public static partial class Entities
+    internal static partial class EntityAI
     {
-        public const byte BreakHit = 48, BreakFx = 49, AiState = 50, AiSound = 51;
+        private static readonly NetWriter W = new NetWriter();
         public static long BreakHitsSent, BreakHitsRun, BreakFxSent, BreakFxApplied, AiStatesSent, AiStatesApplied, AiStatesStale, AiSoundsSent, AiSoundsApplied,
                            AiRemoteSeen, AiRemoteAttackFrames, AiDamageSent;
 
@@ -29,14 +30,40 @@ namespace TLDRevamp.Net
         private static Vector3 _hitDir;       // the direction a forwarded force hit came from (wakes a creature)
         private static bool _aiSoundReplay;   // a copy playing the owner's creature voice
 
-        // ================================================================ breakables
+        internal static bool InitializeAiLookups() => _spawnedGib != null && DamageFromM != null && ChaseStartF != null && CurChaseF != null;
+        public static long RagdollListsHealed;
+
+        [HarmonyPatch(typeof(ragdollactivatescript), nameof(ragdollactivatescript.SetRagdol))]
+        private static class RagdollBodiesNow
+        {
+            [HarmonyPrefix]
+            private static void Prefix(ragdollactivatescript __instance)
+            {
+                if (__instance.RBs == null) return;
+                bool gone = false;
+                foreach (var b in __instance.RBs) if (b == null) { gone = true; break; }
+                if (!gone) return;
+                var now = new List<Rigidbody>();
+                foreach (var b in __instance.RBs) if (b != null) now.Add(b);
+                var it = __instance.GetComponentInParent<tosaveitemscript>();   // the limbs that came back: the list can't say which
+                if (it != null && it.ragdollPos != null && it.ragdollPos.joints != null)
+                    foreach (var j in it.ragdollPos.joints)
+                    {
+                        var b = j != null ? j.GetComponent<Rigidbody>() : null;
+                        if (b != null && b != __instance.RB && !now.Contains(b)) now.Add(b);
+                    }
+                __instance.RBs = now.ToArray();
+                RagdollListsHealed++;
+            }
+        }
+
         [HarmonyPatch(typeof(breakablescript), nameof(breakablescript.TryBreakShoot))]
         private static class CopyBreakShoot
         {
             [HarmonyPrefix]
             private static bool Prefix(breakablescript __instance, float force, Vector3 dir)
             {
-                if (!InSession || _breakFxReplay || !IsProxy(__instance)) return true;
+                if (!Entities.InSession || _breakFxReplay || !Entities.IsProxy(__instance)) return true;
                 if (!__instance.noShoot) ForwardHit(__instance, 1, force, dir);
                 return false;
             }
@@ -48,9 +75,11 @@ namespace TLDRevamp.Net
             [HarmonyPrefix]
             private static bool Prefix(breakablescript __instance, float force)
             {
-                if (!InSession || _breakFxReplay || !IsProxy(__instance)) return true;
-                if (RabbitBreakOnCopy(__instance, force)) return false;   // a rabbit's bite: summed (Entities.Rabbits)
-                if (_blastDepth == 0) ForwardHit(__instance, 2, force, _hitDir);   // inside a blast the owner replays the blast
+                if (!Entities.InSession || _breakFxReplay || !Entities.IsProxy(__instance)) return true;
+                if (EntityRabbits.RabbitBreakOnCopy(__instance, force)) return false;   // a rabbit's bite: summed (Entities.Rabbits)
+                // nothing to break: TryBreak(0) on the owner only woke and turned its creature (DamageFrom)
+                if (force <= 0f) { ZeroHitsIgnored++; return false; }
+                if (EntityExplosions.BlastDepth == 0) ForwardHit(__instance, 2, force, _hitDir);   // inside a blast the owner replays the blast
                 return false;
             }
         }
@@ -59,16 +88,33 @@ namespace TLDRevamp.Net
         private static class CopyBreakBody
         {
             [HarmonyPrefix]
-            private static void Prefix(breakablescript __instance, Rigidbody RB) { if (RB != null) _hitDir = RB.position - __instance.transform.position; }
+            private static bool Prefix(breakablescript __instance, Rigidbody RB)
+            {
+                // a copy touched (its trigger: OnTriggerEnter) by a body this machine doesn't simulate — another copy, a
+                // rabbit's copy brushing the next one: the owner sees that same touch with its own bodies. Forwarded, each
+                // went to the owner as a hit: the "Playing" save's joiner sent 1124 in its first minutes (force 0, every one
+                // waking the host's rabbit and turning it, DamageFrom), with nobody near them. As for collisions (CopyBreakCollision).
+                if (Entities.InSession && !_breakFxReplay && Entities.IsProxy(__instance) && (RB == null || Entities.IsProxy(RB))) { CopyTouchesIgnored++; return false; }
+                if (RB != null) _hitDir = RB.position - __instance.transform.position;
+                if (HitTrace > 0 && Entities.InSession && Entities.IsProxy(__instance))
+                    Plugin.Log.LogInfo("[hittrace] touched by " + (RB != null ? RB.name + " proxy " + Entities.IsProxy(RB) : "no body"));
+                return true;
+            }
             [HarmonyFinalizer]
-            private static System.Exception Finalizer(System.Exception __exception) { _hitDir = Vector3.zero; return __exception; }
+            private static System.Exception Finalizer(System.Exception __exception, breakablescript __instance, Rigidbody RB)
+            {
+                _hitDir = Vector3.zero;
+                if (__exception != null) BreakThrew(__exception, "TryBreak(Rigidbody)", __instance, RB, (object)RB == null);
+                return __exception;
+            }
         }
+        public static long CopyTouchesIgnored, ZeroHitsIgnored;
 
         [HarmonyPatch(typeof(breakablescript), nameof(breakablescript.TryBreakExplosion))]
         private static class CopyBreakBlast
         {
             [HarmonyPrefix]
-            private static bool Prefix(breakablescript __instance) => !InSession || _breakFxReplay || !IsProxy(__instance);
+            private static bool Prefix(breakablescript __instance) => !Entities.InSession || _breakFxReplay || !Entities.IsProxy(__instance);
         }
 
         /// A copy bumped: only a body THIS machine simulates counts (the owner sees its own bodies and the static world).
@@ -78,16 +124,45 @@ namespace TLDRevamp.Net
             [HarmonyPrefix]
             private static bool Prefix(breakablescript __instance, Collision c)
             {
-                if (!InSession || !IsProxy(__instance)) return true;
-                if (c.rigidbody == null || IsProxy(c.rigidbody)) return false;
+                // the game reads c.collider.gameObject for anything with a creature on it, and a collider destroyed in this physics
+                // step is gone by then: NullReferenceException in OnCollisionEnter (monkey runs, 1-3 a run, on both machines)
+                if ((__instance.AI != null || __instance.newAI != null) && c.collider == null) { BreakBumpsNoCollider++; return false; }
+                if (!Entities.InSession || !Entities.IsProxy(__instance)) return true;
+                if (c.rigidbody == null || Entities.IsProxy(c.rigidbody)) return false;
+                if (HitTrace > 0)
+                {
+                    var other = c.rigidbody.transform.root; var oe = Entities.EntOfRoot(other);
+                    Plugin.Log.LogInfo("[hittrace] bumped by " + c.rigidbody.name + " (root " + other.name + (oe != null ? " net " + oe.NetId + " owner " + oe.OwnerId : " not shared") +
+                                       (c.rigidbody.isKinematic ? ", kinematic" : "") + ") at " + c.relativeVelocity.magnitude.ToString("F2") + " m/s");
+                }
                 _hitDir = c.contactCount > 0 ? c.GetContact(0).point - __instance.transform.position : Vector3.zero;
                 return true;
             }
             [HarmonyFinalizer]
-            private static System.Exception Finalizer(System.Exception __exception) { _hitDir = Vector3.zero; return __exception; }
+            private static System.Exception Finalizer(System.Exception __exception, breakablescript __instance, Collision c)
+            {
+                _hitDir = Vector3.zero;
+                if (__exception != null) BreakThrew(__exception, "OnCollisionEnter", __instance, c != null ? c.collider : null, c == null);
+                return __exception;
+            }
         }
 
-        public static int BreakTrace;   // test: log the next N breaks with their call stack
+        public static long BreakBumpsNoCollider;
+        /// The game's error in these two methods (both machines, 1-3 a monkey run, sometimes none): the stack stops at the patched
+        /// method, so what was null never showed. The facts of the first ones, for the log and the tests.
+        public static string BreakThrewLast = "";
+        private static int _breakThrewLogs;
+        private static void BreakThrew(System.Exception ex, string where, breakablescript b, Object other, bool otherIsNull)
+        {
+            string body = otherIsNull ? "none" : other == null ? "destroyed" : other.name;
+            string self = b == null ? "destroyed" : b.transform.root.name;
+            string ai = b == null ? "" : (b.AI != null ? "AI" : b.newAI != null ? "newAI, target " + (b.newAI.target != null) : "no creature");
+            BreakThrewLast = $"{where}: {ex.GetType().Name}, other {body}, this {self}, {ai}";
+            if (_breakThrewLogs++ < 5) Plugin.Log.LogWarning("[breakable] " + BreakThrewLast);
+        }
+
+        internal static int BreakTrace;   // test: log the next N breaks with their call stack
+        public static int HitTrace;     // test: log the next N hits forwarded to an object's owner, with their call stack
 
         /// The owner's (or a lone machine's) break goes out to the copies.
         [HarmonyPatch(typeof(breakablescript), nameof(breakablescript.Break))]
@@ -100,65 +175,200 @@ namespace TLDRevamp.Net
                 if (BreakTrace > 0 && !__state)
                 {
                     BreakTrace--;
-                    var e = EntOfRoot(__instance.transform.root);
+                    var e = Entities.EntOfRoot(__instance.transform.root);
                     var g = mainscript.GlobalFromUnityPos(__instance.transform.position);
                     var rb = __instance.GetComponentInParent<Rigidbody>();
                     Plugin.Log.LogInfo("[breaktrace] " + __instance.transform.root.name + " net " + (e != null ? e.NetId : 0) + " owner " + (e != null ? e.OwnerId : -9) +
-                                       " proxy " + IsProxy(__instance) + " at " + g.x.ToString("F1") + "," + g.y.ToString("F1") + "," + g.z.ToString("F1") +
+                                       " proxy " + Entities.IsProxy(__instance) + " at " + g.x.ToString("F1") + "," + g.y.ToString("F1") + "," + g.z.ToString("F1") +
                                        " rb " + (rb == null ? "none" : (rb.isKinematic ? "kin" : "dyn") + " v " + rb.velocity.magnitude.ToString("F2")) + " t " + Time.time.ToString("F1") + "\n" + System.Environment.StackTrace);
                 }
             }
             [HarmonyPostfix]
             private static void Postfix(breakablescript __instance, bool __state)
             {
-                if (__state || !InSession || _breakFxReplay || IsProxy(__instance)) return;
-                if (!BreakRef(__instance, out uint net, out int bi)) return;
-                W.Reset(); W.U8(BreakFx); W.U32(net); W.VarU32((uint)bi);
-                ToServer(W, true); BreakFxSent++;
+                if (__state || !Entities.InSession || _breakFxReplay) return;
+                if (Entities.IsProxy(__instance))
+                {
+                    { var c0 = BreakOwner(__instance); SessionLog.Event("break-on-copy", c0 != null ? c0.NetId : 0, result: "not shared"); }
+                    return;
+                }
+                if (!BreakRef(__instance, out uint net, out int bi)) { SessionLog.Event("break-no-object", result: __instance.name); WorldBreakOut(__instance); return; }
+                // a member that is an item of its own goes as a member (MemberGone): kept here too, its number would mean another one later
+                bool kept = (__instance.GetComponent<tosaveitemscript>() == null || (Entities.TryGetEntity(net, out var broke) && broke.Root != null && broke.Root.gameObject == __instance.gameObject));
+                W.Reset(); W.U8(Entities.BreakFx); W.U32(net); W.VarU32((uint)bi); W.U8(kept ? BreakKeep : (byte)0);
+                Entities.SendToServer(W, true); BreakFxSent++;
+                SessionLog.Event("break-sent", net, item: bi, result: kept ? "kept" : "member");
+                if (kept) KeepBreakHere(net, bi, Entities.TryGetEntity(net, out var here) && here.Root != null ? here.Root.transform : null);
                 // the gib is the owner's: the copies replay the break without one, so it goes out as an object of its own
-                if (ReshareSurvivors && _spawnedGib(__instance) is GameObject gib && gib != null)
-                    foreach (var t in gib.GetComponentsInChildren<tosaveitemscript>(true)) QueueReshare(t);
+                if (_spawnedGib(__instance) is GameObject gib && gib != null)
+                    foreach (var t in gib.GetComponentsInChildren<tosaveitemscript>(true)) Entities.QueueReshare(t);
             }
+        }
+        internal static float WorldBreakM = 1.5f;
+        public static long WorldBreaksSent, WorldBreaksApplied, WorldBreaksMissed, WorldGibsShared;
+        internal static float WorldBreakNearM = 400f;
+        public const int MaxWorldBreaks = 4096;
+        public static long WorldBreaksReplayed, WorldBreaksLate, WorldBreakScans;
+        private sealed class KeptBreak { public Vector3d G; public string Name; public float NextTry; public float Wait = 2f; }
+        private static readonly List<KeptBreak> _worldBreaks = new List<KeptBreak>();          // server: every one of this session
+        private static readonly List<KeptBreak> _worldBreaksWaiting = new List<KeptBreak>();   // here: not found yet
+
+        internal static void ServerKeepWorldBreak(NetReader r)
+        {
+            var g = new Vector3d(r.F64(), r.F64(), r.F64()); string name = r.Str();
+            if (r.Bad || string.IsNullOrEmpty(name) || _worldBreaks.Count >= MaxWorldBreaks) return;
+            _worldBreaks.Add(new KeptBreak { G = g, Name = name });
+        }
+
+        internal static void ServerWorldBreaksTo(int playerId)
+        {
+            foreach (var b in _worldBreaks)
+            {
+                W.Reset(); W.U8(Entities.WorldBreak); W.F64(b.G.x); W.F64(b.G.y); W.F64(b.G.z); W.Str(b.Name);
+                Entities.SendToPeer(playerId, W, true);
+                WorldBreaksReplayed++;
+            }
+        }
+
+        /// Per frame, cheap unless a kept break is near this player and due: one look over the world's breakables for all of them.
+        /// A piece that isn't there is looked for less and less often; it may never be (another build's world).
+        internal static void WorldBreakTick()
+        {
+            if (_worldBreaksWaiting.Count == 0) return;
+            float now = Time.realtimeSinceStartup;
+            var here = Mp.LocalGlobal();
+            List<KeptBreak> due = null;
+            foreach (var b in _worldBreaksWaiting)
+            {
+                if (now < b.NextTry) continue;
+                double dx = b.G.x - here.x, dz = b.G.z - here.z;
+                if (dx * dx + dz * dz > WorldBreakNearM * WorldBreakNearM) continue;
+                (due ?? (due = new List<KeptBreak>())).Add(b);
+            }
+            if (due == null) return;
+            WorldBreakScans++;
+            var all = Object.FindObjectsOfType<breakablescript>();
+            foreach (var b in due)
+            {
+                if (BreakWorldPiece(all, b.G, b.Name)) { _worldBreaksWaiting.Remove(b); WorldBreaksLate++; continue; }
+                b.NextTry = now + b.Wait; b.Wait = Mathf.Min(b.Wait * 2f, 60f);
+            }
+        }
+
+        private static void WorldBreakOut(breakablescript br)
+        {
+            int pieces = 0;
+            if (_spawnedGib(br) is GameObject gib && gib != null)
+                foreach (var t in gib.GetComponentsInChildren<tosaveitemscript>(true)) { Entities.QueueReshare(t); WorldGibsShared++; pieces++; }
+            if (WorldBreaksSent < 20)
+                Plugin.Log.LogInfo($"world break: {WorldPieceName(br)} at {mainscript.GlobalFromUnityPos(br.transform.position)}, its gib {(_spawnedGib(br) != null ? _spawnedGib(br).name : "none")}: {pieces} pieces to share");
+            // an item nobody shares (not yet, or never: a gib of a gib) isn't the same piece of the world elsewhere
+            if (br.GetComponentInParent<tosaveitemscript>() != null) return;
+            var g = mainscript.GlobalFromUnityPos(br.transform.position);
+            W.Reset(); W.U8(Entities.WorldBreak); W.F64(g.x); W.F64(g.y); W.F64(g.z); W.Str(WorldPieceName(br));
+            Entities.SendToServer(W, true); WorldBreaksSent++;
+        }
+
+        /// The object's own name: the world generator puts all it makes under one root (ObjGenParent).
+        private static string WorldPieceName(breakablescript br)
+        {
+            string n = br.name;
+            return n.EndsWith("(Clone)") ? n.Substring(0, n.Length - 7) : n;
+        }
+
+        /// Another machine broke a piece of the world: ours, the same name near the same spot, the game's own Break
+        /// (its sound, slice) without the gib - that comes as its own shared object.
+        internal static void ApplyWorldBreak(NetReader r)
+        {
+            var g = new Vector3d(r.F64(), r.F64(), r.F64()); string name = r.Str();
+            if (r.Bad || string.IsNullOrEmpty(name) || double.IsNaN(g.x) || double.IsNaN(g.y) || double.IsNaN(g.z)) return;
+            // a joiner gets every break of the session at once: all of them wait for the same one look, next frame
+            _worldBreaksWaiting.Add(new KeptBreak { G = g, Name = name });
+        }
+
+        private static bool BreakWorldPiece(breakablescript[] all, Vector3d g, string name)
+        {
+            var at = mainscript.UnityPosFromGlobal(g);
+            breakablescript best = null; float bd = WorldBreakM;
+            foreach (var br in all)
+            {
+                if (br == null || br.destroyed || br.GetComponentInParent<tosaveitemscript>() != null || WorldPieceName(br) != name) continue;
+                float d = Vector3.Distance(br.transform.position, at);
+                if (d < bd) { bd = d; best = br; }
+            }
+            if (best == null) return false;
+            var gib = best.Gib; var rgib = best.reducedGib;
+            _breakFxReplay = true;
+            try { best.Gib = null; best.reducedGib = null; best.Break(); WorldBreaksApplied++; }
+            finally { _breakFxReplay = false; if (best != null) { best.Gib = gib; best.reducedGib = rgib; } }
+            return true;
         }
 
         private static void ForwardHit(breakablescript br, byte kind, float force, Vector3 dir)
         {
             if (!BreakRef(br, out uint net, out int bi)) return;
-            W.Reset(); W.U8(BreakHit); W.U32(net); W.VarU32((uint)bi); W.U8(kind); W.F32(force); W.F32(dir.x); W.F32(dir.y); W.F32(dir.z);
-            ToServer(W, true); BreakHitsSent++;
+            if (HitTrace > 0)
+            {
+                HitTrace--;
+                var g = mainscript.GlobalFromUnityPos(br.transform.position);
+                Plugin.Log.LogInfo("[hittrace] " + br.transform.root.name + " net " + net + " breakable " + bi + " kind " + kind + " force " + force.ToString("F2") +
+                                   " at " + g.x.ToString("F1") + "," + g.y.ToString("F1") + "," + g.z.ToString("F1") + " frame " + Time.frameCount + "\n" + System.Environment.StackTrace);
+            }
+            W.Reset(); W.U8(Entities.BreakHit); W.U32(net); W.VarU32((uint)bi); W.U8(kind); W.F32(force); W.F32(dir.x); W.F32(dir.y); W.F32(dir.z);
+            Entities.SendToServer(W, true); BreakHitsSent++;
         }
 
-        private static bool BreakRef(breakablescript br, out uint net, out int bi)
+        internal static bool BreakRef(breakablescript br, out uint net, out int bi)
         {
             net = 0; bi = -1;
-            var e = EntOfRoot(br.transform.root);
+            var e = BreakOwner(br);
             if (e == null) return false;
-            bi = System.Array.IndexOf(br.transform.root.GetComponentsInChildren<breakablescript>(true), br);
+            bi = BreakablesOf(e, br).IndexOf(br);   // BreakOut asks after the game's Break: it counts as it did before
             net = e.NetId;
             return bi >= 0;
         }
 
-        private static breakablescript BreakableOf(uint net, int bi)
+        /// The object a breakable is part of: not whatever shares its transform's root. A rabbit locked in a bus has the bus as its
+        /// root, and its break went out as one of the bus's, numbered among the bus's and everything locked in it (itemchaos
+        /// aud-break-late: alive again in 2 of 6 runs once the rabbit was placed on its own).
+        private static Ent BreakOwner(breakablescript br)
         {
-            if (!ByNet.TryGetValue(net, out var e) || !Resolve(e) || e.Root == null) return null;
-            var all = e.Root.transform.root.GetComponentsInChildren<breakablescript>(true);
-            return bi >= 0 && bi < all.Length ? all[bi] : null;
+            for (var it = br.GetComponentInParent<tosaveitemscript>(); it != null;
+                 it = it.transform.parent != null ? it.transform.parent.GetComponentInParent<tosaveitemscript>() : null)
+            {
+                var e = Entities.BreakObjectOf(it);
+                if (e != null) return e;
+            }
+            return null;
         }
 
-        private static readonly AccessTools.FieldRef<breakablescript, GameObject> _spawnedGib = AccessTools.FieldRefAccess<breakablescript, GameObject>("spawnedGib");
-        private static readonly System.Reflection.MethodInfo DamageFromM = AccessTools.Method(typeof(breakablescript), "DamageFrom");
-
-        private static void ServerBreakHit(int from, NetReader r)
+        /// The ones a break can still name, in the same order everywhere. The game destroys a broken one at the end of its frame,
+        /// so counting all of them gave two breaks in a frame numbers that mean something else a frame later. Counting the
+        /// unbroken ones, the numbers hold as long as the breaks are replayed in order, whichever frames they fall in.
+        private static List<breakablescript> BreakablesOf(Ent e, breakablescript breaking = null)
         {
-            uint net = r.U32();
-            if (r.Bad || !Server.TryGetValue(net, out var se) || se.OwnerId == from) return;
-            r.Pos = 0;
-            WS.Reset(); WS.Bytes(r.Buf, 0, r.End);
-            ServerSendTo(se.OwnerId, WS, true);
+            var all = new List<breakablescript>(e.Root.transform.GetComponentsInChildren<breakablescript>(true));
+            all.RemoveAll(b =>
+            {
+                if (b.destroyed && b != breaking) return true;
+                var it = b.GetComponentInParent<tosaveitemscript>();
+                return it != null && it != e.Root && !e.Items.Contains(it);   // something locked in it is an object of its own
+            });
+            return all;
         }
+
+        internal static breakablescript BreakableOf(uint net, int bi)
+        {
+            if (!Entities.TryGetEntity(net, out var e) || !Entities.ResolveEntity(e) || e.Root == null) return null;
+            var all = BreakablesOf(e);
+            return bi >= 0 && bi < all.Count ? all[bi] : null;
+        }
+
+        private static readonly AccessTools.FieldRef<breakablescript, GameObject> _spawnedGib = GameLookups.FieldRefAccess<breakablescript, GameObject>(typeof(breakablescript), "spawnedGib");
+        private static readonly System.Reflection.MethodInfo DamageFromM = GameLookups.Method(typeof(breakablescript), "DamageFrom");
 
         /// Owner: someone hit our breakable — the game's own call here.
-        private static void ApplyBreakHit(NetReader r)
+        internal static void ApplyBreakHit(NetReader r)
         {
             uint net = r.U32(); int bi = (int)r.VarU32(); byte kind = r.U8(); float force = r.F32();
             var dir = new Vector3(r.F32(), r.F32(), r.F32());
@@ -167,7 +377,7 @@ namespace TLDRevamp.Net
             if (float.IsNaN(force) || float.IsInfinity(force) || force < 0f) return;   // as for player damage (PlayerCombat)
             if (float.IsNaN(dir.x) || float.IsNaN(dir.y) || float.IsNaN(dir.z) || float.IsInfinity(dir.sqrMagnitude)) dir = Vector3.zero;
             var br = BreakableOf(net, bi);
-            if (br == null || IsProxy(br) || br.destroyed) return;
+            if (br == null || Entities.IsProxy(br) || br.destroyed) return;
             BreakHitsRun++;
             if (kind == 1) br.TryBreakShoot(force, dir);
             else
@@ -177,40 +387,141 @@ namespace TLDRevamp.Net
             }
         }
 
-        private static void ServerFwdAll(int from, NetReader r, bool reliable)
-        {
-            r.Pos = 0;
-            WS.Reset(); WS.Bytes(r.Buf, 0, r.End);
-            ServerSendAll(WS, reliable, from);
-        }
-
         /// A copy: the owner's break, replayed with the game's own Break (its sound, slice, a creature's death) — not its gib.
-        private static void ApplyBreakFx(NetReader r)
+        internal static void ApplyBreakFx(NetReader r)
         {
             uint net = r.U32(); int bi = (int)r.VarU32();
+            byte flags = r.Remaining > 0 ? r.U8() : (byte)0;
             if (r.Bad) return;
+            bool kept = (flags & BreakKeep) != 0;
+            // for a copy that just came: its members that are gone go at the end of this frame, and the numbers count without them
+            SessionLog.Event("break-got", net, item: bi, result: ((flags & BreakLate) != 0 ? "late " : "") + (kept ? "kept" : "member") + (Entities.TryGetEntity(net, out _) ? "" : ", no object"));
+            if (kept && (flags & BreakLate) != 0) { if (Entities.TryGetEntity(net, out _)) KeepBreakHere(net, bi, null); return; }
             var br = BreakableOf(net, bi);
-            if (br == null || br.destroyed || !IsProxy(br)) return;
+            if (br == null)
+            {
+                // stored far here: nothing to break yet, and the owner's message won't come again
+                if (kept && Entities.TryGetEntity(net, out _)) KeepBreakHere(net, bi, null);
+                return;
+            }
+            if (br.destroyed || !Entities.IsProxy(br)) return;
+            BreakQuietly(br);
+            if (kept) KeepBreakHere(net, bi, Entities.TryGetEntity(net, out var here) && here.Root != null ? here.Root.transform : null);
+        }
+
+        private static void BreakQuietly(breakablescript br)
+        {
             var gib = br.Gib; var rgib = br.reducedGib;
             _breakFxReplay = true;
             try { br.Gib = null; br.reducedGib = null; br.Break(); BreakFxApplied++; }
             finally { _breakFxReplay = false; if (br != null) { br.Gib = gib; br.reducedGib = rgib; } }
         }
+        public const int MaxBreaksPerObject = 256;
+        private const byte BreakKeep = 1, BreakLate = 2;   // BreakFx's last byte
+        public static long BreaksReplayed, BreaksAppliedLate;
+        /// This machine's breaks, per object: a record has no breaks in it, so whenever the game places the object again (away and
+        /// back, stored far when it broke) they are made again, in their order, on what it placed.
+        private sealed class BreaksHere { public readonly List<int> Breaks = new List<int>(); public Transform Done; public int Tries; }
+        public const int BreakAgainTries = 5;
+        public static long BreaksThrewLate;
+        private static readonly Dictionary<uint, BreaksHere> _breaksHere = new Dictionary<uint, BreaksHere>();
+        private static readonly List<uint> _breaksDone = new List<uint>();
+        private static float _breakWaitAt;
+
+        private static void KeepBreakHere(uint net, int bi, Transform doneOn)
+        {
+            if (!_breaksHere.TryGetValue(net, out var b)) _breaksHere[net] = b = new BreaksHere();
+            if (b.Breaks.Count < MaxBreaksPerObject) b.Breaks.Add(bi);
+            // broken on this very placing: still counts as done only if nothing was owed on it
+            if (doneOn == null) b.Done = null;
+            else if (b.Breaks.Count == 1 || b.Done == doneOn) b.Done = doneOn;
+        }
+
+        internal static void ServerKeepBreak(NetReader r)
+        {
+            uint net = r.U32(); int bi = (int)r.VarU32();
+            byte flags = r.Remaining > 0 ? r.U8() : (byte)0;
+            if (r.Bad || bi < 0 || (flags & BreakKeep) == 0) return;
+            Entities.KeepBreakIndex(net, bi);
+        }
+
+        internal static void SendBreaksTo(int playerId, uint net, List<int> broken)
+        {
+            if (broken == null) return;
+            foreach (int bi in broken)
+            {
+                W.Reset(); W.U8(Entities.BreakFx); W.U32(net); W.VarU32((uint)bi); W.U8((byte)(BreakKeep | BreakLate));
+                Entities.SendToPeer(playerId, W, true);
+                BreaksReplayed++;
+            }
+        }
+
+        /// Once a second: an object placed anew since its breaks. Its owner may have changed since; the breaks stand.
+        internal static void BreakWaitTick()
+        {
+            if (_breaksHere.Count == 0 || Time.realtimeSinceStartup < _breakWaitAt) return;
+            _breakWaitAt = Time.realtimeSinceStartup + 1f;
+            _breaksDone.Clear();
+            foreach (var kv in _breaksHere)
+            {
+                if (!Entities.TryGetEntity(kv.Key, out var e)) { _breaksDone.Add(kv.Key); SessionLog.Event("breaks-forgotten", kv.Key); continue; }
+                if (!Entities.ResolveEntity(e) || e.Root == null) continue;
+                var placed = e.Root.transform;
+                if (kv.Value.Done == placed) continue;
+                bool threw = false;
+                foreach (int bi in kv.Value.Breaks)
+                {
+                    var br = BreakableOf(kv.Key, bi);
+                    if (br == null || br.destroyed) continue;
+                    // the game's Die can throw: that is one object's
+                    // trouble. Let out of here, it ended the whole Entities.Tick and every break after this one, every second.
+                    try { BreakQuietly(br); BreaksAppliedLate++; SessionLog.Event("break-again", kv.Key, item: bi); }
+                    catch (System.Exception ex)
+                    {
+                        threw = true;
+                        if (BreaksThrewLate++ < 5)
+                        {
+                            var rag = br.GetComponentInParent<ragdollactivatescript>();
+                            Plugin.Log.LogWarning($"break {bi} of net {kv.Key} ({br.transform.root.name}) not made again yet: {ex.GetType().Name}, ragdoll body {(rag == null ? "no ragdoll" : rag.RB == null ? "gone" : "there")}");
+                        }
+                        break;   // the numbers after this one count on it
+                    }
+                }
+                if (threw && ++kv.Value.Tries < BreakAgainTries) continue;
+                if (threw) SessionLog.Event("break-gave-up", kv.Key, result: "threw");
+                kv.Value.Done = placed; kv.Value.Tries = 0;
+            }
+            foreach (uint net in _breaksDone) _breaksHere.Remove(net);
+        }
+
+        internal static void ObserveBreaks(uint net, out int count, out Transform done)
+        {
+            _breaksHere.TryGetValue(net, out var kept);
+            count = kept != null ? kept.Breaks.Count : 0;
+            done = kept != null ? kept.Done : null;
+        }
+
+        internal static void BreaksReset()
+        {
+            _breaksHere.Clear();
+            EntityCarTuning.CarTuneReset();
+            _worldBreaks.Clear(); _worldBreaksWaiting.Clear();
+        }
 
         // ================================================================ creatures: the owner sees and attacks remote players
-        private static readonly AccessTools.FieldRef<newAiScript, float> ChaseStartF = AccessTools.FieldRefAccess<newAiScript, float>("chaseStart");
-        private static readonly AccessTools.FieldRef<newAiScript, float> CurChaseF = AccessTools.FieldRefAccess<newAiScript, float>("currentChaseTime");
+        private static readonly AccessTools.FieldRef<newAiScript, float> ChaseStartF = GameLookups.FieldRefAccess<newAiScript, float>(typeof(newAiScript), "chaseStart");
+        private static readonly AccessTools.FieldRef<newAiScript, float> CurChaseF = GameLookups.FieldRefAccess<newAiScript, float>(typeof(newAiScript), "currentChaseTime");
         private static readonly RaycastHit[] AiHits = new RaycastHit[32];
         private static readonly Dictionary<int, float> _aiDmgAcc = new Dictionary<int, float>();
         private static readonly Dictionary<int, Vector3> _aiDmgDir = new Dictionary<int, Vector3>();
         private static readonly Dictionary<int, newAiScript> _aiDmgFrom = new Dictionary<int, newAiScript>();   // the creature (the host checks the hit: HitCheck)
         private static float _aiDmgFlushAt;
-        private const float BodyR = 0.35f;
+        internal const float BodyR = 0.35f;
         private static newAiScript _aiSawRemote;
 
         /// Distance along the ray at which it enters remote body (feet..top), or -1; then whether anything the game's
         /// eye ray stops at (everything but glass, layer 23 — and not the creature itself if `skipSelf`) is in front of it.
-        private static float SeenAt(newAiScript a, Vector3 from, Vector3 dir, float maxDist, Vector3 feet, Vector3 top, bool skipSelf)
+        internal static float SeenAt(newAiScript a, Vector3 from, Vector3 dir, float maxDist, Vector3 feet, Vector3 top, bool skipSelf)
         {
             float t = PlayerCombat.RayCapsule(new Ray(from, dir), feet, top, BodyR);
             if (t < 0f || t > maxDist) return -1f;
@@ -247,7 +558,6 @@ namespace TLDRevamp.Net
 
         /// Which remote player each creature here chases (set when it sees them; kept through frames it doesn't).
         private static readonly Dictionary<newAiScript, int> AiChasing = new Dictionary<newAiScript, int>();
-        public static bool AiStickyRemote = true;
         public static long AiKeptOnRemote;
 
         [HarmonyPatch(typeof(newAiScript), "Update")]
@@ -259,7 +569,7 @@ namespace TLDRevamp.Net
                 __state = float.NaN;
                 _aiSawRemote = null;
                 var a = __instance;
-                if (!InSession || RemotePlayers.Count == 0 || a.died || a.rb == null || a.rb.isKinematic || a.head == null) return;
+                if (!Entities.InSession || RemotePlayers.Count == 0 || a.died || a.rb == null || a.rb.isKinematic || a.head == null) return;
                 if (gamemodesettingsscript.s == null || gamemodesettingsscript.s.S.peacefulEnemies == 2) return;
                 if (a.target == null) { a.TargetNull(); a.TargetReset(); }   // its remote target's body went away
                 // the closest remote player the game's rules let it see
@@ -278,7 +588,7 @@ namespace TLDRevamp.Net
                     // game would keep chasing a single player's last place; here its own sight pass would take the
                     // local player instead — the host 30 m off, the victim at arm's length (the creature turned and
                     // walked away). While the game's chase lasts, a farther local player doesn't take the creature.
-                    if (!AiStickyRemote || !AiChasing.TryGetValue(a, out int rid) || !a.isChasing || Time.time - ChaseStartF(a) > CurChaseF(a)) { AiChasing.Remove(a); return; }
+                    if (!AiChasing.TryGetValue(a, out int rid) || !a.isChasing || Time.time - ChaseStartF(a) > CurChaseF(a)) { AiChasing.Remove(a); return; }
                     float rd = -1f;
                     foreach (var t in RemotePlayers.AiTargets()) if (t.id == rid) { rd = (t.body.position - a.transform.position).magnitude; break; }
                     float lo = LocalSeen(a);
@@ -310,8 +620,8 @@ namespace TLDRevamp.Net
             private static void Postfix(newAiScript __instance)
             {
                 var a = __instance;
-                if (!InSession) return;
-                if (a.rb != null && a.rb.isKinematic) { if (IsProxy(a)) ShowCopy(a); return; }
+                if (!Entities.InSession) return;
+                if (a.rb != null && a.rb.isKinematic) { if (Entities.IsProxy(a)) ShowCopy(a); return; }
                 if (_aiSawRemote == a) a.isSeeing = true;   // the game clears it before its sight pass
                 if (RemotePlayers.Count == 0 || a.died || a.rb == null || a.currentPlayer != null) return;
                 if (gamemodesettingsscript.s == null || gamemodesettingsscript.s.S.peacefulEnemies == 2) return;
@@ -364,7 +674,7 @@ namespace TLDRevamp.Net
                 foreach (var kv in _aiDmgAcc)
                 {
                     var c = _aiDmgFrom[kv.Key];
-                    if (c == null || !ItemRef(c.tosave != null ? c.tosave : c.GetComponentInParent<tosaveitemscript>(), out uint cNet, out int cIdx)) continue;
+                    if (c == null || !Entities.ItemRef(c.tosave != null ? c.tosave : c.GetComponentInParent<tosaveitemscript>(), out uint cNet, out int cIdx)) continue;
                     PlayerCombat.SendInstant(kv.Key, kv.Value, _aiDmgDir[kv.Key], c.transform.position, cNet, cIdx); AiDamageSent++;
                 }
                 _aiDmgAcc.Clear(); _aiDmgDir.Clear(); _aiDmgFrom.Clear();
@@ -374,10 +684,11 @@ namespace TLDRevamp.Net
         // ================================================================ creatures: copies show the owner's
         private sealed class AiView { public byte Flags; public float Fwd, Turn; public Vector3 Look; }
         private static readonly Dictionary<newAiScript, AiView> AiViews = new Dictionary<newAiScript, AiView>();
-        private sealed class AiSent { public byte Flags; public sbyte Fwd, Turn; public Vector3 Look; public float At; }
+        private sealed class AiSent { public byte Flags; public sbyte Fwd, Turn; public Vector3 Look; public float At; public bool Audience; public uint Epoch; public byte RawFlags; public sbyte RawFwd, RawTurn; public Vector3 RawLook; public float RawAt = -10f; }
         private static readonly Dictionary<newAiScript, AiSent> AiLastSent = new Dictionary<newAiScript, AiSent>();
         private static readonly List<newAiScript> AiAll = new List<newAiScript>();
         private static float _aiScanAt, _aiSendAt;
+        private static readonly List<newAiScript> _aiGone = new List<newAiScript>();
 
         private static void ShowCopy(newAiScript a)
         {
@@ -405,52 +716,65 @@ namespace TLDRevamp.Net
                    (a.anim != null && a.anim.onGround ? 16 : 0) | (a.anim != null && a.anim.duck ? 32 : 0) | (a.died ? 64 : 0));
 
         /// Per frame: the owner's creatures' state out (10 Hz, on change; once a second regardless — it's unreliable).
-        private static void AiTick()
+        internal static void AiTick()
         {
             if (RemotePlayers.Count == 0) return;   // nobody to show them to
             float now = Time.unscaledTime;
             if (now >= _aiScanAt)
             {
                 _aiScanAt = now + 2f;
-                AiAll.Clear(); AiAll.AddRange(Object.FindObjectsOfType<newAiScript>());
-                var gone = new List<newAiScript>();
-                foreach (var k in AiViews.Keys) if (k == null) gone.Add(k);
-                foreach (var k in AiLastSent.Keys) if (k == null) gone.Add(k);
-                foreach (var k in gone) { AiViews.Remove(k); AiLastSent.Remove(k); }
+                AiAll.Clear();
+                Entities.CollectCreatureAis(AiAll);
+                _aiGone.Clear();
+                foreach (var k in AiViews.Keys) if (k == null) _aiGone.Add(k);
+                foreach (var k in AiLastSent.Keys) if (k == null) _aiGone.Add(k);
+                foreach (var k in _aiGone) { AiViews.Remove(k); AiLastSent.Remove(k); }
             }
             if (now < _aiSendAt) return;
             _aiSendAt = now + 0.1f;
             foreach (var a in AiAll)
             {
-                if (a == null || IsProxy(a)) continue;
-                if (!ItemRef(a.tosave != null ? a.tosave : a.GetComponentInParent<tosaveitemscript>(), out uint net, out int idx)) continue;
+                if (a == null || Entities.IsProxy(a)) continue;
+                if (!Entities.ItemRef(a.tosave != null ? a.tosave : a.GetComponentInParent<tosaveitemscript>(), out uint net, out int idx)) continue;
                 byte f = AiFlags(a);
                 sbyte fw = (sbyte)Mathf.Clamp(Mathf.RoundToInt((a.anim != null ? a.anim.targetForward : 0f) * 127f), -127, 127);
                 sbyte tu = (sbyte)Mathf.Clamp(Mathf.RoundToInt((a.anim != null ? a.anim.targetTurn : 0f) * 127f), -127, 127);
                 a.TargetNull();
                 var look = Quaternion.Inverse(a.transform.rotation) * (a.target.position - a.transform.position);
                 if (!AiLastSent.TryGetValue(a, out var ls)) AiLastSent[a] = ls = new AiSent { At = -10f };
-                if (ls.Flags == f && ls.Fwd == fw && ls.Turn == tu && (ls.Look - look).sqrMagnitude < 0.04f && now - ls.At < 1f) continue;
-                ls.Flags = f; ls.Fwd = fw; ls.Turn = tu; ls.Look = look; ls.At = now;
-                W.Reset(); W.U8(AiState); W.U32(net); W.VarU32((uint)idx); W.U8(f); W.U8((byte)fw); W.U8((byte)tu);
+                bool rawSend = BandwidthRules.CreatureDue(ls.RawFlags, f, ls.RawFwd == fw && ls.RawTurn == tu && (ls.RawLook - look).sqrMagnitude < 0.04f, now, ls.RawAt);
+                if (rawSend) { ls.RawFlags = f; ls.RawFwd = fw; ls.RawTurn = tu; ls.RawLook = look; ls.RawAt = now; }
+                if (a.died) { f = 64; fw = tu = 0; look = Vector3.zero; }
+                uint epoch = Entities.TryGetEntity(net, out var ent) ? ent.Epoch : 0;
+                bool audience = Entities.CreatureAudience(mainscript.GlobalFromUnityPos(a.transform.position));
+                bool entered = audience && !ls.Audience; ls.Audience = audience;
+                if (!entered && ls.Epoch == epoch && ls.Flags == f && ls.Fwd == fw && ls.Turn == tu && (ls.Look - look).sqrMagnitude < 0.04f && (a.died || now - ls.At < 1f))
+                {
+                    if (a.died && rawSend) Entities.StatesSkippedDeadAnimation++;
+                    continue;
+                }
+                if (!InterestRules.Due(audience, ls.Epoch != epoch || ((ls.Flags ^ f) & 65) != 0, now, ls.At, MpServer.CarBeyondInterval))
+                { Entities.SkippedByInterest(0); continue; }
+                ls.Flags = f; ls.Fwd = fw; ls.Turn = tu; ls.Look = look; ls.At = now; ls.Epoch = epoch;
+                W.Reset(); W.U8(Entities.AiState); W.U32(net); W.VarU32((uint)idx); W.U8(f); W.U8((byte)fw); W.U8((byte)tu);
                 W.F32(look.x); W.F32(look.y); W.F32(look.z);
-                ToServer(W, false); AiStatesSent++;
+                Entities.SendToServer(W, false); AiStatesSent++;
             }
         }
 
-        private static newAiScript AiOf(uint net, int idx)
+        internal static newAiScript AiOf(uint net, int idx)
         {
-            if (!ByNet.TryGetValue(net, out var e) || !Resolve(e) || e.Items == null || idx < 0 || idx >= e.Items.Count || e.Items[idx] == null) return null;
+            if (!Entities.TryGetEntity(net, out var e) || !Entities.ResolveEntity(e) || e.Items == null || idx < 0 || idx >= e.Items.Count || e.Items[idx] == null) return null;
             return e.Items[idx].GetComponentInChildren<newAiScript>(true);
         }
 
-        private static void ApplyAiState(NetReader r)
+        internal static void ApplyAiState(NetReader r)
         {
             uint net = r.U32(); int idx = (int)r.VarU32(); byte f = r.U8(); sbyte fw = (sbyte)r.U8(), tu = (sbyte)r.U8();
             var look = new Vector3(r.F32(), r.F32(), r.F32());
-            if (r.Bad || !Finite(look) || look.sqrMagnitude > 1e6f) return;   // where the copy's creature looks
+            if (r.Bad || !Entities.IsFinite(look) || look.sqrMagnitude > 1e6f) return;   // where the copy's creature looks
             var a = AiOf(net, idx);
-            if (a == null || !IsProxy(a)) return;
+            if (a == null || !Entities.IsProxy(a)) return;
             if (!AiViews.TryGetValue(a, out var v)) AiViews[a] = v = new AiView();
             v.Flags = f; v.Fwd = fw / 127f; v.Turn = tu / 127f; v.Look = look;
             AiStatesApplied++;
@@ -461,93 +785,32 @@ namespace TLDRevamp.Net
         private static class AiVoice
         {
             [HarmonyPrefix]
-            private static bool Prefix(newAiScript __instance) => !InSession || _aiSoundReplay || !IsProxy(__instance);
+            private static bool Prefix(newAiScript __instance) => !Entities.InSession || _aiSoundReplay || !Entities.IsProxy(__instance);
 
             [HarmonyPostfix]
             private static void Postfix(newAiScript __instance, newAiScript.aiSoundType _soundType, int _index, float _pitch)
             {
-                if (!InSession || _aiSoundReplay || IsProxy(__instance)) return;
-                if (!ItemRef(__instance.tosave != null ? __instance.tosave : __instance.GetComponentInParent<tosaveitemscript>(), out uint net, out int idx)) return;
-                W.Reset(); W.U8(AiSound); W.U32(net); W.VarU32((uint)idx); W.U8((byte)_soundType); W.VarU32((uint)Mathf.Max(0, _index)); W.F32(_pitch);
-                ToServer(W, true); AiSoundsSent++;
+                if (!Entities.InSession || _aiSoundReplay || Entities.IsProxy(__instance)) return;
+                if (!Entities.ItemRef(__instance.tosave != null ? __instance.tosave : __instance.GetComponentInParent<tosaveitemscript>(), out uint net, out int idx)) return;
+                W.Reset(); W.U8(Entities.AiSound); W.U32(net); W.VarU32((uint)idx); W.U8((byte)_soundType); W.VarU32((uint)Mathf.Max(0, _index)); W.F32(_pitch);
+                Entities.SendToServer(W, true); AiSoundsSent++;
             }
         }
 
-        private static void ApplyAiSound(NetReader r)
+        internal static void ApplyAiSound(NetReader r)
         {
             uint net = r.U32(); int idx = (int)r.VarU32(); int type = r.U8(); int clip = (int)r.VarU32(); float pitch = r.F32();
             if (r.Bad) return;
             var a = AiOf(net, idx);
-            if (a == null || !IsProxy(a)) return;
+            if (a == null || !Entities.IsProxy(a)) return;
             _aiSoundReplay = true;
             try { a.SoundSound((newAiScript.aiSoundType)Mathf.Clamp(type, 0, 4), clip, pitch, false); AiSoundsApplied++; }
             finally { _aiSoundReplay = false; }
         }
 
-        /// Test readout (bridge `mp aisee`): every creature's view of every remote player, step by step as the owner
-        /// tests it — angle vs fov, where its eye ray (vanilla's direction: root to root, from the head) meets the body,
-        /// the first thing in front of it.
-        /// Closest distance between a ray and a segment (diagnostics).
-        private static float RayMiss(Ray ray, Vector3 a, Vector3 b)
-        {
-            float best = float.MaxValue;
-            for (int i = 0; i <= 20; i++)
-            {
-                var p = Vector3.Lerp(a, b, i / 20f);
-                float s = Mathf.Max(0f, Vector3.Dot(p - ray.origin, ray.direction));
-                best = Mathf.Min(best, (ray.origin + ray.direction * s - p).magnitude);
-            }
-            return best;
-        }
+        internal static void AiReset() { AiViews.Clear(); AiLastSent.Clear(); AiAll.Clear(); _aiDmgAcc.Clear(); _aiDmgDir.Clear(); _aiDmgFrom.Clear(); AiChasing.Clear(); }
 
-        public static string AiSee()
-        {
-            var ci = System.Globalization.CultureInfo.InvariantCulture;
-            var rows = new List<string>();
-            foreach (var a in Object.FindObjectsOfType<newAiScript>())
-            {
-                if (a.head == null) continue;
-                foreach (var t in RemotePlayers.AiTargets())
-                {
-                    var pv = t.body.position - a.transform.position;
-                    float ang = Vector3.Angle(a.head.forward, pv);
-                    float tc = PlayerCombat.RayCapsule(new Ray(a.head.position, pv), t.feet, t.top, BodyR);
-                    string block = "";
-                    int n = Physics.RaycastNonAlloc(a.head.position, pv, AiHits, tc > 0 ? tc : a.range, a.lm);
-                    float bd = float.MaxValue;
-                    for (int i = 0; i < n; i++)
-                        if (AiHits[i].distance < bd && AiHits[i].collider.gameObject.layer != 23) { bd = AiHits[i].distance; block = AiHits[i].collider.transform.root.name + "/" + AiHits[i].collider.name + " L" + AiHits[i].collider.gameObject.layer + " @" + bd.ToString("F2", ci); }
-                    // how far the eye ray passes from the body's axis, and the head's offset from the creature's root
-                    float missBy = PlayerCombat.RayCapsule(new Ray(a.head.position, pv), t.feet, t.top, 50f) < 0f ? -1f : RayMiss(new Ray(a.head.position, pv), t.feet, t.top);
-                    var ho = a.head.position - a.transform.position; ho.y = 0f;
-                    rows.Add("{\"ai\":" + Json.Str(DescribeRoot(a.transform.root)) + ",\"player\":" + t.id + ",\"dist\":" + pv.magnitude.ToString("F2", ci) +
-                             ",\"missBy\":" + missBy.ToString("F2", ci) + ",\"headOff\":" + ho.magnitude.ToString("F2", ci) +
-                             ",\"angle\":" + ang.ToString("F0", ci) + ",\"fov\":" + a.fov.ToString("F0", ci) + ",\"rayAtBody\":" + tc.ToString("F2", ci) +
-                             ",\"headY\":" + a.head.position.y.ToString("F2", ci) + ",\"feetY\":" + t.feet.y.ToString("F2", ci) + ",\"topY\":" + t.top.y.ToString("F2", ci) +
-                             ",\"rootDy\":" + pv.y.ToString("F2", ci) + ",\"blockedBy\":" + Json.Str(block) + ",\"seenAt\":" +
-                             SeenAt(a, a.head.position, pv, a.range, t.feet, t.top, false).ToString("F2", ci) + ",\"kin\":" + (a.rb != null && a.rb.isKinematic ? "true" : "false") + "}");
-                }
-            }
-            return "{\"see\":[" + string.Join(",", rows) + "]}";
-        }
-
-        /// Server: a creature hit's attacker must own the creature (the shared object it belongs to); `where` is the
-        /// creature as the host has it (its copy here, else the owner's last state), when it has one.
-        internal static bool CreatureOf(int from, uint net, int idx, out Vector3d where, out bool known)
-        {
-            where = default; known = false;
-            if (!Server.TryGetValue(net, out var se) || se.OwnerId != from) return false;
-            var a = AiOf(net, idx);
-            var ny = a == null && ByNet.TryGetValue(net, out var re) && Resolve(re) ? NyOf(re) : null;
-            if (a != null) { where = mainscript.GlobalFromUnityPos(a.transform.position); known = true; }
-            else if (ny != null) { where = mainscript.GlobalFromUnityPos(ny.transform.position); known = true; }
-            else if (se.HasState) { where = se.Pos; known = true; }
-            return true;
-        }
-
-        private static void AiReset() { AiViews.Clear(); AiLastSent.Clear(); AiAll.Clear(); _aiDmgAcc.Clear(); _aiDmgDir.Clear(); _aiDmgFrom.Clear(); AiChasing.Clear(); }
-
-        public static string AiStats() => "{\"breakHitsSent\":" + BreakHitsSent + ",\"breakHitsRun\":" + BreakHitsRun + ",\"breakFxSent\":" + BreakFxSent +
+        internal static string AiStats() => "{\"breakHitsSent\":" + BreakHitsSent + ",\"breakHitsRun\":" + BreakHitsRun + ",\"copyTouchesIgnored\":" + CopyTouchesIgnored + ",\"zeroHitsIgnored\":" + ZeroHitsIgnored + ",\"breakFxSent\":" + BreakFxSent +
                                           ",\"breakFxApplied\":" + BreakFxApplied + ",\"statesSent\":" + AiStatesSent + ",\"statesApplied\":" + AiStatesApplied +
                                           ",\"soundsSent\":" + AiSoundsSent + ",\"soundsApplied\":" + AiSoundsApplied + ",\"remoteSeen\":" + AiRemoteSeen + ",\"keptOnRemote\":" + AiKeptOnRemote +
                                           ",\"remoteAttackFrames\":" + AiRemoteAttackFrames + ",\"damageSent\":" + AiDamageSent +

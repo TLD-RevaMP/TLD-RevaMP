@@ -41,11 +41,9 @@ def area_scenarios():
 
 
 ALL_FIXES = ["TLDRevamp.Fixes.RoadPlaceCache.Enabled", "TLDRevamp.Fixes.Vector3dComparer.Enabled",
-             "TLDRevamp.Fixes.AsyncTerrain.Enabled", "TLDRevamp.Fixes.RoadNearestPrune.Enabled",
+             "TLDRevamp.Fixes.AsyncTerrain.Enabled",
              "TLDRevamp.Fixes.ParallelRoadGen.Enabled", "TLDRevamp.Fixes.DotChunkMemo.Enabled",
              "TLDRevamp.Fixes.ItemSpawnSpread.Enabled"]
-# Not toggled: ParallelObjGen (off by default), ParallelRoadGen.GuardMissingChunks (stability guard; only acts where
-# vanilla would stall world generation, which would break the test itself).
 
 
 def set_now(sets):

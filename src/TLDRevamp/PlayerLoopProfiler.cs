@@ -41,6 +41,19 @@ namespace TLDRevamp
         private static long _lastEnd;
         private static int _lastGc;
         private static double[] _frameMs;
+        /// Also the managed heap's growth in each phase (GC.GetTotalMemory at every probe: ~70 calls a frame, so a few
+        /// µs of probe cost; all threads count, so measure standing still when worker jobs are idle). A phase in which
+        /// a collection ran shows nothing for that frame. Bridge `set TLDRevamp.PlayerLoopProfiler.Alloc True` before start.
+        public static bool Alloc;
+        private static long[] _mem;
+        private static double[] _allocSum;
+        // Telemetry interval (the play log's 5 s ticks): summed phase ms since the last IntervalJson
+        private static double[] _intSum;
+        private static long _intFrames;
+        public static bool Running => _running;
+        /// TimeUpdate.WaitForLastPresentationAndUpdateTime of the last finished frame: the main thread waiting for the GPU.
+        internal static float LastPresentWaitMs;
+        private static int _presentIdx = -1;
 
         public static string Start()
         {
@@ -84,6 +97,9 @@ namespace TLDRevamp
             _frames = _slowFrames = 0;
             _nextProbe = 0;
             _frameMs = new double[_names.Length];
+            _mem = new long[_names.Length + 1];
+            _allocSum = new double[_names.Length];
+            _intSum = new double[_names.Length]; _intFrames = 0;
             _hitches = 0; _lastEnd = 0; _lastGc = GC.CollectionCount(0);
             PlayerLoop.SetPlayerLoop(root);
             _running = true;
@@ -100,6 +116,7 @@ namespace TLDRevamp
                     // FixedUpdate subsystems can run 0..n times per frame; only the first run's stamp counts,
                     // extra runs land in the following interval (documented limitation).
                     _stamps[index] = Stopwatch.GetTimestamp();
+                    if (Alloc) _mem[index] = GC.GetTotalMemory(false);
                     _nextProbe = index + 1;
                 }
             };
@@ -110,9 +127,15 @@ namespace TLDRevamp
             long now = Stopwatch.GetTimestamp();
             _stamps[_names.Length] = now;
             int n = _names.Length;
+            if (Alloc)
+            {
+                _mem[n] = GC.GetTotalMemory(false);
+                for (int i = 0; i < n; i++)
+                    if (_stamps[i] != 0 && _stamps[i + 1] != 0 && _mem[i + 1] > _mem[i]) _allocSum[i] += _mem[i + 1] - _mem[i];
+            }
             if (_finishIdx < 0) _finishIdx = Array.IndexOf(_names, "PostLateUpdate.FinishFrameRendering");
             if (_finishIdx >= 0 && _stamps[_finishIdx] != 0 && _stamps[_finishIdx + 1] != 0)
-                RenderLab.FinishFrameBounds(_stamps[_finishIdx], _stamps[_finishIdx + 1]);
+                DevHooks.FinishFrame?.Invoke(_stamps[_finishIdx], _stamps[_finishIdx + 1]);
             double total = 0;
             // Interval i = stamps[i+1] - stamps[i]; skip intervals where a probe didn't fire this frame (stamp 0)
             for (int i = 0; i < n; i++)
@@ -132,13 +155,17 @@ namespace TLDRevamp
                 if (ms > _max[i]) _max[i] = ms;
             }
             for (int i = 0; i < n; i++) _frameMs[i] = _stamps[i] == 0 || _stamps[i + 1] == 0 ? 0 : (_stamps[i + 1] - _stamps[i]) * TickMs;
+            for (int i = 0; i < n; i++) _intSum[i] += _frameMs[i];
+            if (_presentIdx < 0) _presentIdx = Array.IndexOf(_names, "TimeUpdate.WaitForLastPresentationAndUpdateTime");
+            LastPresentWaitMs = _presentIdx >= 0 ? (float)_frameMs[_presentIdx] : 0f;
+            _intFrames++;
             int gc = GC.CollectionCount(0);
             double wall = _lastEnd != 0 ? (now - _lastEnd) * TickMs : 0;
             if (wall > HitchMs)
             {
                 int h = _hitches % HitchCap;
                 _hT[h] = UnityEngine.Time.realtimeSinceStartup; _hFrame[h] = UnityEngine.Time.frameCount;
-                _hWall[h] = wall; _hLoop[h] = total; _hGc[h] = gc - _lastGc; _hBridge[h] = DebugBridge.LastPumpMs;
+                _hWall[h] = wall; _hLoop[h] = total; _hGc[h] = gc - _lastGc; _hBridge[h] = BridgeTiming.LastPumpMs;
                 for (int k = 0; k < 3; k++)
                 {
                     int best = -1;
@@ -152,7 +179,7 @@ namespace TLDRevamp
                 _hitches++;
             }
             _lastEnd = now; _lastGc = gc;
-            DebugBridge.LastPumpMs = 0;   // so a hitch frame's value is that frame's own bridge work
+            BridgeTiming.LastPumpMs = 0;   // so a hitch frame's value is that frame's own bridge work
             Array.Clear(_stamps, 0, _stamps.Length);
         }
 
@@ -172,11 +199,46 @@ namespace TLDRevamp
                 {
                     if (k > 0) sb.Append(',');
                     int i = _hTop[h, k];
-                    sb.Append('[').Append(Json.Str(i >= 0 ? _names[i] : "?")).Append(',').Append(_hTopMs[h, k].ToString("F1", ic)).Append(']');
+                    sb.Append('[').Append(TelemetryPrivacy.CodeStr(i >= 0 ? _names[i] : "?")).Append(',').Append(_hTopMs[h, k].ToString("F1", ic)).Append(']');
                 }
                 sb.Append("]}");
             }
             sb.Append(']');
+        }
+
+        /// The costliest phases per frame since the last call (telemetry ticks), then resets the interval.
+        internal static string IntervalJson(int top)
+        {
+            if (!_running) return "null";
+            long frames = Math.Max(1, _intFrames);
+            var sb = new StringBuilder("{\"frames\":").Append(_intFrames).Append(",\"top\":[");
+            bool first = true;
+            foreach (int i in Enumerable.Range(0, _names.Length).OrderByDescending(i => _intSum[i]).Take(top))
+            {
+                if (_intSum[i] <= 0) break;
+                if (!first) sb.Append(','); first = false;
+                sb.Append("{\"p\":").Append(TelemetryPrivacy.CodeStr(_names[i])).Append(",\"msPerFrame\":").Append(Json.Num(_intSum[i] / frames, "F4")).Append('}');
+            }
+            Array.Clear(_intSum, 0, _intSum.Length); _intFrames = 0;
+            return sb.Append("]}").ToString();
+        }
+
+        /// The last finished frame's three costliest phases (hitch lines).
+        internal static string LastFrameTop()
+        {
+            if (!_running) return null;
+            int a = -1, b = -1, c = -1;
+            for (int i = 0; i < _frameMs.Length; i++)
+            {
+                double v = _frameMs[i];
+                if (a < 0 || v > _frameMs[a]) { c = b; b = a; a = i; }
+                else if (b < 0 || v > _frameMs[b]) { c = b; b = i; }
+                else if (c < 0 || v > _frameMs[c]) c = i;
+            }
+            var sb = new StringBuilder("{");
+            foreach (int i in new[] { a, b, c })
+                if (i >= 0 && _frameMs[i] > 0) { if (sb.Length > 1) sb.Append(','); sb.Append(TelemetryPrivacy.CodeStr(_names[i])).Append(':').Append(Json.Num(_frameMs[i])); }
+            return sb.Append('}').ToString();
         }
 
         public static string Stop(int top)
@@ -184,7 +246,8 @@ namespace TLDRevamp
             if (!_running) return "{\"error\":\"not running\"}";
             PlayerLoop.SetPlayerLoop(_original);
             _running = false;
-            var idx = Enumerable.Range(0, _names.Length).OrderByDescending(i => _sumSlow[i]).Take(top);
+            LastPresentWaitMs = 0;
+            var idx = Enumerable.Range(0, _names.Length).OrderByDescending(i => Alloc ? _allocSum[i] : _sumSlow[i]).Take(top);
             var sb = new StringBuilder();
             sb.Append("{\"frames\":").Append(_frames).Append(",\"slowFrames\":").Append(_slowFrames)
               .Append(",\"slowThresholdMs\":").Append(SlowMs).Append(",\"phases\":[");
@@ -193,10 +256,12 @@ namespace TLDRevamp
             {
                 if (!first) sb.Append(',');
                 first = false;
-                sb.Append("{\"p\":").Append(Json.Str(_names[i]))
+                sb.Append("{\"p\":").Append(TelemetryPrivacy.CodeStr(_names[i]))
                   .Append(",\"avgMsAll\":").Append((_frames > 0 ? _sumAll[i] / _frames : 0).ToString("F3"))
                   .Append(",\"avgMsSlow\":").Append((_slowFrames > 0 ? _sumSlow[i] / _slowFrames : 0).ToString("F3"))
-                  .Append(",\"maxMs\":").Append(_max[i].ToString("F2")).Append('}');
+                  .Append(",\"maxMs\":").Append(_max[i].ToString("F2"));
+                if (Alloc) sb.Append(",\"kbPerFrame\":").Append((_frames > 0 ? _allocSum[i] / 1024.0 / _frames : 0).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+                sb.Append('}');
             }
             sb.Append(']');
             AppendHitches(sb);

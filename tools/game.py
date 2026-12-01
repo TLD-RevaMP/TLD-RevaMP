@@ -2,7 +2,7 @@
 """Hands-off game control for automated testing.
 
   tools/game.py status              is the game running / bridge up / in a world?
-  tools/game.py launch              start the game through Steam and wait for the mod's bridge
+  tools/game.py launch              start an isolated hidden test copy and verify its bridge
   tools/game.py quit                quit cleanly (Application.Quit), kill only if it hangs
   tools/game.py newgame [seed]      from the main menu: start a new game with a fixed seed, wait for the world
   tools/game.py cycle [seed]        build + deploy the mod, quit, launch, new seeded game (one iteration)
@@ -38,19 +38,21 @@ def sh(cmd, **kw):
 
 
 def running():
-    # [.]: the pattern must not match the shell running it (a plain one matched a test's own shell and killed it, 10-08)
-    return sh("pgrep -f 'TheLongDrive[.]exe'").returncode == 0
+    import launchguard
+    # A game that is quitting (the last test's) changes its Wine processes for a few seconds, and the guard refuses
+    # the status of processes that don't match the lease: wait that out instead of failing the next test at its start.
+    deadline = time.monotonic() + 30
+    while True:
+        try:
+            return launchguard.run(launchguard.specification(bool(REMOTE)), "status", REMOTE).get("running", False)
+        except RuntimeError as e:
+            if "changed PID/start identity" not in str(e) or time.monotonic() > deadline: raise
+            time.sleep(2)
 
 
 def wait_launcher_gone(timeout=30):
-    """Steam's launch wrapper of the last run (reaper / pressure-vessel, "AppId=1017180") can outlive the game by a few
-    seconds; a launch inside that window came up and died at once (4 times on 10-08, both machines: the log ends after
-    the first frames, no error). Wait for it to go."""
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if sh(f"pgrep -f 'AppId[=]{APP_ID}'").returncode != 0: return
-        time.sleep(1)
-    print("!! the last launch's Steam wrapper is still there after", timeout, "s")
+    if running():
+        raise RuntimeError("owned game still running; no shared Steam-wrapper polling")
 
 
 # The game build the mod's patches were last verified on. A Steam update of the beta replaces Assembly-CSharp.dll under
@@ -64,15 +66,16 @@ def game_build():
     """The target machine's game build: sha256 of the game's script DLLs and Steam's build id (None when unreadable)."""
     g = RGAME if REMOTE else str(tldenv.GAME_DIR)
     managed = f'{g}/TheLongDrive_Data/Managed'
+    # Steam's build id: its appmanifest next to the library, or a copy's copy.json (tools/installs: <copy>/game)
     r = sh(" ; ".join(f'sha256sum "{managed}/{d}"' for d in GAME_DLLS) +
-           f' ; grep -m1 \'"buildid"\' "{g}/../../appmanifest_{APP_ID}.acf"')
+           f' ; cat "{g}/../../appmanifest_{APP_ID}.acf" 2>/dev/null | grep -m1 \'"buildid"\' || grep -m1 \'"GameBuildId"\' "{g}/../copy.json"')
     out = {"buildid": None}
     for line in r.stdout.splitlines():
         parts = line.split()
         if len(parts) >= 2 and parts[-1].endswith(GAME_DLLS):
             out[next(d for d in GAME_DLLS if parts[-1].endswith(d))] = parts[0]
-        elif '"buildid"' in line and len(parts) >= 2:
-            out["buildid"] = parts[-1].strip('"')
+        elif ('"buildid"' in line or '"GameBuildId"' in line) and len(parts) >= 2:
+            out["buildid"] = parts[-1].strip('",')
     return out
 
 
@@ -122,7 +125,9 @@ def bridge_up():
 
 def backup_saves():
     if REMOTE:
-        name = f"saves-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+        # "-second": with both test games on one account and machine (TLD_JOIN=ip) the two backups of one second were the
+        # same folder, and the second's copy failed (FileExistsError, deathsync/aimp 2026-11-11)
+        name = f"saves-{datetime.datetime.now():%Y%m%d-%H%M%S}-second"
         r = sh(f'set -e; B="$HOME/tld-revamp-backups/{name}"; mkdir -p "$B"; '
                f'[ -d "{RDOCS}/Saves" ] && cp -a "{RDOCS}/Saves" "$B/Saves"; cp -a "{RDOCS}"/*.tldc "$B/" 2>/dev/null || true; echo "$B"')
         if r.returncode != 0: sys.exit("remote save backup failed: " + r.stderr)
@@ -153,9 +158,15 @@ def restore_autosaves(backup):
         shutil.copy2(src / name, SAVES / name)
 
 
+def require_test_identity():
+    import launchguard
+    return launchguard.run(launchguard.specification(bool(REMOTE)), "identity", REMOTE)
+
+
 class ProtectedSession:
     """with ProtectedSession(): ... → saves backed up on entry, autosave slots restored on exit (always)."""
     def __enter__(self):
+        require_test_identity()
         self.backup = backup_saves()
         print("saves backed up to", self.backup)
         return self
@@ -166,92 +177,128 @@ class ProtectedSession:
         return False
 
 
-def prefix_launch_cmd(args=()):
-    """The shell command that starts the game through Proton in the tests' own prefix (tldenv.TEST_COMPAT), the way
-    Steam's launch does it (Steam Linux Runtime entry point → proton waitforexitandrun), or None without one."""
-    if REMOTE:
-        compat, steam, gdir, proton, slr = tldenv.REMOTE_TEST_COMPAT, tldenv.REMOTE_STEAM, RGAME, tldenv.REMOTE_PROTON, tldenv.REMOTE_SLR
-    else:
-        compat, steam, gdir, proton, slr = tldenv.TEST_COMPAT, str(tldenv.STEAM), str(tldenv.GAME_DIR), str(tldenv.PROTON), str(tldenv.SLR)
-    if not compat: return None
-    q = tldenv.remote_quote
-    env = {"STEAM_COMPAT_DATA_PATH": compat, "STEAM_COMPAT_CLIENT_INSTALL_PATH": steam, "STEAM_COMPAT_INSTALL_PATH": gdir,
-           "STEAM_COMPAT_APP_ID": APP_ID, "SteamAppId": APP_ID, "SteamGameId": APP_ID, "STEAM_COMPAT_LIBRARY_PATHS": steam + "/steamapps",
-           "STEAM_COMPAT_TOOL_PATHS": proton + ":" + slr, "STEAM_COMPAT_MOUNTS": f"{steam}/steamapps/common/Steamworks Shared:{proton}:{slr}",
-           "STEAM_COMPAT_FLAGS": "search-cwd", "STEAM_COMPAT_PROTON": "1", "STEAM_COMPAT_SHADER_PATH": f"{steam}/steamapps/shadercache/{APP_ID}",
-           "SteamClientLaunch": "1", "SteamEnv": "1", "SteamOverlayGameId": APP_ID,
-           "WINEDLLOVERRIDES": "winhttp=n,b"}   # winhttp: BepInEx's doorstop
-    extra = " ".join(q(a) for a in args)
-    # only the game in the background ({ … & }): `a && b &` backgrounds the whole list, and the shell running it (ssh's,
-    # or ours with captured output) then waits for the game
-    # the desktop session's display and bus, taken from the running Steam client (an ssh shell has none: the game sat
-    # before its first frame, 0 s CPU)
-    session = ('S=$(pgrep -xo steam) && export $(tr "\\0" "\\n" < /proc/$S/environ | grep -E '
-               '"^(DISPLAY|WAYLAND_DISPLAY|XDG_RUNTIME_DIR|XAUTHORITY|DBUS_SESSION_BUS_ADDRESS|XDG_SESSION_TYPE|XDG_CURRENT_DESKTOP)=" | xargs); ')
-    return (session + f'mkdir -p {q(compat)} && cd {q(gdir)} && {{ nohup setsid env ' + " ".join(f"{k}={q(v)}" for k, v in env.items()) +
-            f' {q(slr + "/_v2-entry-point")} --verb=waitforexitandrun -- {q(proton + "/proton")} waitforexitandrun {q(gdir + "/TheLongDrive.exe")} {extra}'
-            f' >{q(compat + "/launch.log")} 2>&1 < /dev/null & }}')
+def prefix_launch_cmd(args=(), compat=None, game_dir=None, port=None):
+    """Return only the target-side guarded launcher, including every prefix override caller."""
+    import launchguard
+    if compat is not None and game_dir is None:
+        raise RuntimeError("a prefix override requires its own explicit game directory and port")
+    if compat is not None and port is None:
+        raise RuntimeError("a prefix override requires its own explicit port")
+    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port)
+    spec["args"] = list(args)
+    return launchguard.command(spec, "launch")
 
 
-def start(args=()):
-    """Start the game (extra command-line args for it): in the tests' own Proton prefix when one is set, else by Steam."""
-    cmd = prefix_launch_cmd(args)
-    if cmd:
-        r = sh(cmd)
-        if r.returncode != 0: sys.exit(f"launch in the test prefix failed: {r.stderr.strip()[:300]}")
-    elif REMOTE:
-        sh("nohup setsid steam -applaunch " + APP_ID + "".join(" " + a for a in args) + " >/dev/null 2>&1 &")
-    else:
-        subprocess.Popen(["steam", "-applaunch", APP_ID, *args], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                         start_new_session=True)
+def start(args=(), admit_wait=300, cmd=None):
+    """The guarded launch. A refusal by this machine's admission broker for memory pressure is waited out (up to
+    admit_wait s), not failed: the broker clears its pause only after 60 s of healthy readings, and with no game
+    running nothing reads — each test of a tier failed in turn at its launch (2026-10-22, the desktop swapping while its
+    owner worked). Its status call is such a reading; a manual pause or a still unhealthy machine stays refused."""
+    deadline = time.monotonic() + admit_wait
+    while True:
+        result = sh(cmd or prefix_launch_cmd(args))   # cmd: another copy's own guarded launch (tools/thirdplayer.py)
+        if not result.returncode: return
+        try:
+            reason = json.loads(result.stdout).get("guard_error", "target unavailable")
+        except ValueError:
+            reason = "target unavailable"
+        if "admission broker refused" not in reason or time.monotonic() > deadline:
+            raise RuntimeError("guarded hidden launch refused: " + reason)
+        print("  the admission broker paused launches (memory pressure): waiting for it", flush=True)
+        if REMOTE:
+            # the laptop's own watcher feeds its broker; a pause right after a big test (30 min of bots) cost the next
+            # test its laptop (2026-10-22): try again until it clears
+            time.sleep(10); continue
+        try:
+            import testlaunch; broker = str(testlaunch.broker_path())
+        except Exception: broker = None
+        while time.monotonic() < deadline:
+            st = subprocess.run([broker, "status"], capture_output=True, text=True).stdout if broker else ""
+            if "paused" not in st.split("\n", 1)[0] and "manual" not in st: break
+            time.sleep(1)
+
+
+def follow_steam():
+    """When this machine's game is a copy (tools/installs: TLD_DIR=<copies>/test/game) and Steam has updated its own
+    game since, bring the copy's game files up to Steam's first, so the tests keep running the build Steam has (and the
+    second machine gets from Steam)."""
+    info = tldenv.GAME_DIR.parent / "copy.json"
+    if REMOTE or not info.exists(): return
+    try:
+        have = json.loads(info.read_text()).get("GameBuildId")
+        acf = (tldenv.STEAM / f"steamapps/appmanifest_{APP_ID}.acf").read_text()
+    except (OSError, ValueError): return
+    import re
+    m = re.search(r'"buildid"\s+"(\d+)"', acf)
+    if not m or m.group(1) == have: return
+    print(f"the copy {tldenv.GAME_DIR.parent.name} has game build {have}, Steam has {m.group(1)}: updating its game files")
+    r = subprocess.run(["dotnet", "run", "--project", str(ROOT / "tools/installs/Installs.Cli"), "-c", "Release", "--",
+                        "sync", tldenv.GAME_DIR.parent.name, "--root", str(tldenv.GAME_DIR.parent.parent)])
+    if r.returncode != 0: print("!! updating the copy's game files failed: the test runs the old game build")
 
 
 def launch(timeout=180):
+    import testdisplay
+    if running():
+        raise RuntimeError("already-running game refused; a bridge reply cannot authorize reuse")
     check_game_build()
-    if running() and bridge_up():
-        return
-    if not running(): wait_launcher_gone()
     start(())
-    t0 = time.time()
-    while time.time() - t0 < timeout:
-        if bridge_up():
-            time.sleep(3)
-            print(f"game up after {time.time() - t0:.0f}s")
+    t0 = time.monotonic()
+    last = "the bridge never answered"
+    while time.monotonic() - t0 < timeout:
+        try:
+            b = Bridge()
+        except (OSError, RuntimeError) as e:
+            last = "bridge: " + str(e)
+            time.sleep(2)
+            continue
+        profile = "remote" if REMOTE else "desktop"
+        try:
+            testdisplay.configure(b, profile)
+            testdisplay.check(testdisplay.verify(b, profile), profile)
             return
-        time.sleep(2)
-    sys.exit("game/bridge did not come up")
+        except RuntimeError as e:
+            last = str(e)
+            time.sleep(1)  # Bridge can start before menu/settings objects exist; never accept a partial profile.
+    kill_prefix()
+    raise RuntimeError("guarded game/bridge profile did not come up; no fallback (last: " + last + ")")
 
 
 def quit_game(timeout=60):
     if not running():
         return
-    try:
-        Bridge()("call UnityEngine.Application.Quit")
-    except Exception:
-        pass
-    t0 = time.time()
-    while time.time() - t0 < timeout:
+    # Bridge checks the lease, exact PID/start, listener, hidden window and dataPath before Quit.
+    Bridge()("call UnityEngine.Application.Quit")
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
         if not running():
-            print(f"game quit after {time.time() - t0:.0f}s")
-            # the next launch starts a new log: keep this session's (tests that restart a game mid-run need it)
-            sh(f'cp -f "{RGAME}/BepInEx/LogOutput.log" "{RGAME}/BepInEx/LogOutput.prev.log"')
-            time.sleep(3)  # let Steam notice
-            wait_launcher_gone()
             return
         time.sleep(1)
-    print("!! game did not quit cleanly; killing it")
-    sh("pkill -f 'TheLongDrive[.]exe'")
     kill_prefix()
-    time.sleep(5)
 
 
-def kill_prefix():
-    """Everything still running in the tests' own prefix (Proton's steam.exe, wineserver, the runtime): a game killed
-    alone left them, and the next launch in that prefix waited on the old wineserver for good."""
-    compat = tldenv.REMOTE_TEST_COMPAT if REMOTE else tldenv.TEST_COMPAT
-    if not compat: return
-    sh(f'C={tldenv.remote_quote(compat)}; for p in $(pgrep -u "$(id -u)"); do [ "$p" = "$$" ] && continue; '
-       'tr "\\0" "\\n" < /proc/$p/environ 2>/dev/null | grep -qE "^(STEAM_COMPAT_DATA_PATH|WINEPREFIX)=$C(/pfx)?/?$" && kill -9 $p; done; true')
+def kill_prefix(compat=None, game_dir=None, port=None):
+    """Signal only exact leased PID/start identities on the selected machine; no name/regex kills."""
+    import launchguard
+    if compat is not None and (game_dir is None or port is None):
+        raise RuntimeError("cleanup override requires game directory, prefix and port")
+    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port)
+    # Right after a quit, Wine's processes are still exiting: one can change identity between the guard's check and its
+    # signal, and the guard refuses rather than signal a PID it can no longer prove. Asking again once they are gone is safe.
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            return launchguard.run(spec, "cleanup", REMOTE)
+        except RuntimeError as e:
+            if not ("identity changed" in str(e) or "No such process" in str(e)) or time.monotonic() > deadline: raise
+            time.sleep(1)
+
+
+def verify_profile(bridge):
+    import testdisplay
+    profile = "remote" if REMOTE else "desktop"
+    testdisplay.configure(bridge, profile)
+    return testdisplay.check(testdisplay.verify(bridge, profile), profile)
 
 
 def wait_world(seed, timeout=180):
@@ -267,8 +314,9 @@ def wait_world(seed, timeout=180):
                     # Test worlds must not autosave (also restored at file level by ProtectedSession). Runtime-only mod
                     # flag: never touch the player's own BAutoSave setting (the game persists it when the settings menu
                     # closes; that turned the player's autosave off on 2026-09-25).
-                    b("set TLDRevamp.TestSafety.BlockAutoSave True")
+                    b("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
                     time.sleep(10)
+                    verify_profile(b)
                     return b
         except Exception:
             pass
@@ -290,8 +338,9 @@ def loadsave(name, timeout=180):
             if b("get DataFromMenuScript.s.mainmenu")["value"] is False and b("get mainscript.s.player")["value"] is not None:
                 pos = vec(b("get mainscript.s.player.transform.position")["value"])
                 if b(f"ground {pos[0]} {pos[2]}")["hit"]:
-                    b("set TLDRevamp.TestSafety.BlockAutoSave True")
+                    b("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
                     time.sleep(10)  # let the surroundings and items finish loading
+                    verify_profile(b)
                     return b
         except Exception:
             pass
@@ -321,16 +370,29 @@ def plugin_dll():
 
 # the multiplayer API other mods reference: TLDRevamp.dll needs it next to it
 MP_API_DLL = ROOT / "src/TLDRevamp.Multiplayer/bin/Release/netstandard2.1/TLDRevamp.Multiplayer.dll"
-APPROVED_MODS = ROOT / "packaging/approved-mods.txt"   # ships next to TLDRevamp.dll (mods joiners may download)
-# the example mods (src/Mods): deployed only when a test names them (TLD_TEST_MODS=CarTrailer,HeadUnit), and removed
-# from the game otherwise, so no other test runs with them
-EXAMPLE_MODS = ("CarTrailer", "HeadUnit")
+# BepInEx runs this patcher before loading the game; deploy the exact preloader that was built.
+PRELOADER_DLL = ROOT / "src/TLDRevamp.Preloader/bin/Release/netstandard2.1/TLDRevamp.Preloader.dll"
+# the example mods: deployed only when a test names them (TLD_TEST_MODS=CarTrailer,HeadUnit,TrailerHitches), and removed
+# from the game otherwise, so no other test runs with them. They live in TLD-Mods (tldenv.MODS_REPO, mods/<Mod>); ApiProbe,
+# the mod API test mod (tools/modapi2.py, never shipped), is in this repository (src/Mods/ApiProbe).
+EXAMPLE_MODS = ("CarTrailer", "HeadUnit", "ApiProbe", "TrailerHitches", "TvBrowser", "RoadEnd")
 def test_mods():
     return [m for m in os.environ.get("TLD_TEST_MODS", "").split(",") if m in EXAMPLE_MODS]
 
+def mod_project(m):
+    return ROOT / "src/Mods/ApiProbe/ApiProbe.csproj" if m == "ApiProbe" else tldenv.MODS_REPO / f"mods/{m}/{m}.csproj"
+
 def build_test_mods():
-    for m in test_mods():
-        r = subprocess.run(["dotnet", "build", str(ROOT / f"src/Mods/{m}/{m}.csproj"), "-c", "Release", "-nologo", "-v", "q"], capture_output=True, text=True)
+    mods = test_mods()
+    if not mods: return
+    # the TLD-Mods projects build against this tree's multiplayer API (-p:MpApi) and the game's assemblies (-p:GameDir)
+    run = lambda project, *extra: subprocess.run(["dotnet", "build", str(project), "-c", "Release", "-nologo", "-v", "q", *extra],
+                                                 capture_output=True, text=True)
+    r = run(ROOT / "src/TLDRevamp.Multiplayer/TLDRevamp.Multiplayer.csproj")
+    if r.returncode != 0 or "0 Error(s)" not in r.stdout: print(r.stdout[-1500:]); sys.exit("building TLDRevamp.Multiplayer failed")
+    for m in mods:
+        if not mod_project(m).is_file(): sys.exit(f"{mod_project(m)} not found: set TLD_MODS_DIR to a TLD-Mods checkout (tools/local.env.example)")
+        r = run(mod_project(m), f"-p:MpApi={MP_API_DLL}", f"-p:GameDir={tldenv.GAME_DIR}")
         if r.returncode != 0 or "0 Error(s)" not in r.stdout: print(r.stdout[-1500:]); sys.exit(f"building {m} failed")
 
 def local_mods(g=None):
@@ -341,10 +403,11 @@ def local_mods(g=None):
         if m in test_mods(): md.mkdir(parents=True, exist_ok=True); shutil.copy2(mod_dll(m), md / f"{m}.dll")
         elif md.exists(): shutil.rmtree(md)
 
-def mod_dll(m): return ROOT / f"src/Mods/{m}/bin/Release/netstandard2.1/{m}.dll"
+def mod_dll(m): return mod_project(m).parent / f"bin/Release/netstandard2.1/{m}.dll"
 
 
 def build():
+    require_test_identity()
     build_test_mods()
     r = subprocess.run([str(ROOT / "tools/build.sh")], capture_output=True, text=True)
     if r.returncode != 0 or "0 Error(s)" not in r.stdout:
@@ -358,11 +421,20 @@ def build():
 
 def deploy_local():
     """Copy the already-built plugin into this machine's game (never under a running game) and turn the bridge on."""
+    require_test_identity()
     if running(): quit_game()
+    if not PRELOADER_DLL.exists():
+        raise RuntimeError("built preloader missing; build the preloader before deploy")
     g = tldenv.GAME_DIR
     dst = g / "BepInEx/plugins/TLDRevamp"; dst.mkdir(parents=True, exist_ok=True)
-    for f in (plugin_dll(), MP_API_DLL, APPROVED_MODS, ROOT / "src/TLDLoaderShim/bin/Release/netstandard2.1/TLDLoader.dll"):
+    for f in (plugin_dll(), MP_API_DLL, ROOT / "src/TLDLoaderShim/bin/Release/netstandard2.1/TLDLoader.dll"):
         if f.exists(): shutil.copy2(f, dst / f.name)
+    preloader_dir = g / "BepInEx/patchers/TLDRevamp"
+    preloader_dir.mkdir(parents=True, exist_ok=True)
+    shutil.copy2(PRELOADER_DLL, preloader_dir / PRELOADER_DLL.name)
+    mods = sorted((ROOT / "thirdparty/TLDLoaderMods").glob("*.dll"))   # as build.sh: third-party TLDLoader mods (not in git)
+    if mods: (g / "BepInEx/TLDLoaderMods").mkdir(parents=True, exist_ok=True)
+    for m in mods: shutil.copy2(m, g / "BepInEx/TLDLoaderMods" / m.name)
     local_mods(g)
     cfg = g / "BepInEx/config/tldrevamp.core.cfg"
     txt = cfg.read_text() if cfg.exists() else ""
@@ -374,12 +446,18 @@ def deploy_local():
 
 def deploy():
     """Copy the built plugin to TLD_REMOTE (the game there must be restarted to load it)."""
+    require_test_identity()
+    if not PRELOADER_DLL.exists():
+        raise RuntimeError("built preloader missing; build the preloader before deploy")
     dll = plugin_dll()
     remote_dir = tldenv.rsync_path(RGAME) + "/BepInEx/plugins/TLDRevamp/"
     stub = ROOT / "src/TLDLoaderShim/bin/Release/netstandard2.1/TLDLoader.dll"
-    files = [str(dll)] + [str(f) for f in (stub, MP_API_DLL, APPROVED_MODS) if f.exists()]
+    files = [str(dll)] + [str(f) for f in (stub, MP_API_DLL) if f.exists()]
     r = subprocess.run(["rsync", "-a", "-s", "-e", " ".join(ssh_base()[:-1])] + files + [f"{REMOTE}:{remote_dir}"], capture_output=True, text=True)
     if r.returncode != 0: sys.exit("deploy to " + REMOTE + " failed: " + r.stderr)
+    patcher_dir = remote_dir.replace("plugins/TLDRevamp/", "patchers/TLDRevamp/")
+    r = subprocess.run(["rsync", "-a", "-s", "--mkpath", "-e", " ".join(ssh_base()[:-1]), str(PRELOADER_DLL), f"{REMOTE}:{patcher_dir}"], capture_output=True, text=True)
+    if r.returncode != 0: sys.exit("deploying preloader to " + REMOTE + " failed: " + r.stderr)
     mods = sorted((ROOT / "thirdparty/TLDLoaderMods").glob("*.dll"))   # third-party TLDLoader mods (not in git)
     if mods:
         mods_dir = remote_dir.replace("BepInEx/plugins/TLDRevamp/", "BepInEx/TLDLoaderMods/")

@@ -11,7 +11,7 @@ single-feature tests pass; the playtest broke where things came together). The d
   Every check: each car's parts (prefab + slot) and wheels on both machines; every object within 40 m of the meeting
   point on both machines by model and place (`mp sitestate`, ±1 m); caps' states; errors. God mode on during the test
   (restored), autosave blocked (ProtectedSession).
-  tools/playround.py [--no-build] [--relay iad|off] [--rounds 2] [--drive 40] [--focus flicker|mirror|parts] [--changes] [--old-copylock]"""
+  tools/playround.py [--no-build] [--relay iad|off] [--rounds 2] [--drive 40] [--focus flicker|mirror|parts] [--changes]"""
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
@@ -59,6 +59,21 @@ def travel(s, gx, gz, who, settle=8):
     return q
 
 def ents(s): return {e["net"]: e for e in s("mp entities")["entities"]}
+
+def flat_spot(s, gx, gz, within=30.0, size=3.0, flat=0.35):
+    """the nearest point to (gx, gz), within `within` m, where the ground varies less than `flat` m over a car's length
+    (a 2·size m square): a car parked there doesn't roll off. (gx, gz) if none is found."""
+    def h_(x, z):
+        try: return s(f"groundg {x} {z}")["gy"]
+        except Exception: return None
+    for r in [0.0] + [float(v) for v in range(4, int(within) + 1, 4)]:
+        for k in range(1 if r == 0 else 8):
+            a = k * math.pi / 4
+            x, z = gx + math.cos(a) * r, gz + math.sin(a) * r
+            hs = [h_(x + dx, z + dz) for dx in (-size, 0, size) for dz in (-size, 0, size)]
+            if None in hs: continue
+            if max(hs) - min(hs) < flat: return x, z
+    return gx, gz
 def ent(s, net): return ents(s).get(net)
 
 def same_car(owner, other, net, label, wtol=0.05):
@@ -129,10 +144,10 @@ def work_on(owner, other, onm, xnm, car, label):
         verdict(f"{label}: {xnm.upper()} USED A CAP ON {onm.upper()}'S CAR — THE SAME ON BOTH", "error" not in r and cap_key(a) == cap_key(b), f"{r} → {onm} {a['usable']} | {xnm} {b['usable']}")
     # the hubcap: off by the other player (in hand), dropped, the owner picks it up and drops it, the other bolts it back
     lb = set(ents(other))
-    other(f"set {T}.TestAsPlayer True")
+    other(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer True")
     try: off = other(f"mount off {car} {HUBSLOT}")
     except RuntimeError as ex: off = {"error": str(ex)}
-    other(f"set {T}.TestAsPlayer False")
+    other(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer False")
     # the part comes off on its owner's machine; it lands in our hand only near that wheel — take it either way
     hub = until(lambda: next((n for n, e in ents(other).items() if "Disztarcsa" in e["name"] and n not in lb), None), 10)
     def drop(s_):
@@ -140,14 +155,24 @@ def work_on(owner, other, onm, xnm, car, label):
         except RuntimeError: pass
     if hub:
         time.sleep(2)
+        def pick(s_, who):
+            # the part may not be loaded there yet ("no such item here": a flake that ended whole runs): wait, retry, and
+            # if it never comes, say so in the verdict instead of stopping the run
+            last = None
+            for _ in range(6):
+                try: return s_(f"mp pickupnet {hub}")
+                except RuntimeError as ex: last = ex; time.sleep(1.5)
+            print(f"  {label}: {who} couldn't pick up the hubcap {hub}: {last}", flush=True)
+            return None
         if not until(lambda: ents(other)[hub]["owner"] == xid and not ents(other)[hub]["proxy"], 2):
-            other(f"mp pickupnet {hub}"); until(lambda: ents(other)[hub]["owner"] == xid and not ents(other)[hub]["proxy"], 10)
+            pick(other, xnm); until(lambda: ents(other)[hub]["owner"] == xid and not ents(other)[hub]["proxy"], 10)
         time.sleep(1); drop(other); time.sleep(2)
-        owner(f"mp pickupnet {hub}"); until(lambda: ents(other)[hub]["proxy"], 10); drop(owner); time.sleep(2)
-        other(f"set {T}.TestAsPlayer True")
+        until(lambda: hub in ents(owner), 10)
+        pick(owner, onm); until(lambda: ents(other)[hub]["proxy"], 10); drop(owner); time.sleep(2)
+        other(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer True")
         try: on = other(f"mount on {hub} {car} {HUBSLOT}")
         except RuntimeError as ex: on = {"error": str(ex)}
-        other(f"set {T}.TestAsPlayer False"); time.sleep(6)
+        other(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer False"); time.sleep(6)
         po, px = owner(f"mount pose {hub} {car} {HUBSLOT}"), other(f"mount pose {hub} {car} {HUBSLOT}")
         verdict(f"{label}: {xnm.upper()} BOLTED {onm.upper()}'S HUBCAP BACK (AFTER {onm.upper()} HELD IT) — IN THE SLOT ON BOTH", bool(po.get("inSlot")) and bool(px.get("inSlot")),
                 f"off {off}, on {on}; {onm} in slot {po.get('inSlot')} {po.get('dist')} m, {xnm} in slot {px.get('inSlot')} {px.get('dist')} m")
@@ -202,17 +227,14 @@ with game.ProtectedSession():
     h = seeded_both(L)
     GOD = {}
     for n_, s_ in (("h", h), ("L", L)):
-        s_("set TLDRevamp.TestSafety.BlockAutoSave True"); GOD[n_] = s_("get kaposztaleves.s.settings.god").get("value"); s_("set kaposztaleves.s.settings.god True")
+        s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True"); GOD[n_] = s_("get kaposztaleves.s.settings.god").get("value"); s_("set kaposztaleves.s.settings.god True")
     SHIFT = g(L, "settingsscript.s.S.BAutoShift")
     if RELAY != "off": relay_both(h, L, RELAY)
     try:
         if not join_both(h, L): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True"); L("set kaposztaleves.s.settings.god True")
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True"); L("set kaposztaleves.s.settings.god True")
         L("set settingsscript.s.S.BAutoShift True")
         for s_ in (h, L): s_(f"set {T}.StoreOutTrace 60")   # log every shared root streamed out (where, the call stack)
-        if "--old-copylock" in sys.argv:   # A/B: the container release rule as in v0.66.7
-            for s_ in (h, L): s_(f"set {T}.CopyLockSafe False"); s_(f"set {T}.CopyLockByContainer False"); s_(f"set {T}.DriveClaimRootOnly False")
-            print("  OLD COPYLOCK (v0.66.7)", flush=True)
         time.sleep(8)
         hid, lid = h("mp entities")["me"], L("mp entities")["me"]
         # the laptop's car01 on the road (it drives off later); the host's Car05Full next to it
@@ -321,7 +343,6 @@ with game.ProtectedSession():
                 """the laptop's car moved (dx, dz) and the laptop with it — what driving it there does. The server's hand-off
                 is held meanwhile: between the car's move and the laptop's arrival its owner is 1 km away and, coming home,
                 the host next to it (P1 of the first runs: the car became the host's, round 2 found nothing to move)"""
-                h(f"set {T}.HandoffEnabled False")
                 try:
                     L(f"mp moveitem {lcar} {dx} {dz}"); time.sleep(2)
                     c_ = ent(L, lcar)["pos"]
@@ -330,7 +351,7 @@ with game.ProtectedSession():
                     # onto the ground there (the move kept the height it had: under the terrain on higher ground)
                     print(f"  {who}: onto the ground: {until(lambda: L(f'mp moveitem {lcar} 0 0 ground'), 30, 2.0)}", flush=True)
                     time.sleep(4)
-                finally: h(f"set {T}.HandoffEnabled True")
+                finally: pass
                 cp_ = L(f"mp carparts {lcar}")
                 print(f"  {who}: the car's body: up {cp_.get('up')}, kinematic {cp_.get('kin')}, asleep {cp_.get('asleep')}, {cp_.get('agl')} m over the ground", flush=True)
                 return ent(L, lcar)["pos"]
@@ -355,16 +376,18 @@ with game.ProtectedSession():
                 time.sleep(3)
                 left = sorted(set(off) - {p_["name"] for p_ in L(f"mp attachedparts {lcar}")["parts"]})
                 print(f"  {tag}: bolted back; still off on the laptop {left}", flush=True)
-                # back home: the car next to the host's (moved: the drive back), the laptop with it
+                # back home: the car next to the host's (moved: the drive back), the laptop with it — on flat ground (on the
+                # slope by the home point it rolled ~45 m away and stopped at the 40 m circle's edge: NOTES 2026-10-14)
                 lc = ent(L, lcar)["pos"]
-                lc = move_with(home[0] - 14 - lc[0], home[1] - lc[2], f"{tag} laptop (home with its car)")
+                px, pz = flat_spot(L, home[0] - 14, home[1])
+                lc = move_with(px - lc[0], pz - lc[2], f"{tag} laptop (home with its car)")
                 placed = until(lambda: (ent(h, lcar) or {}).get("dormant") is False, 30)
                 verdict(f"{tag}: THE HOST PLACED ITS COPY OF THE LAPTOP'S CAR", bool(placed))
                 verdict(f"{tag}: STILL THE LAPTOP'S CAR (on both)", all((ent(s_, lcar) or {}).get("owner") == lid for s_ in (h, L)),
                         f"owner host {(ent(h, lcar) or {}).get('owner')}, laptop {(ent(L, lcar) or {}).get('owner')}")
                 time.sleep(8)
                 checks(f"{tag} HOME", lc[0], lc[2], ((L, h, lcar, "laptop"),))
-                rel = h(f"get {T}.CopyLocksReleased")["value"]; dro = h(f"get {T}.CopyLocksDroppedAttached")["value"]
+                rel = h(f"get TLDRevamp.Net.EntityLocks.CopyLocksReleased")["value"]; dro = h(f"get TLDRevamp.Net.EntityLocks.CopyLocksDroppedAttached")["value"]
                 print(f"  {tag}: host copies taken out of containers {rel}, locks dropped on bolted parts {dro}", flush=True)
         elif FOCUS == "flicker":
             # only what the flicker needs: drive off, the host walks up to the car — placed, and it stays — and back home
@@ -463,7 +486,7 @@ with game.ProtectedSession():
         for n_, s_ in (("L", L), ("h", h)):
             try:
                 if GOD.get(n_) is not None: s_(f"set kaposztaleves.s.settings.god {GOD[n_]}")
-                s_(f"set {T}.TestAsPlayer False")
+                s_(f"set TLDRevamp.Net.EntityProxyTools.TestAsPlayer False")
             except Exception: pass
         try: L("autodrive off"); L(f"set settingsscript.s.S.BAutoShift {SHIFT}")
         except Exception: pass

@@ -33,6 +33,14 @@ namespace TLDRevamp.Net
         /// teleport detection, and the most a sent velocity may be (extrapolation, Hermite tangents): 150 m/s = 540 km/h
         public float SnapBaseM = 100f, SnapSpeed = 150f;
         public static long Snaps, VelClamped;
+        /// Object copies (Add's snapJumps): a jump between two states that the owner's own sent velocities cannot cover is
+        /// a placement, not motion (put into a car, dropped from the inventory): the copy is put there, not driven there.
+        /// Driven there, the kinematic copy swept through what lay between — carload.py: the passenger's jerry can put
+        /// into the bed of the host's parked car glided ~4.8 m through the car's side in a state interval and threw the car
+        /// 118 m at 24 m/s. Covered: JumpBaseM plus JumpSpeedFactor x the faster state's speed over the gap, plus
+        /// JumpAccel over at most JumpAccelS of it.
+        public static float JumpBaseM = 0.5f, JumpSpeedFactor = 1.5f, JumpAccel = 20f, JumpAccelS = 0.25f;
+        public static long JumpSnaps;
         /// The display only runs while something shows the object (Evaluate). A copy the game streamed out (dormant), a
         /// player sitting in a car, a part riding its car: states keep coming but nobody evaluates — before v0.66.2 each
         /// was still "absorbed" against the frozen display time, the offset summed up to the whole way the object went
@@ -40,12 +48,35 @@ namespace TLDRevamp.Net
         /// (playtest 2026-10-09: cars desynced when players met again; "copy sweep stopped: 110, 93, 79, 67, 57 m").
         /// Now a display idle longer than IdleS starts anew at the next Evaluate, and an offset bigger than MaxBlendM is
         /// a jump (snap) — blending only hides small corrections.
-        public static bool FreshAfterIdle = true;   // A/B: false = before v0.66.2
+        /// A/B: false = every gap up to 0.5 s counts as the send interval (before 0.69.2), also a nearly still object's.
+        public static bool GapsMovingOnly = true;
+        public static float MovingGapSpeed = 0.25f;
+        /// A/B: false = a pause before an object moves again counts as the send interval (before 0.69.2).
+        public static bool IgnorePauses = true;
+        public static float PauseGapFactor = 2f;
+        /// A/B: false = the longest recent gap is the interval and the delay falls 2 % of an interval per state (before 0.69.2).
+        public static bool TypicalInterval = true;
+        public static float MinInterval = 0.01f, RecoverShare = 0.15f;
+        public static float CatchUpRate = 4f, CatchUpS = 0.4f;
+        private float _target;
+        private double _catchUntil = double.NegativeInfinity;
+        /// Let go: stop replaying the held part. The delay drops to what the stream needs now, and the display catches up.
+        public void CatchUp(double now)
+        {
+            if (_target <= 0f) return;
+            if (_delay > _target) _delay = _target;
+            _catchUntil = now + CatchUpS;
+        }
         public static float IdleS = 0.5f, MaxBlendM = 25f;
         public static long IdleRestarts, BigCorrSnaps;
         private double _lastEval = double.NegativeInfinity;
         /// set when the curve restarted at a teleport; the copy mover takes it (TakeSnap) and moves the body there at once
         private bool _snapped;
+        internal float TelemetryCorrection { get; private set; }
+        internal bool TelemetrySnap { get; private set; }
+        internal bool TelemetryAccepted { get; private set; }
+        internal int TelemetryMode { get; private set; }
+        private bool _telemetrySnapFrame;
         public bool TakeSnap() { bool v = _snapped; _snapped = false; return v; }
 
         private readonly List<Sample> _buf = new List<Sample>(64);
@@ -54,6 +85,7 @@ namespace TLDRevamp.Net
         // the display has to run that far behind, or it extrapolates most of the time and corrects at every state
         private readonly float[] _gaps = new float[8];
         private int _gapN;
+        private readonly float[] _sorted = new float[8];
         public float Interval { get; private set; } = 1f / Protocol.StateHz;
         private readonly List<double> _tmp = new List<double>(64);
         private double _base = double.MaxValue;
@@ -73,7 +105,7 @@ namespace TLDRevamp.Net
         public float DelayMs => _delay * 1000f;
         public float JitterMs { get; private set; }
         public double RenderTime => _renderT;
-        /// Shown this much further back than its own delay asks (Entities.LinkedDelay: copies joined to each other —
+        /// Shown this much further back than its own delay asks (copies joined to each other —
         /// a trailer and the car towing it, a car on a bed — are shown at the same moment of their owner's time).
         public double Hold;
         /// The owner time this copy's own delay would show at local time `now` (before Hold).
@@ -91,36 +123,106 @@ namespace TLDRevamp.Net
                    ",\"latDevMs\":[" + lat + "],\"gapsMs\":[" + gaps + "]}";
         }
 
-        public Vector3d LastPos => _buf.Count > 0 ? _buf[_buf.Count - 1].Pos : default;   // diagnostics (mp entities)
-        public Quaternion LastRot => _buf.Count > 0 ? _buf[_buf.Count - 1].Rot : Quaternion.identity;
-
-        public void Add(Sample s, double arrival)
+        /// Diagnostics (`mp copystate <net>`): the shown time against the newest state (owner clock, s) and that state's velocity.
+        public string StateJson(double now)
         {
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            if (_buf.Count == 0) return "{\"ready\":false}";
+            var s = _buf[_buf.Count - 1];
+            return "{\"ready\":true,\"n\":" + _buf.Count + ",\"renderT\":" + _renderT.ToString("F3", ic) + ",\"newestT\":" + s.T.ToString("F3", ic) +
+                   ",\"ownerNow\":" + (_base == double.MaxValue ? "null" : (now - _base).ToString("F3", ic)) + ",\"aheadMs\":" + AheadMs.ToString("F0", ic) +
+                   ",\"extrap\":" + (Extrapolating ? "true" : "false") + ",\"corrCm\":" + CorrCm.ToString("F0", ic) + ",\"delayMs\":" + DelayMs.ToString("F0", ic) +
+                   ",\"hold\":" + Hold.ToString("F3", ic) + ",\"maxCoast\":" + MaxCoast.ToString("F2", ic) +
+                   ",\"newestVel\":[" + s.Vel.x.ToString("F2", ic) + "," + s.Vel.y.ToString("F2", ic) + "," + s.Vel.z.ToString("F2", ic) + "]" +
+                   ",\"newestPos\":[" + s.Pos.x.ToString("F2", ic) + "," + s.Pos.y.ToString("F2", ic) + "," + s.Pos.z.ToString("F2", ic) + "]}";
+        }
+
+        public Vector3d LastPos => _buf.Count > 0 ? _buf[_buf.Count - 1].Pos : default;   // diagnostics (mp entities)
+        /// The newest sample carried forward to the owner's present (its clock here: now - base) at its velocity, at most
+        /// MaxExtrapolate: where the owner has it now, as near as this machine can know (a takeover starts there).
+        public bool Newest(double now, out Vector3d pos, out Quaternion rot, out Vector3 vel)
+        {
+            pos = default; rot = Quaternion.identity; vel = default;
+            if (_buf.Count == 0 || _base == double.MaxValue) return false;
+            var s = _buf[_buf.Count - 1];
+            double ahead = Math.Max(0.0, Math.Min(MaxExtrapolate, now - _base - s.T));
+            pos = new Vector3d(s.Pos.x + s.Vel.x * ahead, s.Pos.y + s.Vel.y * ahead, s.Pos.z + s.Vel.z * ahead);
+            rot = s.Rot; vel = s.Vel;
+            return true;
+        }
+        /// How old the newest sample is in the owner's time (Newest carries it forward by this, capped): infinite with none.
+        public double NewestAgeS(double now) => _buf.Count == 0 || _base == double.MaxValue ? double.PositiveInfinity : Math.Max(0.0, now - _base - _buf[_buf.Count - 1].T);
+        public Quaternion LastRot => _buf.Count > 0 ? _buf[_buf.Count - 1].Rot : Quaternion.identity;
+        internal bool LastPoseChanged => _buf.Count > 1 &&
+            ((_buf[_buf.Count - 1].Pos - _buf[_buf.Count - 2].Pos).sqrMagnitude > .0001 ||
+             Quaternion.Angle(_buf[_buf.Count - 1].Rot, _buf[_buf.Count - 2].Rot) > .3f);
+
+        public void Add(Sample s, double arrival, bool snapJumps = false)
+        {
+            TelemetryCorrection = 0; TelemetrySnap = false;
+            TelemetryAccepted = false;
             if (_buf.Count > 0 && s.T <= _buf[_buf.Count - 1].T) return; // duplicate / out of order
+            TelemetryAccepted = true;
             if (s.Vel.sqrMagnitude > SnapSpeed * SnapSpeed) { s.Vel = s.Vel.normalized * SnapSpeed; VelClamped++; }
             bool teleport = false;
             if (_buf.Count > 0)
             {
                 var last = _buf[_buf.Count - 1];
                 double reach = SnapBaseM + SnapSpeed * (s.T - last.T);
-                if ((s.Pos - last.Pos).sqrMagnitude > reach * reach) teleport = true;
+                double jump = (s.Pos - last.Pos).sqrMagnitude;
+                if (jump > reach * reach) teleport = true;
+                else if (snapJumps)
+                {
+                    double gap = s.T - last.T, a = Math.Min(gap, JumpAccelS);
+                    double covered = JumpBaseM + JumpSpeedFactor * Math.Max(last.Vel.magnitude, s.Vel.magnitude) * gap + 0.5 * JumpAccel * a * a;
+                    if (jump > covered * covered) { teleport = true; JumpSnaps++; }
+                }
             }
             if (teleport)
             {
+                TelemetryCorrection = (float)(s.Pos - _buf[_buf.Count - 1].Pos).magnitude;
+                TelemetrySnap = _telemetrySnapFrame = true;
                 _buf.Clear();
                 _corr = default; _corrRot = Quaternion.identity;
                 _snapped = true; Snaps++;
             }
             if (_buf.Count > 0)
             {
-                // gaps of a moving stream only: a car at rest sends nothing, its first state after is no "interval"
-                float gap = (float)(s.T - _buf[_buf.Count - 1].T);
-                if (gap <= 0.5f) { _gaps[_gapN++ % _gaps.Length] = gap; }
-                float mx = SendInterval;
-                for (int i = 0; i < Math.Min(_gapN, _gaps.Length); i++) if (_gaps[i] > mx) mx = _gaps[i];
-                Interval = mx;
+                // gaps of a moving stream only: a car at rest sends nothing, its first state after is no "interval". Nor is
+                // the gap of an object that hardly moved: the owner sends a state only once it moved 1 cm / 0.3 degrees, so
+                // a held item kept nearly still sent every 0.2-0.5 s. Counted as the send interval, those gaps put the copy
+                // up to ~0.5 s behind, and the delay comes down only 1 ms per state: a barrel let go after being held
+                // still fell 0.2-0.5 s after its owner's (2026-11-07). Counted only when it moved MovingGapSpeed or faster
+                // over the gap (by its sent velocity or the distance covered): a far car thinned to 4 Hz still is.
+                var prev = _buf[_buf.Count - 1];
+                float gap = (float)(s.T - prev.T);
+                bool moved = !GapsMovingOnly || gap <= 0f ||
+                             Math.Max(prev.Vel.sqrMagnitude, s.Vel.sqrMagnitude) >= MovingGapSpeed * MovingGapSpeed ||
+                             (s.Pos - prev.Pos).sqrMagnitude >= (double)MovingGapSpeed * MovingGapSpeed * gap * gap;
+                if (gap <= 0.5f && moved) { _gaps[_gapN++ % _gaps.Length] = gap; }
+                // A pause is no send interval either: an object still for a moment sends nothing, and the first state when it
+                // moves again comes 0.1-0.5 s after the one before. As the longest recent gap, that pause became the
+                // delay at once (a held barrel lifted in steps: 330-390 ms with 40-60 ms between its states and 15 ms of
+                // jitter) and came back down at ~24 ms/s: let go, it fell ~0.35 s after its owner's. Gaps more than
+                // PauseGapFactor x the median recent gap are left out; a stream the server thins (a far car: 4 Hz) has
+                // that as its median and keeps it.
+                int n = Math.Min(_gapN, _gaps.Length);
+                float limit = float.MaxValue;
+                if (IgnorePauses && n >= 3)
+                {
+                    for (int i = 0; i < n; i++) _sorted[i] = _gaps[i];
+                    Array.Sort(_sorted, 0, n);
+                    limit = _sorted[n / 2] * PauseGapFactor;
+                }
+                float mx = TypicalInterval ? 0f : SendInterval, sum = 0f; int used = 0;
+                for (int i = 0; i < n; i++) if (_gaps[i] <= limit) { if (_gaps[i] > mx) mx = _gaps[i]; sum += _gaps[i]; used++; }
+                // the typical gap, not the longest: a 20 Hz sender at 63 FPS sends 40 and 60 ms apart in turn, and the
+                // longest put every copy 10 ms further back than needed (the jitter and margin cover the longer one). A
+                // stream the server thins unevenly (10 and 4 Hz) still gets most of its longest gap. A faster sender (a held
+                // item: HeldStateHz) gets its own, shorter interval.
+                Interval = TypicalInterval && used > 0 ? Math.Max(MinInterval, Math.Max(sum / used, 0.75f * mx)) : Math.Max(mx, SendInterval);
             }
-            if (FreshAfterIdle && _hasClock && arrival - _lastEval > IdleS)
+            if (_hasClock && arrival - _lastEval > IdleS)
             {
                 _hasClock = false; _corr = default; _corrRot = Quaternion.identity; IdleRestarts++;
             }
@@ -133,9 +235,11 @@ namespace TLDRevamp.Net
             {
                 Raw(_renderT, out var after, out var afterRot, out _);
                 _corr = _corr + (before - after);
+                TelemetryCorrection = (float)(before - after).magnitude;
                 _corrRot = beforeRot * Quaternion.Inverse(afterRot) * _corrRot;
-                if (FreshAfterIdle && _corr.sqrMagnitude > (double)MaxBlendM * MaxBlendM)
+                if (_corr.sqrMagnitude > (double)MaxBlendM * MaxBlendM)
                 {
+                    TelemetryCorrection = CorrCm / 100f; TelemetrySnap = _telemetrySnapFrame = true;
                     _corr = default; _corrRot = Quaternion.identity; _snapped = true; BigCorrSnaps++;
                 }
             }
@@ -151,8 +255,11 @@ namespace TLDRevamp.Net
             _tmp.Sort();
             JitterMs = _tmp.Count > 0 ? (float)(_tmp[Math.Min(_tmp.Count - 1, (int)(_tmp.Count * 0.95))] * 1000.0) : 0f;
             float target = Interval + JitterMs / 1000f + Margin;
+            _target = target;
             if (_delay < 0 || target > _delay) _delay = target;
-            else _delay = Mathf.MoveTowards(_delay, target, 0.02f * Interval);
+            // back down: a share of the excess per state, not 1 ms (a bump took ~5 s to wear off: a barrel let go 2 s after
+            // being lifted was still shown 150 ms behind instead of 90). The display clock still eases there within ±RateRange.
+            else _delay = Mathf.MoveTowards(_delay, target, Math.Max(0.02f * Interval, (_delay - target) * RecoverShare));
         }
 
         /// The display continues from `shown` (a physical copy handing back to the display): the difference to the curve
@@ -171,6 +278,12 @@ namespace TLDRevamp.Net
             _lastEval = now;
             double target = now - _base - _delay - Hold;
             if (!_hasClock || Math.Abs(target - _renderT) > 1.0) { _renderT = target; _smoothErr = 0; _hasClock = true; }
+            else if (now < _catchUntil && target - _renderT > 0.003)
+            {
+                // let go: run fast to the target, then normal steering again
+                _renderT += dt + Math.Max(0.0, Math.Min(target - _renderT - dt, dt * (CatchUpRate - 1f)));
+                _smoothErr = 0;
+            }
             else
             {
                 // gentle steering: the error is low-passed (single packets move the target) and the rate stays within
@@ -183,6 +296,10 @@ namespace TLDRevamp.Net
             Raw(_renderT, out var raw, out var rawRot, out bool ex);
             Extrapolating = ex;
             AheadMs = (float)((_renderT - _buf[_buf.Count - 1].T) * 1000.0);
+            var latest = _buf[_buf.Count - 1];
+            double coast = MaxCoast > MaxExtrapolate && latest.Vel.sqrMagnitude > CoastMinSpeed * CoastMinSpeed ? MaxCoast : MaxExtrapolate;
+            TelemetryMode = _telemetrySnapFrame ? 3 : _renderT <= _buf[0].T || _renderT - latest.T >= coast ? 2 : ex ? 1 : 0;
+            _telemetrySnapFrame = false;
             double k = Math.Exp(-dt / CorrectionTau);
             _corr = _corr * k;
             _corrRot = Quaternion.Slerp(Quaternion.identity, _corrRot, (float)k);

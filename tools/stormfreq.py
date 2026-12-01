@@ -12,7 +12,7 @@ until it left the sand, one every 15-45 min.
   D  the setting Off: the spawner comes due, no storm on either machine; Rare: the wait follows (60-150 min, the next
      storm rolled again from now)
   Storm rows: [id, prefab, gx, gz, size, speed, xdir, ydir, life, distanceLerp, fadeDist, destroyDist]
-  tools/stormfreq.py [--no-build] [--relay iad|off] [--old] [--n NSPAWN]"""
+  tools/stormfreq.py [--no-build] [--relay iad|off] [--n NSPAWN]"""
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
@@ -56,14 +56,14 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     freq0 = {nm: s_(f"get {S}.Frequency")["value"] for nm, s_ in (("host", h), ("laptop", L))}
     print("  settings before:", freq0, flush=True)
     sand = h("mp storms sand"); print("  sand:", sand, flush=True)
     h(f"tpground {sand['gx']} {sand['gz']}"); L(f"tpground {sand['gx'] + 300} {sand['gz']}"); time.sleep(8)
     if RELAY != "off": relay_both(h, L, RELAY)
     if not join_both(h, L): sys.exit("LAPTOP NEVER JOINED")
-    L("set TLDRevamp.TestSafety.BlockAutoSave True")
+    L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     gods = {}
     for nm, s_ in (("host", h), ("laptop", L)):
         gods[nm] = (s_, s_("get kaposztaleves.s.settings.god").get("value"))

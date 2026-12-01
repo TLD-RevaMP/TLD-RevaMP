@@ -13,7 +13,7 @@ Verdicts:
   - nobody died, both drove ≥ 70 % of the distance at the target speed
   --passenger: the laptop rides in the host's car instead (one driver): its world shifts while the copy it sits in
                moves — it must stay seated, on the copy's seat, the copy on the host's track
-  --insane: Killenger's Autopilot (test tooling port) drives instead of the test driver, in its INSANE mode (250 km/h
+  --insane: a local autopilot test mod (private test tooling, TLD_AUTOPILOT) drives instead of the test driver, in its INSANE mode (250 km/h
             target, rocks driven over, the shoulder used) — the hardest normal driving the copies will see. Needs the
             game's automatic gearbox: switched on for the test, the player's setting put back after.
             The autopilot parks by design where the road is too cluttered to plan through (buildings: "road blocked",
@@ -65,7 +65,7 @@ def cross_track(p, track):
         if best is None or d < best: best = d
     return best
 
-AP = "TLDAutopilot.Plugin.Host."
+AP = game.tldenv.need_autopilot() if AP_MODE else ""   # a local autopilot test mod's members
 def autopilot_on(s, who):
     """the way a player does it: drive off a few metres (our driver: auto gearbox, holding throttle starts the engine),
     then engage the autopilot rolling forward, in insane mode (engaging at a standstill it refused: 'rolling backwards')"""
@@ -140,7 +140,7 @@ L = Agent()
 try:
     with game.ProtectedSession():
         b = seeded_both(L)
-        for s in (b, L): s("set TLDRevamp.TestSafety.BlockAutoSave True")
+        for s in (b, L): s("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
         shift0 = {n: g(s, "settingsscript.s.S.BAutoShift") for n, s in (("desktop", b), ("laptop", L))}
         if INSANE:
             for s in (b, L): s("set settingsscript.s.S.BAutoShift True")
@@ -149,7 +149,7 @@ try:
         if RELAY: L(f"mp joinid {b('net me')['steamId']}")
         else: L(f"mp join {DESKTOP_IP}:27070")
         if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True")
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
         if RELAY: print("route:", L("net route"), flush=True)
         time.sleep(5)
         if EDGE: rp, yaw = edge_start(b, L)

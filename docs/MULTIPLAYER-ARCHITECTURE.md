@@ -28,6 +28,10 @@ multiplayer is not extended). Every player needs their own copy of the game; the
 Client–server, one authority:
 - **Listen server first** (a player hosts), **dedicated server later** — the same server code; the dedicated server is
   the game started headless (`-batchmode -nographics`) with the mod in server mode (no rendering, no audio, no local player).
+  The dedicated-server *launch* has no supported path yet: the guarded launcher owns the display arguments and refuses
+  `-batchmode`, so the headless entry points (`tools/devserver.py`, `tools/servermode.py`, `tools/serveradmin.py`,
+  `tools/leasepersist.py`, `tools/headless.py`) are retired and refuse instead of starting anything. The server code
+  itself is unchanged; it needs a separately proven launch route.
 - Clients only talk to the server. The server decides what each client receives (interest management, §5).
 
 ## 3. Transport
@@ -52,6 +56,8 @@ Client–server, one authority:
 - One-process test (`net pair`): 1,000–5,000 messages each way, reliable + unreliable, through the real network stack
   (loopback): all delivered, reliable in order, every byte correct. Bursts above the default 512 KB send buffer are
   refused (k_EResultLimitExceeded) → the protocol must budget sends (send-rate config per connection, next step).
+  Since 2026-11: a refused reliable message waits in `Net/SendOutbox`, in order, with everything reliable behind it, and goes
+  out from `Poll`; a connection over 64 MB behind is closed. The first failures of each transport are logged with their type.
 
 ### 3b. Milestone 1 skeleton (v0.36.0)
 - `Net/Protocol` + `Net/Mp`: listen server (IP) + clients; Hello (protocol + mod version must match) → Welcome (id,
@@ -86,6 +92,15 @@ own outfit; ~300 poses applied per side in the window. Open: sitting in seats/ca
 simulated on both):** "very smooth, no overcorrecting or stuttering that is noticeable; the delay is there but won't
 hinder gameplay" — ~11,000 states and poses each way, 0 send errors.
 
+Held items now also send their root pose relative to the holder's right-hand IK target (protocol 49 State flag
+128: 13 bytes, signed millimetre coordinates ±2 m per axis and smallest-three rotation, following frame/lock data).
+Copies with that holder model place the item after riding/driver hand targets are final, in `HandItemRender` at
+LateUpdate order -9999, before IK; walking uses the targets already animated in Update. Grip changes ease over
+80 ms, and switching between hand placement and normal playback glides for 120 ms. Proxy body/transform movement
+yields during that placement. The original world state and Carried car-frame state are retained for server records,
+distance checks, missing-model fallback and normal drops. `mp hands` exposes `heldItems` with net id, active status,
+root-to-hand-relative-target distance and the received local pose for live validation.
+
 ### 3e. Shared cars, first cut (v0.44.0, protocol 4) — watchable scenarios (`tools/scenario_cars.py`)
 Sitting in a driver seat shares the car (or `mp share`): its record group (35 items for the test car, 5.9 KB) goes
 to the server once, which assigns a network id, keeps it for later joiners and sends it to everyone; they spawn it
@@ -103,6 +118,12 @@ placed from the measured direction, snapped to the real road.
   which aren't children of the car) and `carscript.DamageStuff` / `attachablescript.FallOFf` / `Detach` skipped on
   copies. Before: parts flew off the watcher's copy while driving (the vanilla MP symptom: teleported car → collision
   spikes → the game's crash roll). After: 34/34 parts stay on; 11,163 crash calls suppressed in one drive.
+- A thing glued on with a body of its own (the game's ball joint, `parentAtAttach` off) that is a shared object of
+  its own is a copy on the other machines: kinematic, on a locked joint to the car it's on. A kinematic body on a
+  locked joint holds the other body where it was put last frame, so it held a car simulated there (a physical copy, or
+  a car that player drives) in place: the 2026-11-06 playtest's roof item kept the host's copy of the client's car
+  5–16 m off it. While the copy is kinematic and the car isn't, its joint's position is free (`Entities.CopyJoints`,
+  switch `CopyJointsFree`, `mp copyjoints`, `tools/copyjoint.py`); the game still puts the thing on its spot every frame.
 - Parts that come off on the owner (crash or wrench, `attachablescript.Detach`) are reported by index in the record
   group; the server gives the part its own network id; everyone detaches the same part through the game's `Detach`
   and shows it from the owner's stream; later joiners get the car + the same detaches. Crash scenario (head-on into a
@@ -161,6 +182,65 @@ an intermittent part-off mismatch (2 of ~7 crash runs) → owners should periodi
   reuse → world stopped loading after a few restarts; all uses construct directly now.
 
 ## 4. Authority and simulation
+
+### The terrain mode (protocol 51; the old terrain in 52)
+
+The world is generated from the seed alone, on every machine, so a joiner that generated a different shape than the
+host would be driving on roads the host has never heard of. The **host owns the layout** and sends it in `Welcome` as
+**one byte, immediately after the session settings snapshot** (the same offset the joiner reads it at). An old host
+sends no byte, and the joiner then keeps the game's own terrain.
+
+Three layouts are offered: **Crossroads** (the game as it ships), **Main road only** and the **old 2023 terrain**.
+Crossroads and Main road only are the game's own road generator driven by the two flags it already has
+(`roadGenScript.hasMainRoad` / `hasSideRoad`); the old terrain is the 2023 build's own generator code, loaded from the
+player's own Steam download of that build (a joiner without those files can't make a 2023 host's world and is told how
+to get them). Every layout is deterministic from the seed alone. `docs/TERRAIN-MODES.md` has the details and the
+provenance.
+
+**The save format changes.** The layout is written into the save's map name as a tag (`Dust Belt [MainRoadOnly]`),
+because that is the name the game stores in the save file. The tag is stripped before the game's own map lookup
+(and from the map instance's own record), so the game never sees it while RevaMP is loaded. A save without a tag
+gets the terrain picked for the next new game, so Crossroads worlds are tagged too (`Dust Belt [Crossroads]`).
+
+- **Release note:** saves written since 0.69.2 carry the tag. A build without the terrain mode (the plain game, or
+  RevaMP before 0.69.2) shows it in the map name and opens a save on a custom image or bsp map on the first built-in
+  map; saves on the built-in maps still open. The new build reads saves from **both** tag formats (`[MainRoadOnly]`
+  and the older `[Terrain: MainRoadOnly]`), so a save written by either format loads here.
+- **Anyone who touches the map name must know this.** The tag is stripped with `TerrainModes.StripTag`; a lookup
+  that used the raw name would not find the map.
+
+
+Protocol 59 sends a pour on a copy as a change (Edit ends with tank, fluid and litres; Entities.Edits, TankAdds) next to the level: the owner adds the change to what it has, so two players pouring into one barrel both count. An edit that comes back to its sender, now the owner, uses the level. A record held off while the edit is on its way still sets what the tank comes to after the hold, and the copy runs a census once the hold is over.
+
+Protocol 61 adds where a glued member is to the census: its place in the frame its attach point hangs on, to 20 cm, as one more row, so an ask costs nothing more. A member is no object of its own, so no state carries it and a record only names the spot of the collider. When the rows differ the copy asks with flag 4 (CensusRepair now ends with who asked) and the owner sends that asker the exact poses (CensusReply attempt 201). In the same protocol a refused building usable is answered: the sender hears how it is (PoiTellBack), since its own door had already moved. A tank in a building has no network path at all: eight building prefabs have one (water towers, some houses), and each machine keeps its own level.
+
+Protocol 60 adds where an object is to the census (Entities.PlaceCheck): a copy near its player ends its ask with its position in six bytes, and the owner stays silent unless the object is held by neither, not bolted on, not moving fast, and the copy is 0.5 m or more away. Then the owner sends one fresh state and tells the copy what it sees, for its log. A state at rest is sent once, so a lost or refused one used to leave a copy in the wrong place for good. Bolted parts follow their parent and creatures wander, so neither is compared; members of a group are not compared either. Those states can't place a copy in this player's own hands: picking up a copy claims it and a lost claim lets go, so that state should not happen, and if it does the copy is claimed half a second later and an anomaly is logged (HandCopyTick).
+
+Protocol 58 adds the census repair (Entities.Repair): a copy near its player asks about one object at a time, 4 a second, with a hash of what is bolted where (group index and slot, or net and slot for its own object) and of the state a player can change (part conditions, turnable usables, tanks in whole litres). The owner answers only when its hash differs. Still different 6 s later, the copy sends CensusRepair naming the difference and the owner sends what it holds again through the normal messages: every record of the group, its AttachSync or DetachSync, a PartOff that never got through; the server replays a PartDetached the copy never had. Nothing is applied that the normal paths would not apply. Another difference 8 s after that is logged as an anomaly and asked about again after 30 s, doubling up to 10 minutes.
+
+Protocol 57 names a part unbolted from a member carried away from its group by the carrier's slot (PartOff and PartDetached can end with the carrier net and slot): the group can be out of range on the machine that unbolts it, a tyre on a wheel off a wreck.
+
+Protocol 56 adds the owner's engine temperature to a car's engine block (flag 8, tenths of a degree), so a copy's gauge and coolant steam follow the owner. Protocol 55 adds voice to everyone (the codec byte's top bit) and the session's voice setting. Protocol 54 adds Frame / Key / Delta ragdoll blocks to State. Protocol 53 adds two claim reasons, ItemNear and ItemContact: a loose item moving on one machine takes the still loose item it is about to hit, so both are simulated there (Entities.ItemPush). Protocol 52 uses uniform six-byte Claims: message, net id and a diagnostic producer byte. It also carries the host's terrain mode in Welcome (one byte, after the session settings snapshot): the world is generated from the seed alone, so the joiner has to generate the host's shape. Pickup takes
+provisional ownership only for a display copy; the server applies the ordinary held/stored, hitch, crash,
+worn and driver checks. Held transitions come from owner poses, and an Owner decision applies immediately.
+
+Trailers (protocol 38): a hitch request names the car, trailer, slot and both epochs. The server checks reach and
+epochs and routes the joint change to the car's current owner. Before granting a trailer to that owner it asks the
+old simulator to freeze the trailer and its separate drawbar, remove the hitch constraint immediately, and acknowledge
+with their final pose. It then grants a new epoch and delivers that pose reliably; the new owner stays frozen
+until it arrives, aligns the coupler and matches the car's velocity before making the joint. Display copies keep the
+hitch record without a physics constraint. Car ownership changes repeat this transfer for hitched trailers; independent
+pickup, proximity and crash claims cannot split the pair. Unhitching leaves ownership as it is. A brief hitch handover
+guard covers the game's speed-change crash and fall-death checks; `speed-anomaly` identifies hitch-related spikes.
+`hitch-request`, `hitch-accept`, `hitch-refuse`, `hitch-frozen` and `hitch-ownership-claim` record decisions and reasons.
+If the old simulator does not acknowledge within five real-time seconds, the server grants a fresh epoch using its
+last pose and zero velocity; late old-epoch packets cannot reclaim authority. A joint command also has five seconds
+to finish before the server releases the hitch. Required car/trailer Add records go to the new owner before the
+control messages even outside the ordinary 3 km interest range. Deleting a tow car clears its trailers' saved hitch
+records and unmounts loaded and far-store copies, leaving them claimable; a pending transfer is fenced and thawed.
+These recovery paths are always on. Drawbar placement uses the destination pose. These changes retain the existing wire format.
+Bridge tests: `mount hitchrequest <car> <trailer>`, `mount unhitch <car> <trailer>`, `mount hitchstate <trailer>`,
+`mount hitchhealth <car>` and `mount hitchevents`. `mount hitch` also uses the owner route in a session.
 
 - **Server is authoritative** for all shared state: which items exist and where, car state, doors/usables, fluids,
   inventories, time/weather, the save.
@@ -239,6 +319,41 @@ items spawned differently, "black shiny cars without anything on them".
   cross-item relations (physLocks: items locked on a pallet / in a car reference each other's ids) and rope segment
   positions — so snapshots go out as **groups** (an item + everything locked/attached to it), which our shared-id rule
   makes work unchanged.
+- **Stored contents are their own objects** (2026-11-06, `Entities.StoredContentsApart`, `tools/trunkcontents.py`):
+  what lies stored in a container of the object when it is shared (a car's trunk, physics-locked, not attached) is
+  taken out of its group and shared as an object of its own, stored there, as everything stored after the share
+  already was. As a group member it had no way out: no pose of its own, and another player picking it up claimed the
+  whole car instead (or nothing, with someone in it); the playtest's host saw things taken from the trunk never leave.
+- **Mounted objects go with what they're on**: the distance hand-off skips an object
+  attached to another shared object; `CascadeOwner` gives it the new owner of what it's on. Handed off by where it was
+  last seen, the client's rims went to the host while the client's car (in a crash lease) stayed the client's.
+- **Per-frame loops walk the placed objects only** (2026-11-10, `Entities.LoopPlacedOnly`, `Entities.Placed()`,
+  `tools/perfmp.py`): a world's shared objects pile up as players go places and stay, nearly all stored away far off
+  (the DevTest world: ~12,000, about 25 placed). Each per-frame loop walked all of them, and the host's frame took
+  11 ms of the mod's (35 ms frames in the session, 2 physics steps a frame). `Placed()` is built once a frame, binds what
+  the game placed since, and drops the destroyed item an object stored away pointed at; the loops walk it. Measured
+  on that world, standing beside the second player: FixedTick 5.3 → 1.8 ms a frame, Mp.Tick 4.5 → 1.8. Then: the
+  full pass only when something may have changed (else last frame's list, less what went), the owner's state loop,
+  the footing and seat lookups, the rabbits' claims and the host's locked-pose updates (a set of the locked ones, not
+  every server object at every car state) off the whole table too. DevTest itself, hosting alone at the gas station:
+  the mod 16 → 2 ms a frame, 38 → 55 fps (the test window, 1280x720).
+- **A member that came off keeps its collisions** (2026-11-08, `EntityPhysics.LodKeepsPartsOff`, `tools/partlod.py`): it
+  stays in its car's item list (marked in `Split`), and the collider LOD, which switches a far car copy's parts'
+  colliders off, switched its colliders off too. A wheel thrown off in a crash and simulated by the machine that had
+  the car then fell through the ground once the car became another player's copy over 50 m away (the playtest's host:
+  died in the crash, the car went to the client, the wheel sank into the desert). The LOD now leaves members that came
+  off, and what rides on them, alone; a part coming off a copy whose parts' colliders are off turns them all back on.
+- **The siphon hose works between machines** (2026-11-29, `Entities.Hoses`, `tools/unit/HosesTest`; switch
+  `EntityHoses.Rules`): six bodies in a jointed chain, every one a root object. Its item is the middle one (B2), the
+  other five its limbs (shared like a dead body's), and its ends go on tank caps by a joint of the game's own
+  (`tubescript`, not saved). A playtest found it did nothing for the host, could leave the hands when drawn from the
+  inventory, and launched the car or can a joiner set it up on. Now a hose stored by the end in the hand counts as
+  stored (any of its pickupables), so no walk-by claim takes it out of the inventory. A copy is kinematic with
+  trigger colliders: it shoves nothing at the caps, and the pickup ray still finds it (with `detectCollisions` off
+  it doesn't). Its states carry B2's own pose (a dead body's carry its first limb's). Touch claims skip it, and a
+  pickup of any segment claims it. A copy lets go of its caps; becoming ours, each end whose joint anchor is shown on
+  an open cap is mounted again. A drain out of another player's tank is their edit. A building's fixed set freezes
+  every body and the streamer frees item roots only, so its limbs now go with B2.
 - **RecordCodec** instead of JSON/BinaryFormatter: JsonUtility isn't round-trip exact for doubles (printed
   −947.0699462890625 as …0624); BinaryFormatter from the network can run a peer's code. RecordCodec walks the same
   fields BinaryFormatter saves, doubles as raw bits, types only from the local structure; schema hash of the field graph
@@ -302,6 +417,170 @@ the real one looks to a bystander. INVALID runs noted in bench/NOTES.md (a faile
 - **Snapshots + deltas** with quantised global positions; late joiners get a baseline of their area.
 - **World-changing events** (item picked up / destroyed, POI item spawned, part attached) are reliable, ordered, and
   validated by the server.
+  An attach (`Entities.AttachSync`) is the game's own save record (where the attach point is) plus, since protocol
+  31, the attached object's pose in the frame of what the point hangs on: the game's loader leaves the object where it
+  is, so other copies stayed where their last smoothed pose had them (0.9 m off with MountAnything).
+
+### Visible state changes (2026-10-19, protocol 37)
+
+Every owner category (including cars/trailers) compares with the last **sent** pose at `Protocol.StateHz`: more than
+1 cm or 0.3 degrees sends, so slow drift accumulates. An unoccupied car already at rest uses a 2 cm position
+threshold to restart the stream, then returns to 1 cm while moving. Awake alone never sends. Final rest, velocity crossing rest
+(0.05 m/s), held/stored/driver changes, owner confirmation and signal/spray repeats remain exempt. Already resting/
+sleeping, stored, attached and dormant objects stay silent after their final state.
+Only awake jitter gets one-second pose keepalives, for at most five seconds since its last real visual change;
+keepalives do not reset that deadline. The tail ends with one reliable zero-velocity final state, then silence until
+another visible change. Driven cars refresh every 0.5 s only while the local player occupies the driver seat,
+before the unchanged one-second driver lease expires. Visible movement keeps its full 20 Hz opportunities; existing relay interest and ownership rules remain. Door/light/usables records keep
+their independent Edit/LiveUsable/Resync paths; these filters do not thin them.
+
+The marks sample positions in centimetres: Car06P in the quiet 1661 s mark varies by one bin and 0.198 degrees yaw;
+Car04's 698 quiet samples have unchanged position/yaw, speed at most 0.001 m/s, yet send 19.9 Hz. They cannot measure
+sub-centimetre jitter, pitch/roll or suspension. Parked wheel rpm within +/-2 is sent as zero; suspension must change
+by more than 2% of travel, steering by one encoded step (0.5 degrees), engine rpm by more than 50, engine temperature by a degree, horn by more than
+4/255. Engine/signal flags and gears stay exact; parked torque jitter alone does not send. Wheel/engine tolerances
+still need visual confirmation. Physlock transitions always send a reliable final pose, even while moving. Protocol
+39 adds an explicit lock flag and container reference; a locked item uses its shared parent's frame, and suppresses
+keepalives only while that relative pose stays unchanged. Unshared parents use world poses. Unlock clears the quiet
+tail and sends immediately; a new ownership epoch confirms the lock again. Final states are retained for joiners,
+with world fallbacks and far records following the parent. Telemetry includes `physlock-lock`/`physlock-unlock`.
+Slotted car
+parts also skip loose poses when attached by a joint (`parentAtAttach` can be false); vehicle/trailer roots retain poses.
+
+Rabbit animation compares flags/epoch and visible run (clamped at 0.5 where the animator saturates; delta >2/200).
+Protocol 39 RabbitState (90) sends reliable changes only: u32 net/epoch, flags, run, seen, 3 x i32 global target
+centimetres (24 bytes). Target motion alone does not send: the current global target travels with the next
+flag/run/seen/epoch snapshot. At handover the departing owner sends its current target once with the
+new epoch; the server accepts it only from the previous owner within the handover window, and the new
+owner applies it while freshly in control. Seen changes also send. Other old-owner updates are fenced. The server caches the snapshot for Add/first interest and relays changes to known viewers within 1 km;
+clients cache it through stream-out and restore it on placement. No periodic animation refresh is needed for
+live or dead rabbits. Other dead AI animation also has no periodic refresh. Limp limbs use 1 cm/0.3 degree thresholds.
+
+Protocol 54 puts a ragdoll block after the car signals at the end of every State. It starts with `u8 n`.
+Zero means no limbs and nothing follows. Otherwise `u8 mode` selects one of three forms. `rot` is a seven-byte
+smallest-three quaternion.
+
+| Mode | Bytes after n and mode | Pose frame |
+| --- | --- | --- |
+| 0 Frame | n x (3 x f32 + rot) | The state's frame |
+| 1 Key | u8 anchor, u16 limb-name hash, 3 x f64 anchor position + rot, n x (3 x i16 mm + rot) | The Key's global anchor pose |
+| 2 Delta | u8 anchor, ceil(n/8) mask bytes, masked limbs x (3 x i16 mm + rot) | The matching Key's anchor |
+
+A Delta is cumulative: it includes every limb that moved since its Key. The Key plus any one Delta rebuilds the
+whole pose, so losing a Delta does not lose the changes in it. Unmasked limbs come from the Key.
+The anchor byte identifies the Key. A Frame block is 2 + 19n bytes; a Key is 36 + 13n;
+a Delta is 3 + ceil(n/8) + 13 bytes per masked limb.
+
+Owners send a Key on the first state of an epoch, on entering a player's interest and on the final at-rest state.
+While streaming they send one every `RagdollKeyEveryS` (2 s), or when a Delta exceeds `RagdollDeltaMaxShare`
+(0.75) of a Key. A limb outside the i16 millimetre range falls back to Frame if a fresh anchor cannot fit it.
+Vehicles' limb sets also use Frame. A Key becomes the baseline only when its
+State is actually sent. Key States travel reliably; the server caches each entity's latest Key and forwards it
+reliably without thinning. A stored Delta is replayed only after its matching Key.
+
+Copies keep the Key while streamed out and rebuild every limb from it plus the latest Delta. A missing Key
+discards the Delta. A limb-name hash mismatch is ignored and logged. Mods can supply limbs with API 3
+`MpApi.RegisterRagdoll`; see [MODDING-MULTIPLAYER.md](MODDING-MULTIPLAYER.md).
+The unused drifting creature root gets an identity placeholder, preventing a spurious 50 m bounds rejection.
+Copies skip that root slot and capture the frame before placing any limb, then converge exactly to the received
+pose. This avoids root drift or a root slot changing subsequent limbs' frame.
+
+Measured on two copies with one dead rabbit (14 limbs, twitching at about 20 states/s), ragdoll data fell from
+5.5 KB/s to about 1.9 KB/s. These are ragdoll block rates, not total network traffic.
+
+`CompactState` (98) selects `randomFlyer` roots without pickup/car/rabbit/NPC/ragdoll state, and live upright
+`nyulscript` ground animals (including pickupable rabbits while loose): varint net/epoch, u16
+sequence, u32 sender milliseconds, 3 x i32 global centimetres, u16 yaw and a moving bit. It is 24 bytes with one-byte
+ids, 25 at net 595, versus the marks' 40/41-byte normal state. Receivers reconstruct velocity from stamped positions
+for the existing interpolator; rest is zero velocity, old stamps are rejected and epochs reset that history. Both
+peers require protocol 49; the RabbitState layout dates from 39, and CompactState itself has no layout or flag changes.
+Held, stored, spraying, dead/ragdolled animals and NPCs retain the full state path. Ground copies derive all three
+velocity components, preserving hops in the existing Hermite interpolator. In-place eating/sitting and solver
+velocities cannot restart the pose tail or velocity-transition sends; real position/yaw changes retain full cadence.
+Item traffic and category telemetry include both messages.
+
+`netcat`/telemetry `bandwidth` adds cumulative `idlePose`, `physlocked`, `attachedPart`, `rabbitAnimation` and
+`ragdollPose` skip counters. Only numeric counts and a fixed message label are added. Pose filtering is always on. No send budget, priority scheduler, rate cap or ownership policy is introduced.
+Final states carry a flag in the existing flags byte (normal bit 32, compact bit 2), adding no payload bytes. They
+travel reliably owner-to-server and server-to-known-viewers, bypassing relay thinning. Both hops reject older
+same-epoch timestamps, including a delayed final overtaken by new motion. The server retains the complete final
+pose/visual/limb payload and replays it reliably after Add/Resync on join or first interest; copies retain it for
+stream-in. The existing stored pose and changed-only reliable records/resync remain the late-join baseline, so no
+periodic pose is needed from silent owners. Retained finals are cleared by new motion and ignored across epochs.
+
+Expected owner payload rates for the marked cases (B/s, excluding records/events, transport framing and reliable
+retransmissions). These are conditional estimates after visual settling, not a replay of the marks' incomplete
+pose samples. A tail has at most four one-second refreshes plus one reliable final, at most five payloads total:
+
+| Marked traffic | Before | During awake tail | After tail |
+|---|---:|---:|---:|
+| Parked car, unoccupied | ~1,180 | 59-60/s; <=295-300 total | 0 |
+| Driven parked car | ~1,180 | 118-120/s while driver seated | 118-120/s while driver seated |
+| Bat at 20 Hz / visually still | ~800 | 500 moving / 25 still; <=125 tail total | 500 moving / 0 still |
+| Locked or attached item | ~800 | No keepalive tail | 0 |
+| Loose item | ~128-356 | 40-41/s; <=200-205 total | 0 |
+| 18-36 loaded quiet live rabbits | ~2,500 | One 25-byte final each, plus actual animation/target changes | 0 while unchanged |
+| Corpse scene (~249 bytes/state, 2 owned bodies) | ~4,900 | 249/s per awake body; <=1,245 total each | 0 |
+| 140-290 previously silent owned items | 0 | 0 | 0 |
+
+The live-rabbit mark's final window has 647 rabbit-category messages and 24,300 outgoing bytes, including 79
+20-byte RabbitStates: 568 normal 40-byte poses. Keeping every message gives 568 x 25 + 79 x 24 = 16,096 bytes
+with protocol 39, or approximately 810 -> 536.53 payload bytes per rabbit-second (six owned, nominal five-second
+window). Removing unchanged animation refreshes saves more, but the mark cannot identify that count. If treating
+647 as pose packets alone, the codec comparison is 862.67 -> 539.17 bytes per rabbit-second (37.5% fewer pose bytes).
+These projections exclude transport framing, ACKs and retransmissions. Counts alone cannot identify which owned items are loaded or visibly moving.
+Two-machine tests must confirm parked visuals, loss/late joins, final corpses and whole-scene totals.
+
+### Live item and building usables (protocol 48)
+
+`Entities.LiveUsables` hooks the game's `usablescript.SyncMulti(true)` point. Items use entity id, ownership epoch,
+item index and usable index in the save's registered order. Buildings use their existing `PoiKey`: generator,
+position id (three doubles) and usable index. Both reuse `LocalUsable`, `RemoteUsable` and `UsableMotion<PoiState>`:
+changed quantized values send unreliably at up to 60 Hz, with a 0.3 s quiet period and 0.1 s render delay. The
+cadence preserves opportunities through uneven frames without replaying missed samples. Unchanged values send nothing.
+
+Message 93 retains its item format. A zero net id now selects a building address followed by F32 xRot/yRot/slide,
+varint turn and F32 tuned, then u16 sequence and F64 session stamp. These floats are expanded from the same u16
+quantization used by item controls, allowing an unloaded host to validate, relay and retain motion without prefab
+bounds. Reliable building message 52 retains its address/raw state and appends u16 sequence and F64 session stamp.
+This wire extension requires protocol 48 on both copies.
+
+Item validation and ownership remain unchanged. Buildings still use `CheckPoiUsable`: whoever moves a control may
+send it, subject to the existing generator/index/value checks and 150 m building reach. Its per-player bucket is
+180/s with burst 240 to cover live linked gates and final records. Server sender sequences and stamps reject old
+motion, and a per-building stamp fence prevents a late previous actor from overwriting newer input. The server
+assigns one relay sequence across live and final packets. Existing POI interest rules exclude the actor, relay to
+nearby players and always update the host; distant players catch up from `ServerPoiUsables` on approach.
+
+Receivers sample the shared timestamp motion buffer each frame. Building poses use Refresh; switch input events
+use UpdFromMulti once on receipt. Its unconditional JustTurn is never repeated for rendered motion. Rotation and
+slide endpoint sounds use transitions of the rendered values, so leaving/reaching a limit sounds once, including
+on the exact final pose. The local player's held control is protected and remote applications cannot echo input.
+
+After 0.3 s without change, items send their exact reliable Edit/Resync record as before; buildings send their exact
+raw state reliably in 52. Both paths reject delayed unreliable motion after that final state. The server retains
+each accepted building state for joiners/interest catch-up, and `KnownPoiUsables` still silently restores unloaded
+buildings after both FStart and save_poi.Load. No ownership lease is added to a building control.
+
+`mp liveusables` shows the live usable counters.
+`mp usables <net>`, `mp dragusable <net> <item> <usable> <seconds> [hz]` and `mp usableprobe ...` remain available.
+For buildings use `mp poius [radius]`, `mp poiu <gen> <x> <y> <z> <index>`, `mp poidrag <address> <seconds> [hz]`
+and `mp poiprobe <address> <seconds>` / `mp poiprobe`. The driver uses the real game Rot/Slide calls every frame;
+building swings run from the current pose to the opposite endpoint, without an initial jump. `poiu` exposes exact
+values, last-change age, live send/receive Hz over the trailing second, accepted live count and interpolation state.
+Building probe rows are `[st, [xRot,yRot,slide,turn,tuned], receiveHz, interpolating, receivedCount]`; item rows are unchanged.
+
+Focus gives a crosshair building usable its own card before entity fallback: content-allowlisted GameObject name,
+"building part", full PoiKey, current values, change age, trailing-second live rates and interpolation status.
+Text refreshes at the existing half-second cadence; rates use fixed rings and no per-frame allocation.
+The two-copy door check (doorsmoothcheck) checks a 1.5 s host swing on already running copies: >=30 accepted
+live updates/s, interpolation, <=3.5 degrees per rendered frame at steady 60 FPS, and exact final convergence.
+Its `--selftest` is offline; real two-copy measurements require running games and were not run for this change.
+
+`ResyncBudgetMs` (0.5 ms by default) now covers all entity captures together in a frame. Initial phases remain spread
+over the interval, and the first deferred entity gets the next frame's first turn. Each scheduled pass advances at
+least one item; a single capture can exceed the allowance, then remaining entities wait until the next frame.
+`mp entities` reports `resync.budgetFrames` alongside the existing capture counters when the shared budget runs out.
 
 ## 6. Determinism risks to close (from our code analysis)
 
@@ -315,10 +594,89 @@ Plan: make these order-independent (e.g. an area only builds scenery once its ro
 server authoritative for anything persistent (items). A checksum of each generated chunk lets client and server detect
 divergence in testing.
 
-## 7. Saves
+Status (2026-11-03): scenery and ground follow the final roads and buildings (`SceneryTileSync`, `TerrainSync`); in
+crossroads worlds the links between road chunks no longer depend on which chunk the game handled first
+(`ChunkLinks`), and a building waits until all nine road chunks around it are finished (`PoiRoadsSettled`); main road
+only has its own rule (`MainRoadOnlyRoads`); building contents come from spawn leases. In a session these are on for
+everyone, and the host refuses a joiner with another game, other game data files or other world-generation mods
+(`Net/WorldCheck.cs`). Measured with `worldhash` on two copies: arriving at one road-chunk corner from 30 km north and
+30 km south, before 4 buildings on one machine only and 1 on the other, after roads, buildings, scenery and terrain
+tiles identical; touring 12 spots across ~400 km, each copy driving in from the opposite side: with the fixes off 2 of
+12 spots differ (a building 1.6 km elsewhere, a building and a road on one machine only), with them on 12 of 12
+identical on two seeds (137-151 buildings within 6 km, 54 within the game's 3.8 km building distance). Teleporting
+straight to a spot never showed a difference, fixes or not: the order only matters when an area is reached gradually.
+A building is held back until its roads are finished; one that could land within sight gets its road chunks at once
+(the nearest a held building could land in the tours: 6.2 km). Cost while generating, at ~1,800 km/h: +0.2-0.3 ms per
+frame. Still not compared: Windows against Proton/Steam Deck.
+
+## 7. Saves and death
 
 The server owns the shared world save (items, cars, buildings' state, time). Per-player data (inventory, body, stats)
 saved server-side per Steam ID. Clients never write the shared world.
+
+A multiplayer death is accepted at the public `fpscontroller.Death` call. The mod records the player's global position
+and yaw there, before `Death2` creates and launches the ragdoll and before the death screen moves the player transform
+under the corpse. The corpse itself is shared through the ordinary item lifecycle only after `Death` completes, so the
+existing limb transport carries its fall and final rest pose.
+
+The corpse stays, as the game leaves it in single player: after the respawn and after the session it is a shared object
+like any other body (it can be picked up by a limb, it streams, late joiners get it, the host keeps it in its world).
+It wears its player's outfit: the game's `SpawnRagdol` copies the player's outfit onto it, and its record carries the
+outfit (`save_outfit`), so every copy is dressed the same. A corpse loaded from a record is drawn whole: the game's
+outfit load gives it the first-person cut (`_Dist`) meant only for the local player's own model, and the mod undoes it
+(`EntityRagdolls.CorpseWhole`). `EntityRagdolls.DeathCorpseStays` off is the old behaviour (the respawn removed the corpse on every
+machine). `tools/corpses.py` checks both.
+
+A pocket handed back to a returning joiner stays with the host until the joiner's record names what came back. A joiner whose game stops while loading, or who can't spawn an item, gets it again at the next join; it can't be lost in between. The cost: a joiner whose game stops in the moment between spawning its items and sending that record gets them twice.
+
+The per-player record is not a periodic stream during a death. The death sends exactly one record, at the recorded
+death point; the periodic record waits for the respawn, so the moving follow-camera pose can never replace it. The
+respawn sends a fresh alive record at the new point. The rules are `PlayerSaveBudget` (a pure state machine, tested in
+`tools/unit/DeathStateTest.cs`); the counters (`deathRecords`, `suppressedWhileDead`, `respawnRecords`) are in the
+bridge's `mp playersave` output.
+
+When the session respawns the player, the player and its normal carry transforms return to that point just before the
+original `Respawn` calls `Revive` and `DropAll`. The game's own drop path releases the right-hand, dragged and inventory
+items there instead of at the body's flung endpoint. The ordinary 40–60 m respawn movement follows afterwards.
+Seated deaths use the same public hooks and leave seat exit to the game. `tools/deathsync.py` exercises the corpse and drop paths
+on a real death over the normal Steam relay.
+
+The anchor is a state machine too (`DeathAnchorState`): a non-finite position is refused, a conversion or placement
+failure is counted as a fallback and named in `mp deathstats` (`fallback`, `refusal`), and nothing claims an anchored
+drop that did not happen. The anchor belongs to one death and one session: a new session, a rehost and a session stop
+clear it.
+
+### Session settings and developer access (protocol 50)
+
+The host owns the session's settings: the teleport-request switch and its cooldown, where joiners are placed, the
+developer-access policy (everyone, host only, disabled), and since protocol 55 whether voice chat reaches everyone (one
+byte appended to the snapshot; the voice relay then skips its distance check and marks each voice with the codec byte's
+top bit, which a player also sets while holding the *Talk to everyone* key, so the receivers play it 2D), and since
+protocol 63 the Hardcore switch (one more byte after the voice byte; every machine applies the rules itself from the
+snapshot it holds, `Net/Hardcore.cs`, and a crashed-off part is deleted by the machine whose crash knocked it off, as a
+player's deletion, so it goes for everyone even after another player took it). The policy is **session-only** and is not saved. The snapshot
+(message 111) carries the settings and a session token with a revision; the password itself is never on the wire, only
+the flag that there is one.
+
+A peer that was admitted but is not ready yet (it is loading the host's world) can miss a change published while it was
+loading, so the host sends the current snapshot again when the peer says Ready. A client acts on the developer policy
+only when it is ready and holds a snapshot.
+
+The client is **bound to the host's session token**: the token from `Welcome` is the only one whose snapshots the client
+applies. A snapshot with a foreign token is refused even when its revision is higher — a client has exactly one host, so
+a different token is not an update. A different host is only taken on the explicit new-host path.
+
+**What the developer-access policy covers.** The policy (everyone / host only / disabled) governs the *developer
+commands*: the debug bridge's mutating commands and the game's own dev-mode flag (`BDevMode`), which the mod forces off
+for a peer the policy does not permit and restores on teardown. The panel row says "Developer commands" for that reason.
+It does **not** cover the mod's own `Settings → Revamp` page, the bridge's read-only queries, or the marks/reports
+tooling: those are not developer commands and stay available to every peer. The policy is session-only and is never
+written to the settings file.
+
+The host's password is not written to disk. The old settings file's plaintext `hostPassword=` line is removed on startup
+(the value is kept in memory for that session only) and the settings file keeps only the key. The password never appears
+in the admin log, in the anomaly watch's last-dev-command line, in the bridge's diagnostics or in a report: a command
+that carries it is logged with the value replaced.
 
 ## 8. Dedicated server
 
@@ -413,3 +771,15 @@ upper-envelope counts. They say where to look, not what anything costs at run ti
    and the host's copy of it must be near where the hit says it was. Impossible hits are refused and logged ([anomaly]). Walls are
    not checked (the host doesn't have every player's surroundings). Hits on objects (cars, creatures, breakables) are
    still the attacker's word.
+
+### Join loading (introduced in protocol 45)
+
+`MpClient.Ready` starts replication; it is not gameplay readiness. With `joinLoading` enabled, `JoinLoadingState` gates a joiner-only overlay and audio lease. The scene/player initialization, requested terrain meshes/colliders and road chunks, a static floor stable under the player for 0.5 s, and initial object application must all hold. `fpscontroller.Move` is suppressed and the player body held during loading; teardown always releases the body and restores audio/cursor state.
+
+Ready optionally appends flag 1 and the quantized join position (flag 0/absent retains the old path). Reliable message 110 sends phase 0: varuint count + u32 net IDs for the host snapshot within 300 m, including parents of detached parts, then ordinary Add/part/resync/state records through existing Known/far-store paths, then phase 1 as an end marker. The client checks registry application and nearby far-store placement, plus the TPA inbox. Geometry is ready before requesting records. No timer grants readiness and no send limit is added. The existing player-joined message supplies the host display name before Welcome.
+
+Escape/`mp loading cancel` leaves to the menu; 60 s without a changed fact, backlog, download byte count or object count offers `mp loading continue`/Continue anyway. Continue bypasses the loading gate explicitly, restores audio and resumes the old join/ground behavior; `ready` remains false. `mp loading` exposes stage timings/counts and scene, geometry, ground and initialSync evidence. Off keeps the old join path with no overlay, audio lease, body hold or manifest request.
+
+The joining screen is RevaMP's own sprite-based IMGUI screen in the game's menu style, over an opaque backdrop; the game's own loading UI (`TextLoad` and its road bar) is not touched. Other RevaMP overlays remain suppressed. A `newpaper` nine-sliced paper panel shows stage details and elapsed seconds on the left, received/applied/expected object counters and a six-entry recent receipt feed on the right; narrow or short windows stack the columns and scroll. Buttons use `newmenubutton2` with outlined labels; the panel uses LiberationSans when available and a small "Multiplayer by RevaMP" credit. The footer shows total seconds, decimal MB received from the host, decimal KB/s and percent; these transport measurements include the handshake and shared records. The scene is generated locally from the host's seed/settings, not a downloaded save file. The percentage measures ordered stage progress, with applied/expected progress within shared objects; it is not a byte percentage.
+
+`mp loading` retains all existing fields and adds `bytesReceived`, `receiveBytesPerSecond`, `elapsedMs`, `terrainDone`/`terrainNeeded`, `roadsDone`/`roadsNeeded`, `geometrySampled`, `receivedObjects`, `receivedVehicles`, `receivedItemsParts`, `receivedOther`, `expectedObjects`, `manifestReceived`, `initialRecordsEnded`, `recentObjects` (newest first: net, prefab, kind, privacy-safe prefab name), `hostName`, `route` (unknown/direct/relay), `pingMs` (-1 unknown), `versionCheck`, `worldActivity`, `placementStatus` and `progressPercent`, plus `loadingScreen` (always `revamp`). The manifest contains IDs only, so kind counts describe received entities, not guessed expected kinds; attached members remain part of their parent entity, vehicles include trailers and other includes creatures/unknown roots. Records already known before the manifest count as received without inventing a new feed arrival. Text and published feed names refresh at most four times per second; geometry and placement retain the existing 0.2 s gate sampling. No display counter grants readiness.

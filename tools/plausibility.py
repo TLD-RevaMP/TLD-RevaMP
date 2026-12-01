@@ -5,7 +5,7 @@
   C  a car teleported by its owner (the laptop moves itself and its car 3 km, no request): the car flagged
   D  a teleport the host accepted (/tpa, /y) with the car: not flagged (grace)
   E  --enforce: the self-teleport's states are dropped: the host keeps the laptop where it was
-  tools/plausibility.py [--no-build] [--relay iad|off] [--old: check off — nothing flagged]"""
+  tools/plausibility.py [--no-build] [--relay iad|off]"""
 import sys, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
@@ -30,11 +30,11 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": relay_both(h, L, RELAY)
     try:
         if not join_both(h, L): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True")
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
         h(f"set TLDRevamp.Net.Plausibility.Enabled {not OLD}")
         h("set TLDRevamp.Net.Tpa.CooldownS 0")
         for s_ in (h, L): s_("set kaposztaleves.s.settings.god True")

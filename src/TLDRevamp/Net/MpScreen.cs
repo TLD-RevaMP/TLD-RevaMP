@@ -4,6 +4,7 @@ using HarmonyLib;
 using Steamworks;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TLDRevamp.Net
@@ -16,7 +17,8 @@ namespace TLDRevamp.Net
     ///   note card      the selected friend or player: hosting? version, password, players / ping, muted, talking
     ///   name field     the password (to host with, or to join with), or an address (Address)
     ///   Save button    the main action: Host / Join / Leave / Stop hosting / Cancel
-    ///   Delete button  Kick (the host), with the save screen's own "…?" Yes / No question
+    ///   Delete button  Kick (the host), with the save screen's own "…?" Yes / No question; Forget, on a saved player
+    ///                  who is away (the host lists them after the players: PlayerSave.AwayPlayers)
     ///   Load Last      Mute / Unmute (in a game), Refresh (otherwise)
     ///   Load button    Join by address / Back to friends; the host's own card: where joiners appear (next to me / at the start)
     [HarmonyPatch]
@@ -26,29 +28,105 @@ namespace TLDRevamp.Net
         private static menuhandler _builtFor;
         private static GameObject _root;
         private static TextMeshProUGUI _title, _count, _cardName, _cardRight, _msg, _confirmText;
+        internal static TextMeshProUGUI ObservedConfirmText => _confirmText;
+        internal static TextMeshProUGUI ObservedMsg => _msg;
+        internal static TextMeshProUGUI ObservedCardRight => _cardRight;
+        internal static TextMeshProUGUI ObservedCardName => _cardName;
+        internal static TextMeshProUGUI ObservedCount => _count;
+        internal static TextMeshProUGUI ObservedTitle => _title;
         private static readonly List<TextMeshProUGUI> _cardLines = new List<TextMeshProUGUI>();
+        internal static System.Collections.Generic.IReadOnlyList<TMPro.TextMeshProUGUI> ObservedCardLines => _cardLines;
         private static TMP_InputField _input;
+        internal static TMP_InputField ObservedInput => _input;
         private static TextMeshProUGUI _inputPlaceholder;
+        internal static TextMeshProUGUI ObservedInputPlaceholder => _inputPlaceholder;
         private static Button _primary, _secondary, _kick, _mute, _up, _down;
+        internal static Button ObservedMute => _mute;
+        internal static Button ObservedKick => _kick;
+        internal static Button ObservedSecondary => _secondary;
+        internal static Button ObservedPrimary => _primary;
         private static GameObject _confirm;
-        private sealed class Tile { public GameObject Go; public Button B; public Image Img; public TextMeshProUGUI Name; public Image NameBg; }
+        internal static GameObject ObservedConfirm => _confirm;
+        private static GameObject _settingsPanel, _settingsButton;
+        internal static GameObject ObservedSettingsPanel => _settingsPanel;
+        private static TMP_InputField _settingsPassword;
+        internal static TMP_InputField ObservedSettingsPassword => _settingsPassword;
+        private static readonly Button[] _settingsRows = new Button[5];
+        /// What each session-settings row does, shown in the panel's note while the pointer is on the row (a player asked
+        /// what Hardcore does: the row said only "Hardcore: Off", 2026-11-27). Hardcore's is the one Settings -> Revamp
+        /// -> World shows.
+        internal static readonly string[] SettingsHelp =
+        {
+            "TPA: players can ask to teleport to each other. Click to switch it off, or to change how long a player waits between requests.",
+            "Joiner placement: where a player who joins appears, next to the host or at the world's start.",
+            "Developer commands: who may use the F1 developer menu and the game's dev mode in this session: everyone, the host only, or nobody.",
+            "Voice chat: nearby only (players hear each other from close by), or everyone hears everyone wherever they are.",
+            "Hardcore: no F1 developer menu, not even for the host. Faucets and water towers are empty. A part a crash knocks off " +
+            "can't be put back on and is gone a few seconds later. Cleaning tools clean nothing. For everyone in the session.",
+        };
+        private const string SettingsNote = "Host changes apply now. Joiners see read-only session values. Developer policy resets when the host ends.";
+        private static TextMeshProUGUI _settingsNote;
+        internal static System.Collections.Generic.IReadOnlyList<Button> ObservedSettingsRows => _settingsRows;
+        private static bool _settingsOpen;
+        internal static bool ObservedSettingsOpen { get => _settingsOpen; set => _settingsOpen = value; }
+        internal sealed class Tile { public GameObject Go; public Button B; public Image Img; public TextMeshProUGUI Name; public Image NameBg; }
         private static readonly List<Tile> _tiles = new List<Tile>();
+        internal static System.Collections.Generic.IReadOnlyList<TLDRevamp.Net.MpScreen.Tile> ObservedTiles => _tiles;
         private static Sprite _noImage;
         private static float _refreshAt;
         private static int _page;
 
         // what the screen shows
-        private sealed class Entry { public ulong SteamId; public int PlayerId = -1; public string Name; public Session.Hosted Hosts; public Session.Player P; }
+        private sealed class Entry { public ulong SteamId; public int PlayerId = -1; public string Name; public Session.Hosted Hosts; public Session.Player P; public PlayerSave.Away Saved; }
         private static readonly List<Entry> _entries = new List<Entry>();
-        private static ulong _selSteam; private static int _selPlayer = -1; private static bool _selAny;
+        private static ulong _selSteam; private static int _selPlayer = -1; private static bool _selAny, _selSaved;
         private static bool _addressMode;
         private static string _message = "";
         private static float _friendsAt = -10f;
 
-        // ---- opening: the game's Multiplayer button, F11 (Plugin.KeyMpScreen)
+        // ---- opening: the game's Multiplayer button (and its T key), F11 (Plugin.KeyMpScreen)
+        // Not over the Mods screens: a stray T there closed them and cancelled the download running (F11 still switches);
+        // and not over this screen itself, which it would set back to its start (the selection, a typed password).
+        // The game's own lobby (its built-in multiplayer) instead, when the setting asks for it or this screen's button
+        // did, and no RevaMP session is on: the two would both sync the world. Its window closes the same way.
         [HarmonyPatch(typeof(SteamP2PMenuHandlerScript), nameof(SteamP2PMenuHandlerScript.APressedMulti))]
         [HarmonyPrefix]
-        private static bool InsteadOfGameLobby() { Open(); return false; }
+        private static bool InsteadOfGameLobby(SteamP2PMenuHandlerScript __instance)
+        {
+            bool toGame = _toGameLobby; _toGameLobby = false;
+            if (__instance.menuOpen) return true;
+            if ((toGame || Plugin.GameMultiplayerButton.Value) && !RevampSessionOn) { Close(); return true; }
+            if (!ModsScreen.IsOpen && !IsOpen) Open();
+            return false;
+        }
+        private static bool _toGameLobby;
+        private static GameObject _gameLobbyButton;
+        internal static GameObject ObservedGameLobbyButton => _gameLobbyButton;
+        private static bool RevampSessionOn => Mp.Server != null || Mp.Client != null;
+
+        /// The game's built-in multiplayer on: RevaMP's sessions wait until it is left (the two would both sync the world).
+        public static bool GameMultiplayerOn
+        {
+            get { try { return GeneszSteamP2PBase.SteamP2PNetworkingUnderTheHoodScript.IsConnected(); } catch { return false; } }
+        }
+
+        /// This screen's "Game's multiplayer" button: the game's own lobby window, this once.
+        private static void OpenGameLobby()
+        {
+            var game = SteamP2PMenuHandlerScript.ss;
+            if (game == null || RevampSessionOn) return;
+            _toGameLobby = true;
+            game.APressedMulti();
+        }
+
+        /// Typing in this screen's own fields (the join password, the host's session password): the game takes no
+        /// input, as for the chat. They are copies of the save screen's name field, which the game's check doesn't
+        /// know, so its T (the Multiplayer screen) reset this screen at the first t of a password and the voice key talked.
+        [HarmonyPatch(typeof(mainscript), nameof(mainscript.SomeInputSelected)), HarmonyPostfix]
+        private static void Typing(ref bool __result)
+        {
+            if (IsOpen && (_input != null && _input.isFocused || _settingsPassword != null && _settingsPassword.isFocused)) __result = true;
+        }
 
         public static void Toggle()
         {
@@ -60,9 +138,10 @@ namespace TLDRevamp.Net
 
         public static void Open()
         {
+            if (ModsScreen.IsOpen) ModsScreen.Close();
             if (!Build()) return;
             _root.SetActive(true);
-            _page = 0; _addressMode = false; _confirm.SetActive(false);
+            _page = 0; _addressMode = false; _confirm.SetActive(false); _settingsOpen = false;
             _selAny = false; _selPlayer = -1; _selSteam = 0;
             _message = Session.EndReason ?? "";
             if (Session.EndCode == Protocol.RejectPassword && Session.LastJoinSteamId != 0) { _selAny = true; _selSteam = Session.LastJoinSteamId; }
@@ -76,6 +155,7 @@ namespace TLDRevamp.Net
         {
             if (_askYes != null) No();   // closing the screen answers an open question with no (the join ends)
             if (_root != null) _root.SetActive(false);
+            _settingsOpen = false;
             if (_input != null) _input.DeactivateInputField();
         }
 
@@ -169,6 +249,13 @@ namespace TLDRevamp.Net
             _up = Btn(t, "ButtonUp", () => { _page = Math.Max(0, _page - 1); Refresh(); }, hideIcon: false);
             _down = Btn(t, "ButtonDown", () => { _page++; Refresh(); }, hideIcon: false);
             Label(_kick, "Kick");
+            BuildSessionSettings(t);
+            // where the session-settings button is in a game (they never show together)
+            _gameLobbyButton = UnityEngine.Object.Instantiate(_settingsButton, t);
+            _gameLobbyButton.name = "TLDRevampGameLobbyButton";
+            var gb = _gameLobbyButton.GetComponent<Button>(); gb.onClick = new Button.ButtonClickedEvent();
+            gb.onClick.AddListener(OpenGameLobby);
+            Label(gb, "Game's multiplayer");
 
             // the save screen's "Delete Save?" question → "Kick NAME?"
             _confirm = t.Find("TextDelete").gameObject;
@@ -200,6 +287,178 @@ namespace TLDRevamp.Net
         }
 
         private static void Hide(Transform x) { if (x != null) x.gameObject.SetActive(false); }
+
+        private static void BuildSessionSettings(Transform t)
+        {
+            _settingsButton = UnityEngine.Object.Instantiate(_primary.gameObject, t);
+            _settingsButton.name = "TLDRevampSessionSettingsButton";
+            _settingsButton.transform.SetAsLastSibling();
+            var sbrt = (RectTransform)_settingsButton.transform;
+            sbrt.anchorMin = sbrt.anchorMax = sbrt.pivot = new Vector2(0f, 0f);
+            sbrt.anchoredPosition = new Vector2(35f, 35f); sbrt.sizeDelta = new Vector2(300f, 72f);
+            var sb = _settingsButton.GetComponent<Button>(); sb.onClick = new Button.ButtonClickedEvent();
+            sb.onClick.AddListener(() => { _settingsOpen = !_settingsOpen; _confirm.SetActive(false); Refresh(); });
+            Label(sb, "Session settings");
+
+            var card = t.Find("InfoBackGround");
+            var sprite = card != null ? card.GetComponent<Image>() : null;
+            _settingsPanel = new GameObject("TLDRevampSessionSettings", typeof(RectTransform), typeof(CanvasRenderer), typeof(Image));
+            _settingsPanel.transform.SetParent(t, false);
+            _settingsPanel.transform.SetAsLastSibling();
+            var pi = _settingsPanel.GetComponent<Image>();
+            if (sprite != null) { pi.sprite = sprite.sprite; pi.type = sprite.type; pi.color = sprite.color; }
+            else pi.color = new Color(0.09f, 0.10f, 0.08f, 0.98f);
+            pi.raycastTarget = true;
+            var pr = (RectTransform)_settingsPanel.transform;
+            pr.anchorMin = pr.anchorMax = pr.pivot = new Vector2(0.5f, 0.5f);
+            pr.anchoredPosition = Vector2.zero; pr.sizeDelta = new Vector2(780f, 802f);
+
+            var title = NewSettingsText(_settingsPanel.transform, "Title", "Session settings", 42f, TextAlignmentOptions.Center);
+            var tr = (RectTransform)title.transform; tr.anchorMin = tr.anchorMax = new Vector2(0.5f, 1f); tr.pivot = new Vector2(0.5f, 1f);
+            tr.anchoredPosition = new Vector2(0f, -35f); tr.sizeDelta = new Vector2(700f, 64f);
+
+            for (int i = 0; i < _settingsRows.Length; i++)
+            {
+                var row = UnityEngine.Object.Instantiate(_secondary.gameObject, _settingsPanel.transform);
+                row.name = "TLDRevampSetting" + i;
+                var b = row.GetComponent<Button>(); b.onClick = new Button.ButtonClickedEvent();
+                int index = i; b.onClick.AddListener(() => ChangeSessionSetting(index));
+                var rt = (RectTransform)row.transform;
+                rt.anchorMin = rt.anchorMax = new Vector2(0.5f, 1f); rt.pivot = new Vector2(0.5f, 1f);
+                rt.anchoredPosition = new Vector2(0f, -120f - i * 82f); rt.sizeDelta = new Vector2(690f, 66f);
+                var label = row.GetComponentInChildren<TextMeshProUGUI>(true);
+                label.enableAutoSizing = false; label.fontSize = 27f; label.alignment = TextAlignmentOptions.Center; label.text = "…";
+                _settingsRows[i] = b;
+                var hover = row.AddComponent<SettingHover>();
+                hover.Enter = () => { if (_settingsNote != null) _settingsNote.text = SettingsHelp[index]; };
+                hover.Exit = () => { if (_settingsNote != null) _settingsNote.text = SettingsNote; };
+            }
+
+            _settingsPassword = UnityEngine.Object.Instantiate(_input.gameObject, _settingsPanel.transform).GetComponent<TMP_InputField>();
+            _settingsPassword.name = "TLDRevampSettingPassword";
+            _settingsPassword.onValueChanged = new TMP_InputField.OnChangeEvent();
+            _settingsPassword.onSelect = new TMP_InputField.SelectionEvent();
+            _settingsPassword.onDeselect = new TMP_InputField.SelectionEvent();
+            _settingsPassword.onEndEdit = new TMP_InputField.SubmitEvent();
+            _settingsPassword.onSubmit = new TMP_InputField.SubmitEvent();
+            _settingsPassword.characterLimit = 64; _settingsPassword.lineType = TMP_InputField.LineType.SingleLine; _settingsPassword.richText = false;
+            _settingsPassword.contentType = TMP_InputField.ContentType.Password;
+            _settingsPassword.onSubmit.AddListener(_ => CommitPassword());
+            _settingsPassword.onEndEdit.AddListener(_ => CommitPassword());
+            var irt = (RectTransform)_settingsPassword.transform;
+            irt.anchorMin = irt.anchorMax = new Vector2(0.5f, 1f); irt.pivot = new Vector2(0.5f, 1f);
+            irt.anchoredPosition = new Vector2(0f, -120f - _settingsRows.Length * 82f); irt.sizeDelta = new Vector2(690f, 66f);
+            var ph = _settingsPassword.placeholder as TextMeshProUGUI;
+            if (ph != null) { ph.gameObject.SetActive(true); ph.text = "Host password (blank = none)"; }
+
+            var note = NewSettingsText(_settingsPanel.transform, "Note", SettingsNote, 19f, TextAlignmentOptions.Center);
+            note.enableAutoSizing = true; note.fontSizeMin = 15f; note.fontSizeMax = 21f;   // a row's help is up to four lines
+            note.color = new Color32(0xFF, 0xF6, 0xDC, 0xFF);   // it sits on the card's blue band: dark text didn't read there
+            _settingsNote = note;
+            var nr = (RectTransform)note.transform; nr.anchorMin = nr.anchorMax = new Vector2(0.5f, 1f); nr.pivot = new Vector2(0.5f, 1f);
+            nr.anchoredPosition = new Vector2(0f, -232f - _settingsRows.Length * 82f); nr.sizeDelta = new Vector2(720f, 64f);   // all on the blue band, above Close
+
+            var close = UnityEngine.Object.Instantiate(_secondary.gameObject, _settingsPanel.transform);
+            close.name = "TLDRevampSessionSettingsClose";
+            var cb = close.GetComponent<Button>(); cb.onClick = new Button.ButtonClickedEvent();
+            cb.onClick.AddListener(() => { _settingsOpen = false; Refresh(); }); Label(cb, "Close");
+            var cr = (RectTransform)close.transform; cr.anchorMin = cr.anchorMax = cr.pivot = new Vector2(0.5f, 0f);
+            cr.anchoredPosition = new Vector2(0f, 30f); cr.sizeDelta = new Vector2(250f, 66f);
+            _settingsPanel.SetActive(false);
+        }
+
+        private static TextMeshProUGUI NewSettingsText(Transform parent, string name, string text, float size, TextAlignmentOptions align)
+        {
+            var go = new GameObject(name, typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+            go.transform.SetParent(parent, false);
+            var tmp = go.GetComponent<TextMeshProUGUI>();
+            tmp.font = _cardName.font; tmp.fontSharedMaterial = _cardName.fontSharedMaterial;
+            tmp.fontSize = size; tmp.alignment = align; tmp.enableWordWrapping = true; tmp.richText = false; tmp.raycastTarget = false;
+            tmp.color = _cardName.color; tmp.text = text;
+            return tmp;
+        }
+
+        private static SessionSettingsSnapshot CurrentSessionSettings => Mp.Server != null ? Mp.Server.SessionSettings : DeveloperAccess.ClientSettings;
+
+        internal static void ChangeSessionSetting(int row)
+        {
+            if (Mp.Server == null) return;
+            var server = Mp.Server;
+            if (row == 0)
+            {
+                var s = server.SessionSettings;
+                int cur = s.TpaEnabled ? s.TpaCooldownS : -1, i = Array.IndexOf(Tpa.Choices, cur);
+                int next = Tpa.Choices[(Math.Max(0, i) + 1) % Tpa.Choices.Length];
+                server.UpdateSessionSettings(x => { x.TpaEnabled = next >= 0; x.TpaCooldownS = next >= 0 ? next : 0; }, true);
+            }
+            else if (row == 1) server.UpdateSessionSettings(x => x.JoinAtHost = !x.JoinAtHost, true);
+            else if (row == 2)
+                server.UpdateSessionSettings(x => x.DeveloperPolicy = (DeveloperAccessPolicy)(((int)x.DeveloperPolicy + 1) % 3), false);
+            else if (row == 3) server.UpdateSessionSettings(x => x.VoiceEveryone = !x.VoiceEveryone, true);
+            else if (row == 4) server.UpdateSessionSettings(x => x.Hardcore = !x.Hardcore, true);
+            Refresh();
+        }
+
+        internal static void CommitPassword()
+        {
+            if (Mp.Server == null || _emptyPasswordCommit) return;
+            string text = _settingsPassword.text;
+            if (string.Equals(text, Mp.Server.Password, StringComparison.Ordinal)) return;
+            Mp.Server.SetSessionPassword(text ?? "", true);
+            Refresh();
+        }
+        private static bool _emptyPasswordCommit;
+
+        private static void RefreshSessionSettings(bool inGame)
+        {
+            if (_settingsButton == null || _settingsPanel == null) return;
+            bool showButton = inGame;
+            if (_settingsPanel.activeSelf != (showButton && _settingsOpen)) _settingsPanel.SetActive(showButton && _settingsOpen);
+            _settingsButton.SetActive(showButton && !_confirm.activeSelf);
+            if (_gameLobbyButton != null)
+                _gameLobbyButton.SetActive(!RevampSessionOn && SteamP2PMenuHandlerScript.ss != null && !_confirm.activeSelf);
+            FillSettingRows();
+        }
+
+        /// The rows of the session-settings panel, refreshed from the current snapshot. Called when the
+        /// host's settings arrive, so a closed panel never shows a stale value.
+        ///
+        /// The NAME and the signature are the integrated build's, unchanged: Mp.cs calls this. The source
+        /// lane's name for the same thing is FillSettingRows(); both exist, both fill the rows from the
+        /// current snapshot, and the one that fills them is the one below.
+        internal static void RefreshSessionRows() => FillSettingRows();
+
+        /// The five rows of the session-settings panel, with the CURRENT values. The rows are filled whether the
+        /// panel is open or not, so a joiner who opens the panel later sees the host's latest values.
+        ///
+        /// A joiner's rows are read-only: only the host may change the session's settings.
+        internal static void FillSettingRows()
+        {
+            if (_settingsRows[0] == null) return;   // the panel is not built yet
+            var s = CurrentSessionSettings;
+            bool host = Mp.Server != null;
+            if (s == null)
+            {
+                for (int i = 0; i < _settingsRows.Length; i++) { _settingsRows[i].interactable = false; Label(_settingsRows[i], i == 0 ? "TPA: waiting for host…" : i == 1 ? "Joiner placement: waiting…" : i == 2 ? "Developer commands: waiting…" : i == 3 ? "Voice chat: waiting…" : "Hardcore: waiting…"); }
+                if (_settingsPassword != null) _settingsPassword.gameObject.SetActive(false);
+                return;
+            }
+            Label(_settingsRows[0], "TPA: " + s.TpaName); _settingsRows[0].interactable = host;
+            Label(_settingsRows[1], "Joiner placement: " + s.PlacementName); _settingsRows[1].interactable = host;
+            // The row says what the policy actually governs: the mutating developer commands (the bridge's dev
+            // commands and the game's own dev-mode flag). The mod's own Settings -> Revamp page and the bridge's
+            // read-only queries are not developer commands and stay available to everyone.
+            Label(_settingsRows[2], "Developer commands: " + s.PolicyName); _settingsRows[2].interactable = host;
+            Label(_settingsRows[3], "Voice chat: " + s.VoiceName); _settingsRows[3].interactable = host;
+            Label(_settingsRows[4], "Hardcore: " + s.HardcoreName); _settingsRows[4].interactable = host;
+            if (_settingsPassword == null) return;
+            _settingsPassword.gameObject.SetActive(host);
+            if (host)
+            {
+                if (!_settingsPassword.isFocused && !string.Equals(_settingsPassword.text, Mp.Server.Password, StringComparison.Ordinal))
+                { _emptyPasswordCommit = true; _settingsPassword.SetTextWithoutNotify(Mp.Server.Password); _emptyPasswordCommit = false; }
+            }
+        }
         private static TextMeshProUGUI Tmp(Transform parent, string path) => parent.Find(path).GetComponent<TextMeshProUGUI>();
 
         private static Button Btn(Transform parent, string name, Action click, bool hideIcon)
@@ -229,6 +488,10 @@ namespace TLDRevamp.Net
             if (Session.InGame)
             {
                 foreach (var p in Session.Players()) _entries.Add(new Entry { SteamId = p.SteamId, PlayerId = p.Id, Name = p.Name, P = p });
+                // the host: saved players who are away (their record waits for them: PlayerSave), after the players
+                if (Mp.Server != null)
+                    foreach (var a in PlayerSave.AwayPlayers())
+                        if (!_entries.Exists(x => x.SteamId == a.Steam)) _entries.Add(new Entry { SteamId = a.Steam, Name = a.Name, Saved = a });
                 return;
             }
             if (!SteamTransport.SteamReady) return;
@@ -241,7 +504,7 @@ namespace TLDRevamp.Net
                 var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
                 if (!SteamFriends.GetFriendGamePlayed(fid, out var gi) || gi.m_gameID.AppID().m_AppId != app) continue;
                 if (ask) SteamFriends.RequestFriendRichPresence(fid);
-                _entries.Add(new Entry { SteamId = fid.m_SteamID, Name = SteamFriends.GetFriendPersonaName(fid), Hosts = Session.FriendHosts(fid.m_SteamID) });
+                _entries.Add(new Entry { SteamId = fid.m_SteamID, Name = Session.Persona(fid), Hosts = Session.FriendHosts(fid.m_SteamID) });
             }
             _entries.Sort((a, b) => (a.Hosts != null) != (b.Hosts != null) ? (a.Hosts != null ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
         }
@@ -250,16 +513,23 @@ namespace TLDRevamp.Net
         {
             if (!_selAny) return null;
             foreach (var e in _entries)
-                if (Session.InGame ? e.PlayerId == _selPlayer : e.SteamId == _selSteam) return e;
+                if (IsSel(e)) return e;
             return null;
         }
 
-        private static void SelectTile(int i)
+        private static bool IsSel(Entry e)
+        {
+            if (!_selAny) return false;
+            if (!Session.InGame) return e.SteamId == _selSteam;
+            return _selSaved ? e.Saved != null && e.SteamId == _selSteam : e.Saved == null && e.PlayerId == _selPlayer;
+        }
+
+        internal static void SelectTile(int i)
         {
             int k = _page * _tiles.Count + i;
             if (k >= _entries.Count) return;
             var e = _entries[k];
-            _selAny = true; _selSteam = e.SteamId; _selPlayer = e.PlayerId; _addressMode = false;
+            _selAny = true; _selSteam = e.SteamId; _selPlayer = e.PlayerId; _selSaved = e.Saved != null; _addressMode = false;
             if (_askYes != null) No();
             _confirm.SetActive(false); _message = "";
             Refresh();
@@ -267,7 +537,7 @@ namespace TLDRevamp.Net
         }
 
         // ---- the screen
-        private static void Refresh()
+        internal static void Refresh()
         {
             _refreshAt = Time.unscaledTime + 1f;
             Collect();
@@ -279,7 +549,8 @@ namespace TLDRevamp.Net
 
             _title.text = "Multiplayer";
             int hosting = 0; foreach (var e in _entries) if (e.Hosts != null) hosting++;
-            _count.text = inGame ? "Players: " + _entries.Count + "/" + MpServer.MaxPlayers : "Friends hosting: " + hosting;
+            int playing = 0, away = 0; foreach (var e in _entries) if (e.Saved != null) away++; else playing++;
+            _count.text = inGame ? "Players: " + playing + "/" + MpServer.MaxPlayers + (away > 0 ? ", saved: " + away : "") : "Friends hosting: " + hosting;
 
             // tapes
             int per = _tiles.Count, pages = Math.Max(1, (_entries.Count + per - 1) / per);
@@ -294,25 +565,41 @@ namespace TLDRevamp.Net
                 var e = _entries[k];
                 string name = e.Name + (e.P != null && e.P.Host ? "  (host)" : "") + (e.P != null && e.P.Me ? "  (you)" : "");
                 if (!inGame && e.Hosts == null) name += "  — not hosting";
+                if (e.Saved != null) name += "  — away";
                 tile.Name.text = name;
-                bool sel = _selAny && (inGame ? e.PlayerId == _selPlayer : e.SteamId == _selSteam);
+                bool sel = IsSel(e);
                 tile.Name.color = sel ? new Color32(0xC8, 0xFF, 0xC8, 0xFF) : new Color32(0xFF, 0xFF, 0xFF, 0xC8);   // the save screen's selected save: green
                 var av = Avatars.Get(e.SteamId);
                 tile.Img.sprite = av != null ? av : _noImage;
-                tile.Img.color = !inGame && e.Hosts == null ? new Color(1f, 1f, 1f, 0.45f) : Color.white;
+                tile.Img.color = (!inGame && e.Hosts == null) || e.Saved != null ? new Color(1f, 1f, 1f, 0.45f) : Color.white;
             }
             Show(_up, _page > 0); Show(_down, _page < pages - 1);
 
             var sel2 = Selected();
+            // the friend picked stopped playing: the screen fell back to "Host", with their password still typed in
+            if (_selAny && sel2 == null && !inGame && !connecting) { _selAny = false; _input.text = ""; }
             string msg = _message;
             Show(_kick, false); Show(_mute, false); Show(_secondary, false);
             bool showInput = false; string placeholder = "";
 
             if (connecting)
             {
-                Card(Session.LastJoinSteamId != 0 ? SteamFriends.GetFriendPersonaName(new CSteamID(Session.LastJoinSteamId)) : Session.LastJoinAddress ?? "", "",
+                Card(Session.LastJoinSteamId != 0 ? Session.Persona(new CSteamID(Session.LastJoinSteamId)) : Session.LastJoinAddress ?? "", "",
                      "Joining…", c.MyId > 0 ? "Loading the host's world" : "Connecting", "", "", "");
                 Show(_primary, true, "Cancel");
+            }
+            else if (inGame && sel2?.Saved != null)
+            {
+                // a saved player who is away (the host's list): what waits for them, and Forget
+                var a = sel2.Saved;
+                double km = 0;
+                if (world) { var me = Mp.LocalGlobal(); km = Math.Sqrt((me.x - a.G.x) * (me.x - a.G.x) + (me.z - a.G.z) * (me.z - a.G.z)) / 1000.0; }
+                Card(a.Name, "Saved", "Away: not in the game now",
+                     a.Dead ? "Died last time: comes back fresh" : "Comes back where they left" + (world ? " (" + (km < 1 ? "under 1 km" : km.ToString("F0") + " km") + " from you)" : ""),
+                     a.Dead ? "Their things lie where they fell" : "Carries " + a.Items + (a.Items == 1 ? " thing" : " things") + (a.Worn > 0 ? " (" + a.Worn + " worn)" : ""),
+                     "Forget: they join as new next time,", a.Items > 0 && !a.Dead ? "and what they carry is gone." : "");
+                Show(_kick, !_confirm.activeSelf, "Forget");
+                Show(_primary, true, host ? "Stop hosting" : "Leave");
             }
             else if (inGame)
             {
@@ -329,9 +616,6 @@ namespace TLDRevamp.Net
                              host ? (Mp.Server.Password.Length > 0 ? "Password: yes" : "Password: none") : "");
                     else
                         Card(p.Name, p.Host ? "Host" : p.Ping >= 0 ? p.Ping + " ms" : "", role, "", "", "", "");
-                    // the host's own card: where people who join appear (MpServer.JoinAtHost)
-                    if (p.Me && host) Show(_secondary, true, MpServer.JoinAtHost ? "Joiners: next to me" : "Joiners: at the start");
-                    if (p.Me && host) Show(_mute, true, Tpa.SettingText());   // teleport requests: off, or on with a cooldown (Tpa)
                     if (!p.Me)
                     {
                         Show(_mute, true, muted ? "Unmute" : "Mute");
@@ -339,6 +623,7 @@ namespace TLDRevamp.Net
                     }
                 }
                 Show(_primary, true, host ? "Stop hosting" : "Leave");
+                if (!host) Show(_secondary, true, SessionSettingsPolicy.JoinByAddress);
             }
             else if (_addressMode)
             {
@@ -350,7 +635,7 @@ namespace TLDRevamp.Net
             else if (sel2 != null)
             {
                 var h = sel2.Hosts;
-                bool compatible = h != null && h.Protocol == Protocol.Version && h.Version == Plugin.Version;
+                bool compatible = h != null && h.Protocol == Protocol.Version;   // the Hello compares source identities
                 Card(sel2.Name, h != null ? h.Players + "/" + h.Max : "",
                      h != null ? "Hosting a game" : "Playing, not hosting",
                      h == null ? "" : compatible ? "TLD Revamp " + h.Version : "<color=#B03030>Needs TLD Revamp " + h.Version + "</color>",
@@ -363,7 +648,8 @@ namespace TLDRevamp.Net
             }
             else
             {
-                Card(Session.MyName(), "", world ? "Host this game for your friends." : "Start or load a game first,",
+                // the right-hand label says what friends see: the card read as "you host" (Volkan, 2026-11-11)
+                Card(Session.MyName(), "Not hosting", world ? "Host this game for your friends." : "Start or load a game first,",
                      world ? "Steam friends then see it here" : "then host it from this menu.",
                      world ? "and join from their Multiplayer menu." : "", "Friends who play now are listed", "on the left: pick one to join.");
                 showInput = world; placeholder = "Password (optional)";
@@ -372,10 +658,17 @@ namespace TLDRevamp.Net
             }
             if (!_primary.gameObject.activeSelf || connecting || inGame || _addressMode || sel2 == null) _primary.interactable = true;
             if (!inGame && !connecting) Show(_mute, true, "Refresh");
+            // The session-settings panel is the JOINER's window into the host's policy. The label used to be put
+            // on the SHARED secondary button and only behind a saved-player condition (`sel2?.Saved != null`),
+            // so a joiner never saw it; and the shared button's action was taken over by the panel, which cost
+            // the host its "Join by address". The DEDICATED settings button carries the label now, and the
+            // shared button keeps its own action.
+            if (inGame && _settingsButton != null) Show(_settingsButton.GetComponent<Button>(), true, SessionSettingsPolicy.SettingsButtonLabel(_settingsOpen));
+            RefreshSessionSettings(inGame);
             if (_input.gameObject.activeSelf != showInput) _input.gameObject.SetActive(showInput);
             if (_inputPlaceholder != null && _inputPlaceholder.text != placeholder) _inputPlaceholder.text = placeholder;
             _input.contentType = placeholder.StartsWith("Password") ? TMP_InputField.ContentType.Password : TMP_InputField.ContentType.Standard;
-            if (_confirm.activeSelf && _askYes == null && !(inGame && Mp.Server != null && Selected()?.P != null && !Selected().P.Me)) _confirm.SetActive(false);   // the player left meanwhile
+            if (_confirm.activeSelf && _askYes == null && !(inGame && Mp.Server != null && Selected() != null && (Selected().Saved != null || (Selected().P != null && !Selected().P.Me)))) _confirm.SetActive(false);   // the player left (or came back) meanwhile
             _msg.gameObject.SetActive(msg.Length > 0);
             if (msg.Length > 0) _msg.text = msg;
         }
@@ -399,11 +692,12 @@ namespace TLDRevamp.Net
 
         private static string Esc(string s) => (s ?? "").Replace("<", "‹").Replace(">", "›");
         private static string ChatKey() => Keys.Bound(inputscript.IN.multiplayerchat) ? "Enter / " + Keys.Name(inputscript.IN.multiplayerchat) : "Enter";
-        private static string TalkKey() => Voice.Setting == Voice.Mode.OpenMic ? "open mic" : Voice.Setting == Voice.Mode.Off ? "off" : "hold " + (Keys.Bound(inputscript.IN.voicechat) ? Keys.Name(inputscript.IN.voicechat) : "V");
+        private static string TalkKey() => (Voice.Setting == Voice.Mode.OpenMic ? "open mic" : Voice.Setting == Voice.Mode.Off ? "off" : "hold " + (Keys.Bound(inputscript.IN.voicechat) ? Keys.Name(inputscript.IN.voicechat) : "K")) +
+                                            (Voice.Setting != Voice.Mode.Off && Voice.EveryoneKey > 0 ? ", everyone: hold " + Voice.EveryoneKeyName : "");
         private static string VoiceModeText() => Voice.Setting == Voice.Mode.PushToTalk ? "push to talk" : Voice.Setting == Voice.Mode.OpenMic ? "open mic" : "off (Settings → Revamp)";
 
         // ---- actions
-        private static void Primary()
+        internal static void Primary()
         {
             _message = "";
             try
@@ -421,7 +715,7 @@ namespace TLDRevamp.Net
                 {
                     var e = Selected();
                     if (e != null && e.Hosts != null) { Session.LastJoinSteamId = e.SteamId; Session.LastJoinAddress = null; Mp.JoinFriend(e.SteamId, _input.text); }
-                    else if (e == null) { Mp.Host(27070, _input.text.Trim()); _selAny = false; }
+                    else if (e == null) { string password = _input.text.Trim(); if (password.Length == 0) password = SessionSettingsDefaults.Password; Mp.Host(27070, password); _selAny = false; }
                 }
             }
             catch (Exception ex) { Plugin.Log.LogError("MpScreen: " + ex); _message = ex.Message; }
@@ -429,40 +723,40 @@ namespace TLDRevamp.Net
             Refresh();
         }
 
-        private static void Secondary()
+        internal static void Secondary()
         {
-            if (Session.InGame && Mp.Server != null) { MpServer.JoinAtHost = !MpServer.JoinAtHost; Refresh(); return; }   // the host's own card
+            // The shared button keeps its OWN action ("Join by address"): it used to be routed to the settings
+            // panel, which is what took "Join by address" away. The dedicated settings button opens the panel.
             _addressMode = !_addressMode; _selAny = false; _message = "";
             _input.SetTextWithoutNotify("");
             Refresh();
             if (_addressMode) _input.ActivateInputField();
         }
 
-        private static void MuteOrRefresh()
+        internal static void MuteOrRefresh()
         {
             if (!Session.InGame) { _friendsAt = -10f; Refresh(); return; }
             var e = Selected();
-            if (e != null && e.P != null && e.P.Me && Mp.Server != null) { Tpa.Cycle(); Refresh(); return; }   // the host's own card
             if (e == null || e.P == null || e.P.Me || e.SteamId == 0) return;
             if (!Voice.Muted.Remove(e.SteamId)) Voice.Muted.Add(e.SteamId);
             Refresh();
         }
 
-        private static void AskKick()
+        internal static void AskKick()
         {
             var e = Selected();
-            if (e == null || e.P == null || e.P.Me || Mp.Server == null) return;
-            _confirmText.text = "Kick " + Esc(e.Name) + "?";
+            if (e == null || Mp.Server == null || (e.Saved == null && (e.P == null || e.P.Me))) return;
+            _confirmText.text = e.Saved != null ? "Forget " + Esc(e.Name) + "?" : "Kick " + Esc(e.Name) + "?";
             _confirm.SetActive(true);
             _kick.gameObject.SetActive(false);
         }
 
-        /// A yes/no question in the screen's confirm row (opened if closed): a joiner asked to download the host's mods.
+        /// A yes/no question in the screen's confirm row (opened if closed).
         public static void Ask(string text, Action yes, Action no)
         {
             // in a world the screen lives in the pause menu, and closes with it (answering no): a join started with the
             // pause menu shut (a Steam invite, a test's `mp joinid`) got "no" before the question was ever seen
-            // (modtransfer.py A, 2026-10-15). The question opens the pause menu first.
+            // The question opens the pause menu first.
             bool inWorld = DataFromMenuScript.s != null && !DataFromMenuScript.s.mainmenu && mainscript.s != null;
             if (inWorld && !mainscript.s.pauseMenuOpen) { try { mainscript.s.OpenMenuWithEscape(); } catch (Exception e) { Plugin.Log.LogWarning("MpScreen.Ask: pause menu: " + e.Message); } }
             if (!IsOpen) Open();
@@ -473,6 +767,7 @@ namespace TLDRevamp.Net
             _kick.gameObject.SetActive(false);
         }
         private static Action _askYes, _askNo;
+        internal static string PendingQuestion => _askYes != null ? _confirmText?.text : null;
 
         /// Test (bridge `mp ask [yes|no]`): the open question's text, or answer it as the buttons do.
         public static string AskProbe(string answer)
@@ -483,7 +778,7 @@ namespace TLDRevamp.Net
             return "{\"open\":" + (text.Length > 0 ? "true" : "false") + ",\"text\":" + Json.Str(text) + "}";
         }
 
-        private static void Yes()
+        internal static void Yes()
         {
             var a = _askYes; _askYes = null; _askNo = null;
             if (a == null) { DoKick(); return; }
@@ -492,7 +787,7 @@ namespace TLDRevamp.Net
             Refresh();
         }
 
-        private static void No()
+        internal static void No()
         {
             var a = _askNo; _askYes = null; _askNo = null;
             _confirm.SetActive(false);
@@ -504,42 +799,25 @@ namespace TLDRevamp.Net
         {
             _confirm.SetActive(false);
             var e = Selected();
-            if (e == null || e.P == null || Mp.Server == null) return;
-            if (Mp.Server.Kick(e.PlayerId)) { _message = e.Name + " was kicked."; _selAny = false; }
+            if (e == null || Mp.Server == null) return;
+            if (e.Saved != null) { if (PlayerSave.Forget(e.SteamId)) { _message = e.Name + " was forgotten."; _selAny = false; } }
+            else if (e.P != null && Mp.Server.Kick(e.PlayerId)) { _message = e.Name + " was kicked."; _selAny = false; }
             Refresh();
         }
 
-        /// Diagnostics / test hooks (bridge `mp screen [open|close|tile i|primary|secondary|kick|yes|mute|text <s>]`).
-        public static string Test(string arg)
+        /// Test: the pointer on session-settings row `row` (-1: off it), as SettingHover does; the note's text after.
+        internal static string HoverSettingRow(int row)
         {
-            var a = arg.Split(new[] { ' ' }, 2);
-            switch (a[0])
-            {
-                case "open": Toggle(); if (!IsOpen) Open(); break;
-                case "close": Close(); break;
-                case "tile": SelectTile(int.Parse(a[1])); break;
-                case "primary": Primary(); break;
-                case "secondary": Secondary(); break;
-                case "kick": AskKick(); break;
-                case "yes": Yes(); break;
-                case "no": No(); break;
-                case "mute": MuteOrRefresh(); break;
-                case "text": _input.SetTextWithoutNotify(a.Length > 1 ? a[1] : ""); break;
-            }
-            if (IsOpen) Refresh();
-            var tiles = new List<string>();
-            foreach (var tl in _tiles) if (tl.Go.activeSelf) tiles.Add(Json.Str(tl.Name.text));
-            var lines = new List<string>();
-            foreach (var l in _cardLines) lines.Add(Json.Str(l.text));
-            return "{\"open\":" + (IsOpen ? "true" : "false") + ",\"title\":" + Json.Str(_title?.text) + ",\"count\":" + Json.Str(_count?.text) +
-                   ",\"tiles\":[" + string.Join(",", tiles) + "],\"card\":" + Json.Str(_cardName?.text) + ",\"cardRight\":" + Json.Str(_cardRight?.text) +
-                   ",\"lines\":[" + string.Join(",", lines) + "],\"primary\":" + Json.Str(_primary != null && _primary.gameObject.activeSelf ? _primary.GetComponentInChildren<TextMeshProUGUI>().text : null) +
-                   ",\"secondary\":" + Json.Str(_secondary != null && _secondary.gameObject.activeSelf ? _secondary.GetComponentInChildren<TextMeshProUGUI>().text : null) +
-                   ",\"kick\":" + (_kick != null && _kick.gameObject.activeSelf ? "true" : "false") +
-                   ",\"mute\":" + Json.Str(_mute != null && _mute.gameObject.activeSelf ? _mute.GetComponentInChildren<TextMeshProUGUI>().text : null) +
-                   ",\"confirm\":" + Json.Str(_confirm != null && _confirm.activeSelf ? _confirmText.text : null) +
-                   ",\"input\":" + (_input != null && _input.gameObject.activeSelf ? Json.Str(_inputPlaceholder != null ? _inputPlaceholder.text : "") : "null") +
-                   ",\"message\":" + Json.Str(_msg != null && _msg.gameObject.activeSelf ? _msg.text : null) + "}";
+            if (_settingsNote == null) return null;
+            _settingsNote.text = row >= 0 && row < SettingsHelp.Length ? SettingsHelp[row] : SettingsNote;
+            return _settingsNote.text;
+        }
+
+        private sealed class SettingHover : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
+        {
+            public Action Enter, Exit;
+            public void OnPointerEnter(PointerEventData eventData) => Enter?.Invoke();
+            public void OnPointerExit(PointerEventData eventData) => Exit?.Invoke();
         }
     }
 

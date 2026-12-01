@@ -3,11 +3,11 @@
 gets locked"). Two machines over the relay. The host spawns a car; both list its caps (`mp caps`: usable kind, state,
 colliders, layer). Then each cap is used once by the laptop (on its copy) and once by the host (its own): after each,
 both machines' cap state must agree and the cap's colliders must be on where they were on.
-  tools/capsprobe.py [--no-build] [--relay iad|off] [--car 2] [--old]"""
+  tools/capsprobe.py [--no-build] [--relay iad|off] [--car 2]"""
 import sys, time, math, pathlib, json
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
-from mplib import Agent, ensure_both, seeded_both
+from mplib import Agent, ensure_both, seeded_both, join_cmd
 
 def arg(n, d, c=str): return c(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
 RELAY, CARID = arg("--relay", "iad"), arg("--car", 2, int)
@@ -31,15 +31,13 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": h(f"net relay {RELAY}"); L(f"net relay {RELAY}")
     try:
-        h("mp host 27070"); L(f"mp joinid {h('net me')['steamId']}")
+        h("mp host 27070"); L(join_cmd(h))
         if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True")
-        OLD = "--old" in sys.argv
-        for s_ in (h, L): s_(f"set TLDRevamp.Net.Entities.ScopedEdits {not OLD}")
-        print(f"  {'OLD (whole-item edits)' if OLD else 'NEW (scoped edits)'}", flush=True)
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
+        print(f"  {'NEW (scoped edits)'}", flush=True)
         time.sleep(5)
         hp = h("gpos"); me = h("mp entities")["me"]
         cx, cz = hp["gx"] + 8, hp["gz"] + 8

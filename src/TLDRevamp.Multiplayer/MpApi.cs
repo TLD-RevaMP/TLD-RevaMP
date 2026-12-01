@@ -22,8 +22,10 @@ namespace TLDRevamp.Multiplayer
     /// object that is owned here, edits are applied here, events reach only this machine.
     public static class MpApi
     {
-        /// Raised with each release that changes the API. Mods can check it to use newer calls.
-        public const int ApiVersion = 1;
+        /// Raised with each release that changes the API. Mods can check it to use newer calls. It is a constant, so a
+        /// mod sees the version it was built against: to use a newer call on whatever RevaMP is installed, look the
+        /// member up by reflection first (typeof(MpApi).GetMethod("SimulatedHere")).
+        public const int ApiVersion = 6;   // 6: edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
 
         /// TLD Revamp is installed and running (multiplayer may still be off).
         public static bool Available => Backend != null;
@@ -35,7 +37,8 @@ namespace TLDRevamp.Multiplayer
 
         /// The session's shared clock in seconds: the same value on every machine (within a few milliseconds), the
         /// host's clock. Outside a session, this machine's clock. For things that must happen at the same moment
-        /// everywhere: a video's position, a timer.
+        /// everywhere: a video's position, a timer. While OnEdit runs in a session it is the owner's time of that edit
+        /// (the same value on every machine that replays it, SharedType.ReplayEdits).
         public static double SessionTime => Backend != null && Backend.InSession ? Backend.SessionTime : Time.realtimeSinceStartupAsDouble;
 
         /// The players in the session, this one included.
@@ -142,6 +145,75 @@ namespace TLDRevamp.Multiplayer
         /// false outside a session or if the game can't save it. The id arrives a moment later.
         public static bool ShareWorldObject(GameObject gameObject) => Backend != null && Backend.ShareWorldObject(gameObject);
 
+        /// Is this machine the one that runs gameObject's game logic (API 5)? True outside a session, for the game's
+        /// objects this machine owns, and for objects that aren't shared (each machine runs its own); false for a copy
+        /// of another player's car or item, which only shows what its owner sends. Logic that changes saved state - a
+        /// car part wearing, fuel used - belongs on the machine where this is true: the owner's changes reach the
+        /// copies with the object's state, while a change made on a copy is overwritten by the owner's next one.
+        /// Ownership moves (a player takes the wheel, walks away), so ask again rather than keeping the answer.
+        public static bool SimulatedHere(GameObject gameObject) => Backend == null || gameObject == null || Backend.SimulatedHere(gameObject);
+
+        // ------------------------------------------------------------------ custom ragdolls (API 3)
+
+        private static readonly Dictionary<GameObject, (Transform[] Limbs, Func<bool> IsLimp)> Ragdolls =
+            new Dictionary<GameObject, (Transform[], Func<bool>)>();
+
+        /// Register a ragdoll whose limbs the game's own list (tosaveitemscript.ragdollPos) does not describe. root is
+        /// the object RevaMP syncs (the GameObject with the item's tosaveitemscript); limbs are its transforms in a
+        /// fixed order that is the same on every machine (same prefab, same mod version). isLimp says when the limbs
+        /// move on their own (null: always). Call when created, before or after sharing; again to replace.
+        public static void RegisterRagdoll(GameObject root, Transform[] limbs, Func<bool> isLimp = null)
+        {
+            if (ReferenceEquals(root, null)) throw new ArgumentNullException(nameof(root));
+            PruneRagdolls();
+            if (root == null) return;
+            if (limbs == null || limbs.Length < 1 || limbs.Length > 63)
+                throw new ArgumentException("ragdoll limbs must contain 1-63 transforms", nameof(limbs));
+            var seen = new HashSet<Transform>();
+            for (int i = 0; i < limbs.Length; i++)
+            {
+                if (limbs[i] == null) throw new ArgumentException("ragdoll limb at index " + i + " is null or destroyed", nameof(limbs));
+                if (!seen.Add(limbs[i])) throw new ArgumentException("duplicate ragdoll limb at index " + i, nameof(limbs));
+            }
+            bool added = !Ragdolls.ContainsKey(root);
+            Ragdolls[root] = ((Transform[])limbs.Clone(), isLimp);
+            if (added) Backend?.Log("mods: registered ragdoll " + root.name + " (" + limbs.Length + " limbs)");
+        }
+
+        /// Stop using a custom limb list for this root. Destroyed roots are also removed lazily.
+        public static void UnregisterRagdoll(GameObject root)
+        {
+            if (ReferenceEquals(root, null)) throw new ArgumentNullException(nameof(root));
+            Ragdolls.Remove(root);
+        }
+
+        internal static bool TryGetRagdoll(GameObject root, out Transform[] limbs, out Func<bool> isLimp)
+        {
+            limbs = null; isLimp = null;
+            if (ReferenceEquals(root, null)) return false;
+            if (root == null) { Ragdolls.Remove(root); return false; }
+            if (!Ragdolls.TryGetValue(root, out var ragdoll)) return false;
+            limbs = ragdoll.Limbs; isLimp = ragdoll.IsLimp;
+            return true;
+        }
+
+        internal static int RagdollCount
+        {
+            get { PruneRagdolls(); return Ragdolls.Count; }
+        }
+
+        private static void PruneRagdolls()
+        {
+            List<GameObject> dead = null;
+            foreach (var root in Ragdolls.Keys)
+            {
+                if (root != null) continue;
+                if (dead == null) dead = new List<GameObject>();
+                dead.Add(root);
+            }
+            if (dead != null) foreach (var root in dead) Ragdolls.Remove(root);
+        }
+
         // ------------------------------------------------------------------ events
 
         /// Send a short message to other players: a sound, an effect, a notice; things that aren't an object's state.
@@ -161,6 +233,58 @@ namespace TLDRevamp.Multiplayer
 
         public const int MaxEventBytes = 1024;
 
+        // ------------------------------------------------------------------ session-wide settings (API 2)
+
+        /// A setting that must be the same for everyone in a session (rules, difficulty, spawn rates; never graphics or
+        /// keys). get reads this machine's value, apply sets one. In a session the host's value is sent to every player
+        /// when they join and whenever it changes on the host (checked about once a second), and applied with apply; a
+        /// joiner's own value is applied again when the session ends. Values are strings (at most 1024 UTF-8 bytes):
+        /// the mod chooses the format. Every player registers the same settings (they come with the same mods).
+        public static SessionSetting RegisterSetting(ModInfo mod, string name, Func<string> get, Action<string> apply)
+        {
+            if (mod == null || !Mods.Contains(mod)) throw new ArgumentException("register the mod first (RegisterMod)");
+            if (!ValidId(name)) throw new ArgumentException("setting name must be 1-64 letters, digits, '-', '_' or '.': " + name);
+            if (get == null || apply == null) throw new ArgumentNullException(get == null ? nameof(get) : nameof(apply));
+            string key = mod.Id + "/" + name;
+            foreach (var s in Settings) if (s.Key == key) throw new ArgumentException("setting already registered: " + key);
+            int ofMod = 0; foreach (var s in Settings) if (s.Mod == mod) ofMod++;
+            if (ofMod >= MaxSettingsPerMod) throw new ArgumentException($"at most {MaxSettingsPerMod} settings per mod");
+            var st = new SessionSetting { Key = key, Name = name, Mod = mod, Get = get, Apply = apply };
+            Settings.Add(st);
+            return st;
+        }
+
+        public const int MaxSettingsPerMod = 64, MaxSettingBytes = 1024;
+        internal static readonly List<SessionSetting> Settings = new List<SessionSetting>();
+
+        // ------------------------------------------------------------------ replay channels (API 4)
+
+        /// Register a channel for the mod's own data in TLD Revamp's replays (ReplayChannel). Without TLD Revamp, or
+        /// with a build that has no replays, the channel never records or plays, and Record returns false.
+        public static ReplayChannel RegisterReplayChannel(ModInfo mod, string name)
+        {
+            if (mod == null || !Mods.Contains(mod)) throw new ArgumentException("register the mod first (RegisterMod)");
+            if (!ValidId(name)) throw new ArgumentException("channel name must be 1-64 letters, digits, '-', '_' or '.': " + name);
+            string key = mod.Id + "/" + name;
+            foreach (var c in Channels) if (c.Key == key) throw new ArgumentException("replay channel already registered: " + key);
+            var ch = new ReplayChannel { Key = key, Mod = mod };
+            Channels.Add(ch);
+            return ch;
+        }
+
+        internal static readonly List<ReplayChannel> Channels = new List<ReplayChannel>();
+
+        /// TLD Revamp's replays, as the channels see them.
+        internal interface IReplayBackend
+        {
+            bool Recording { get; }
+            bool Playing { get; }
+            bool Record(ReplayChannel channel, GameObject about, byte[] data);
+            Renderer CopyOf(GameObject copy, Renderer live);
+        }
+
+        internal static IReplayBackend Replays;
+
         // ------------------------------------------------------------------ the backend (TLD Revamp)
 
         internal interface IBackend
@@ -178,6 +302,7 @@ namespace TLDRevamp.Multiplayer
             uint WorldObjectId(GameObject go);
             GameObject FindWorldObject(uint id);
             bool ShareWorldObject(GameObject go);
+            bool SimulatedHere(GameObject go);
             void Log(string line);
         }
 

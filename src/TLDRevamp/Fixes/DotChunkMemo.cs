@@ -25,16 +25,6 @@ namespace TLDRevamp.Fixes
         public static int MaxEntries = 20000;
 
         public static long Hits, Misses, VerifyChecks, VerifyMismatches, Clears;
-
-        /// Reuse (v0.19.0): the ring chunks are removed and recreated in the same UpdChunks call every frame; each
-        /// recreation allocated a chunk object, 3 lists, a dictionary, a Random + int[56] and ~9 dots with lists
-        /// (measured: roads ≈ 40 KB/frame of garbage standing still, 60% of all managed allocation → GC every ~2 s).
-        /// A chunk removed in this call is handed back to the game's own chunks.Add (same dictionary operations, same
-        /// order) reset to exactly the fresh state: memo dots, cleared lists/flags/dictionary, Random state copied.
-        /// Only roadGenScript touches dotChunkClass/dotClass objects, and only through `chunks` or transient fields.
-        /// On by default since v0.20.0: exact (90,742 verified reuses, 0 mismatches), driving A/B GCs −39%, FPS +1.4%.
-        public static bool Reuse = true;
-        public static bool ReuseVerify = false;
         public static long Reused, ReuseChecks, ReuseMismatches;
         public static string LastReuseMismatch = "";
         private static readonly ConditionalWeakTable<roadGenScript, Dictionary<Vector3d, roadGenScript.dotChunkClass>> Pool =
@@ -52,7 +42,7 @@ namespace TLDRevamp.Fixes
             new ConditionalWeakTable<roadGenScript, Dictionary<Vector3d, Entry>>();
 
         private static readonly AccessTools.FieldRef<roadGenScript, roadGenScript.dotChunkClass> Dcc0 =
-            AccessTools.FieldRefAccess<roadGenScript, roadGenScript.dotChunkClass>("dcc0");
+            GameLookups.FieldRefAccess<roadGenScript, roadGenScript.dotChunkClass>(typeof(roadGenScript), "dcc0");
         private static readonly AccessTools.FieldRef<System.Random, int> InextRef = AccessTools.FieldRefAccess<System.Random, int>("_inext");
         private static readonly AccessTools.FieldRef<System.Random, int> InextpRef = AccessTools.FieldRefAccess<System.Random, int>("_inextp");
         private static readonly AccessTools.FieldRef<System.Random, int[]> SeedArrayRef = AccessTools.FieldRefAccess<System.Random, int[]>("_seedArray");
@@ -74,7 +64,7 @@ namespace TLDRevamp.Fixes
             {
                 if (Verify) { __state = Pending.Compare; return true; }
                 Hits++;
-                if (Reuse && Pool.TryGetValue(gen, out var pool) && pool.TryGetValue(_cPos, out var old) && old.dots.Count == e.Dots.Length)
+                if (Pool.TryGetValue(gen, out var pool) && pool.TryGetValue(_cPos, out var old) && old.dots.Count == e.Dots.Length)
                 {
                     pool.Remove(_cPos);
                     _resetGen = gen; _resetPos = _cPos;
@@ -83,7 +73,6 @@ namespace TLDRevamp.Fixes
                     gen.chunks.Add(_cPos, old);
                     Dcc0(gen) = old;
                     Reused++;
-                    if (ReuseVerify) CompareWithFresh(old, e, _cPos);
                     return false;
                 }
                 var dcc = new roadGenScript.dotChunkClass();
@@ -145,7 +134,7 @@ namespace TLDRevamp.Fixes
         [HarmonyPrefix]
         private static void BeforeUpdChunks(roadGenScript __instance)
         {
-            if (!Reuse || !Enabled) return;
+            if (!Enabled) return;
             var pool = Pool.GetValue(__instance, _ => new Dictionary<Vector3d, roadGenScript.dotChunkClass>());
             pool.Clear();
             // Unconsumed stashes from last frame: drop them (they would only hold references)
@@ -199,7 +188,7 @@ namespace TLDRevamp.Fixes
                 dcc.dots[i].connectedDotIDsInSameChunk.Clear();
             }
             // Keep last frame's road objects for RoadConnectMemo's replay (reused only if never generated)
-            if (RoadConnectMemo.ReuseRoads && dcc.roads.Count > 0 && _resetGen != null)
+            if (dcc.roads.Count > 0 && _resetGen != null)
             {
                 var stash = StashFor(_resetGen, _resetPos);
                 stash.Clear();
@@ -214,32 +203,6 @@ namespace TLDRevamp.Fixes
             dcc.innerChunks.Clear();
             RoadPlaceCache.ChunkReset(dcc);
             dcc.mainRoad.Clear();
-        }
-
-        private static void CompareWithFresh(roadGenScript.dotChunkClass d, Entry e, Vector3d pos)
-        {
-            ReuseChecks++;
-            var f = Snapshot(d);
-            string diff = null;
-            if (f.Seed != e.Seed || f.DotCount != e.DotCount || f.Inext != e.Inext || f.Inextp != e.Inextp) diff = "seed/rnd";
-            else if (f.Dots.Length != e.Dots.Length) diff = "dot count";
-            for (int i = 0; diff == null && i < e.SeedArray.Length; i++) if (f.SeedArray[i] != e.SeedArray[i]) diff = "seed array";
-            for (int i = 0; diff == null && i < e.Dots.Length; i++)
-                if (!f.Dots[i].Equals(e.Dots[i]) || d.dots[i].connectedDotIDsInSameChunk.Count != 0) diff = "dot " + i;
-            if (diff == null && (d.roads.Count != 0 || d.mainRoad.Count != 0 || d.innerChunks.Count != 0 || d.insideConnected ||
-                                 d.outsideUConnected || d.outsideRConnected || d.innerChunkGenerated)) diff = "collections/flags";
-            // the Random must continue exactly like a fresh one
-            if (diff == null)
-            {
-                var fresh = new System.Random(e.Seed);
-                InextRef(fresh) = e.Inext; InextpRef(fresh) = e.Inextp;
-                Array.Copy(e.SeedArray, SeedArrayRef(fresh), e.SeedArray.Length);
-                var probeA = (int[])SeedArrayRef(d.rnd).Clone(); int ia = InextRef(d.rnd), ipa = InextpRef(d.rnd);
-                for (int i = 0; i < 5 && diff == null; i++) if (fresh.Next() != d.rnd.Next()) diff = "rnd stream";
-                // put the reused Random back where it was (the probe consumed numbers)
-                Array.Copy(probeA, SeedArrayRef(d.rnd), probeA.Length); InextRef(d.rnd) = ia; InextpRef(d.rnd) = ipa;
-            }
-            if (diff != null) { ReuseMismatches++; LastReuseMismatch = pos + ": " + diff; }
         }
 
         private static Entry Snapshot(roadGenScript.dotChunkClass dcc)
@@ -266,7 +229,7 @@ namespace TLDRevamp.Fixes
         }
 
         public static string Stats =>
-            "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"reuse\":" + (Reuse ? "true" : "false") + ",\"reused\":" + Reused +
+            "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"reused\":" + Reused +
             ",\"reuseChecks\":" + ReuseChecks + ",\"reuseMismatches\":" + ReuseMismatches + ",\"lastReuseMismatch\":" + Json.Str(LastReuseMismatch) + ",\"hits\":" + Hits + ",\"misses\":" + Misses + ",\"clears\":" + Clears +
             ",\"verifyChecks\":" + VerifyChecks + ",\"verifyMismatches\":" + VerifyMismatches + ",\"lastMismatch\":" + Json.Str(LastMismatch) + "}";
     }

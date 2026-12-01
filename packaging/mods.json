@@ -1,0 +1,293 @@
+{
+  "format": 1,
+  "mods": [
+    {
+      "id": "tldrevamp.headunit",
+      "name": "Head Unit",
+      "author": "Normal99",
+      "description": "Car head units: radio and media player in the dash.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HeadUnit",
+      "versions": [
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.4.0/HeadUnit-0.4.0.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "dba3714050b1d3476c86af4e237eae3771c993991612f1abb1f56e5100235308",
+          "size": 76003
+        },
+        {
+          "version": "0.2.1",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.2.1/HeadUnit-0.2.1.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "7d4fce422ee6324bdf040262ffbe97555740adcb0141c7e38a4e00f37aa03955",
+          "size": 61554
+        },
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.2.0/HeadUnit-0.2.0.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "4d31e0e45eff0cfdbe2d5540bbfa253813f8f7d80a884845dda5636a01749231",
+          "size": 59941,
+          "revamp": "0.68.0"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.cartrailer",
+      "name": "Car Trailer",
+      "author": "Normal99",
+      "description": "A car trailer for hauling vehicles.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarTrailer",
+      "versions": [
+        {
+          "version": "0.1.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.1.2/CarTrailer-0.1.2.zip",
+          "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
+          "sha256": "f36237ffef80e98fd0b277beb54d95007abadeee8773ae679167a8951eb823fa",
+          "size": 19771
+        },
+        {
+          "version": "0.1.1",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.1.1/CarTrailer-0.1.1.zip",
+          "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
+          "sha256": "8f0b03e2e8dec41fb665aebd4e0d6e905cb549edd5c6054fbd537a9efccada75",
+          "size": 12304
+        }
+      ]
+    },
+    {
+      "id": "anonymoustld.busgut",
+      "name": "BusGut",
+      "author": "YujiroX2",
+      "description": "Empties the buses into cargo space: passenger seats and handrails removed, driver seat and dashboard kept.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/BusGut",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/busgut-v0.2.0/BusGut-0.2.0.zip",
+          "file": "BepInEx/plugins/BusGut/BusGut.dll",
+          "sha256": "45b843b18413151555be1d9c21f54a89a46bf6ab0a4dd06e3ccac28d30c5b581",
+          "size": 11683,
+          "revamp": "0.69.1"
+        }
+      ]
+    },
+    {
+      "id": "anonymoustld.mountanything",
+      "name": "MountAnything",
+      "author": "YujiroX2",
+      "description": "Mount any held item anywhere: on a car, the ground, a building or another item, where you hold it or with a placement preview.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/MountAnything",
+      "versions": [
+        {
+          "version": "0.3.1",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.3.1/MountAnything-0.3.1.zip",
+          "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
+          "sha256": "d4394efb9af3e675f0591db7f6a3f7cdea2fb724fde56527acb4fa4a2f2bb237",
+          "size": 55996,
+          "revamp": "0.69.3"
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.3.0/MountAnything-0.3.0.zip",
+          "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
+          "sha256": "ba8a0eb7b976ca45b3b36839d16e95d9fc7e144625cb2cdd032e1bf674c2c1df",
+          "size": 52367,
+          "revamp": "0.69.3"
+        },
+        {
+          "version": "0.2.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.2.2/MountAnything-0.2.2.zip",
+          "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
+          "sha256": "778a2ef41ba41a29303c9b364aa212549764b73ed966d4d3da366a1e56a3e37c",
+          "size": 35753,
+          "revamp": "0.69.1"
+        },
+        {
+          "version": "0.2.1",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.2.1/MountAnything-0.2.1.zip",
+          "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
+          "sha256": "df94dfebfa6a5eaa07acf1b9ac6c34cffc948f3e8d9c730ad539da0b3f19f880",
+          "size": 35069,
+          "revamp": "0.69.1"
+        }
+      ]
+    },
+    {
+      "id": "anonymoustld.terrainchoice",
+      "name": "TerrainChoice",
+      "author": "YujiroX2",
+      "description": "Pick the terrain for a new game: crossroads, main road only, or the old 2023 terrain.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TerrainChoice",
+      "versions": [
+        {
+          "version": "0.5.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.5.0/TerrainChoice-0.5.0.zip",
+          "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
+          "sha256": "47e5febe3c980a32a1f821870489a827e46ae7a7cefd908c97b56d8c3acdf3ad",
+          "size": 31025,
+          "revamp": "0.69.1"
+        },
+        {
+          "version": "0.4.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.4.2/TerrainChoice-0.4.2.zip",
+          "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
+          "sha256": "b93271c508d6655273de67a47b8b014908fd974e2a13605a8d16c7b478676f66",
+          "size": 27877,
+          "revamp": "0.69.1"
+        },
+        {
+          "version": "0.4.1",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.4.1/TerrainChoice-0.4.1.zip",
+          "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
+          "sha256": "b0d997d782b593627b85fd3919aaf7ffd4394e9040c124f361be652aaadcbaca",
+          "size": 27113,
+          "revamp": "0.69.1"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.worldmap",
+      "name": "World Map",
+      "author": "Normal99",
+      "description": "A carryable paper map with explored routes, visited places, live players, and mouse or hand controls.",
+      "source": "https://github.com/Normal99/TLD-WorldMap",
+      "versions": [
+        {
+          "version": "0.2.2",
+          "url": "https://github.com/Normal99/TLD-WorldMap/releases/download/v0.2.2/WorldMap-0.2.2.zip",
+          "file": "BepInEx/plugins/WorldMap/WorldMap.dll",
+          "sha256": "e357da9056777d6446871727026e59db1e614b5b55c12290ff861d01afdcc0e0",
+          "size": 23366
+        },
+        {
+          "version": "0.2.1",
+          "url": "https://github.com/Normal99/TLD-WorldMap/releases/download/v0.2.1/WorldMap-0.2.1.zip",
+          "file": "BepInEx/plugins/WorldMap/WorldMap.dll",
+          "sha256": "cd9c309cbbc2aba088cfa5921660ba78ff537a77036b26a39a13cfcf7b99baee",
+          "size": 23757
+        },
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/Normal99/TLD-WorldMap/releases/download/v0.2.0/WorldMap-0.2.0.zip",
+          "file": "BepInEx/plugins/WorldMap/WorldMap.dll",
+          "sha256": "8da22839125380976aa03c08f8f2728c0a1fc1523564b57f3c2e43e9d9e449a5",
+          "size": 16082,
+          "revamp": "0.69.1"
+        },
+        {
+          "version": "0.1.2",
+          "url": "https://github.com/Normal99/TLD-WorldMap/releases/download/v0.1.2/WorldMap-0.1.2.zip",
+          "file": "BepInEx/plugins/WorldMap/WorldMap.dll",
+          "sha256": "883e207273ccbc0433c832d09dd8583c913492ce33eeff119db93dd21689310a",
+          "size": 13085,
+          "revamp": "0.69.1"
+        },
+        {
+          "version": "0.1.1",
+          "url": "https://github.com/Normal99/TLD-WorldMap/releases/download/v0.1.1/WorldMap-0.1.1.zip",
+          "file": "BepInEx/plugins/WorldMap/WorldMap.dll",
+          "sha256": "f4059fba9c4b09e2cf2db88d0e834a5acbffd38299c6795b3615b37439d12dc0",
+          "size": 13035,
+          "revamp": "0.69.1"
+        },
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/Normal99/TLD-WorldMap/releases/download/v0.1.0/WorldMap-0.1.0.zip",
+          "file": "BepInEx/plugins/WorldMap/WorldMap.dll",
+          "sha256": "e3f76ff0057ad805c3d57d6e9ca841c508054676d1e7c871a0d6841a635d8472",
+          "size": 11247,
+          "revamp": "0.69.1"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.trailerhitches",
+      "name": "Trailer Hitches",
+      "author": "Normal99",
+      "description": "Adds receiver hitches to cars that cannot use the stock trailer drawbar.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TrailerHitches",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/trailerhitches-v0.2.0/TrailerHitches-0.2.0.zip",
+          "file": "BepInEx/plugins/TrailerHitches/TrailerHitches.dll",
+          "sha256": "b01405d00d924b6125059b6b0ea5ea7845462f3134184f79abfca9d97a3ff0c1",
+          "size": 16673
+        },
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/trailerhitches-v0.1.0/TrailerHitches-0.1.0.zip",
+          "file": "BepInEx/plugins/TrailerHitches/TrailerHitches.dll",
+          "sha256": "6659dbc1a2bdc3adc525b96889da2ea75e06e1a9a15caf88a9e5b301e8fc4dbc",
+          "size": 5144,
+          "revamp": "0.69.1"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.tvbrowser",
+      "name": "TV Browser",
+      "author": "Normal99",
+      "description": "A web browser on the in-game TV, used with the keyboard and mouse; everyone in a session sees the same page.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TvBrowser",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.2.0/TvBrowser-0.2.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "8aab86fbdcbd08db3d0f35833718fd16589f59a96385db9259abf1531232fc95",
+          "size": 864405,
+          "revamp": "0.69.2"
+        },
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.1.0/TvBrowser-0.1.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "25d7cdac49096ad8ee5add77a0952d42eb335ad8f313955cd2c09b8b3698b671",
+          "size": 42412,
+          "revamp": "0.69.2"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.roadend",
+      "name": "Road End",
+      "author": "Normal99",
+      "description": "Picked on the new-game screen: the main road ends after 5000 km of it, at the game's roadside grave, with a note. The land and side roads go on.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadEnd",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadend-v0.2.0/RoadEnd-0.2.0.zip",
+          "file": "BepInEx/plugins/RoadEnd/RoadEnd.dll",
+          "sha256": "f9fb26852651a33ddeb76b971ff52bcb7f3f9b69ae3fccd936993ac403b32dbf",
+          "size": 23260
+        },
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadend-v0.1.0/RoadEnd-0.1.0.zip",
+          "file": "BepInEx/plugins/RoadEnd/RoadEnd.dll",
+          "sha256": "49ad760a4a7219cc3b06a4d578a86c66826d6016ffe1dd400ec20a879eabf621",
+          "size": 19500
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.raytrace",
+      "name": "RayTrace",
+      "author": "Normal99",
+      "description": "Mod that enables ray tracing to achieve true AAA slop in The Long Drive, made as a joke. We do not recommend using this mod, as it's not worth it for the performance loss. Needs Direct3D 12 (-force-d3d12) and a ray tracing graphics card.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RayTrace",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/raytrace-v0.1.0/RayTrace-0.1.0.zip",
+          "file": "BepInEx/plugins/RayTrace/RayTrace.dll",
+          "sha256": "82750d95cc44b0ae9befdd8a12cc640b07b79e2d1d71a4c3dfaf6dde3cf48831",
+          "size": 130576
+        }
+      ]
+    }
+  ]
+}

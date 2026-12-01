@@ -6,9 +6,9 @@ over, upright, every part still on — and the player's body must go. The laptop
   tools/crashleave.py [--no-build] [--relay iad|off] [--kmh 50] [--silent <s>: the host's silent take-over, 0 = off] [--hang <s>: pause the laptop's game instead of killing it]"""
 import sys, time, math, pathlib, subprocess
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import game
+import game, launchguard
 import tldenv
-from mplib import Agent, ensure_both, seeded_both, REMOTE_HOST
+from mplib import Agent, ensure_both, seeded_both, REMOTE_HOST, join_cmd
 from roadkit import until, g, car_ready, clear_road
 
 RELAY = sys.argv[sys.argv.index("--relay") + 1] if "--relay" in sys.argv else "iad"
@@ -28,7 +28,7 @@ def hang_test(net, hrow, parts0):
     The host takes the car over meanwhile (past SilentTakeoverS); the driver must get it back and drive on."""
     def lrow(): return next((e for e in L("mp entities")["entities"] if e["net"] == net), None)
     t0 = time.monotonic()
-    subprocess.run(SSH + [f"pkill -STOP -f 'TheLongDrive[.]exe'; sleep {HANG}; pkill -CONT -f 'TheLongDrive[.]exe'"])
+    launchguard.fault("pause", REMOTE_HOST, HANG)
     print(f"  the laptop's game was paused {time.monotonic() - t0:.1f} s; host's copy now owner {hrow()['owner']}", flush=True)
     back = None
     t1 = time.monotonic()
@@ -52,11 +52,11 @@ ensure_both("--no-build" not in sys.argv)
 killed = False
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": h(f"net relay {RELAY}"); L(f"net relay {RELAY}")
-    h("mp host 27070"); L(f"mp joinid {h('net me')['steamId']}")
+    h("mp host 27070"); L(join_cmd(h))
     if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-    L("set TLDRevamp.TestSafety.BlockAutoSave True")
+    L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     god_h = g(h, "kaposztaleves.s.settings.god"); h("set kaposztaleves.s.settings.god True")
     if "--silent" in sys.argv: h(f"set TLDRevamp.Net.Entities.SilentTakeoverS {sys.argv[sys.argv.index('--silent') + 1]}")   # 0 = off (A)
     shift_l = g(L, "settingsscript.s.S.BAutoShift"); print("laptop's automatic shifting (the player's setting):", shift_l, flush=True)
@@ -85,7 +85,7 @@ with game.ProtectedSession():
             raise SystemExit   # the laptop goes on: cleaned up below (finally), summary at exit
         L.close()
         t_kill = time.monotonic()
-        subprocess.run(SSH + ["pkill -f 'TheLongDrive[.]exe'"])
+        launchguard.fault("crash", REMOTE_HOST)
         killed = True
         rows, t_gone, t_owner = [], None, None
         while time.monotonic() - t_kill < 45:

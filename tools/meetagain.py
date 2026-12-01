@@ -16,11 +16,11 @@ disappear for a moment at the edge of your rendering and come back"). Two machin
             must show where the car is from the first frames (no glide in from where it went out of view), and be placed
             once (no stream-out/in flicker at the edge)
 Census: `mp carparts <net>` — every part bolted into the car (slot → model) and the wheels in the car's frame.
-  tools/meetagain.py [--no-build] [--relay iad|off] [--only D,E,A,B] [--cycles 4] [--drive 40] [--old] [--car 2] [--leftoff]"""
-import sys, time, math, pathlib
+  tools/meetagain.py [--no-build] [--relay iad|off] [--only D,E,A,B] [--cycles 4] [--drive 40] [--car 2] [--leftoff]"""
+import sys, os, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
-from mplib import Agent, ensure_both, seeded_both
+from mplib import Agent, ensure_both, seeded_both, join_cmd
 from roadkit import CAR01, g, car_ready, clear_road
 
 def arg(name, default, conv=str):
@@ -92,7 +92,14 @@ def spawn_car(s, who, near, off=8.0):
     me = s("mp entities")["me"]
     rp = s("roadpoint")
     cx, cz = (rp["gx"], rp["gz"]) if "error" not in rp and math.hypot(rp["gx"] - near["gx"], rp["gz"] - near["gz"]) < 60 else (near["gx"] + off, near["gz"] + off)
-    print(f"  {who} car:", s(f"spawncarg {CAR} 0 {cx} {cz} 0"), flush=True)
+    # a spot without room (since teleports check for it, 2a13d34, spawncarg wants room for a player there: full tier
+    # 2026-10-22, "no ground generated there" at the seeded world's first road point): a few metres along
+    for k, (dx, dz) in enumerate(((0, 0), (4, 0), (-4, 0), (0, 4), (0, -4), (6, 6))):
+        try: r = s(f"spawncarg {CAR} 0 {cx + dx} {cz + dz} 0"); cx, cz = cx + dx, cz + dz; break
+        except RuntimeError as ex:
+            if "no ground" not in str(ex) or k == 5: raise
+            print(f"  {who} car: no room at {cx + dx:.1f},{cz + dz:.1f}; next spot", flush=True)
+    print(f"  {who} car:", r, flush=True)
     found = []
     def f():
         found[:] = [e["net"] for e in s("mp entities")["entities"] if e["car"] and e["owner"] == me and not e["dormant"]
@@ -134,17 +141,13 @@ with game.ProtectedSession():
     h = seeded_both(L)
     GOD = {}
     for n_, s_ in (("h", h), ("L", L)):
-        s_("set TLDRevamp.TestSafety.BlockAutoSave True"); GOD[n_] = s_("get kaposztaleves.s.settings.god").get("value"); s_("set kaposztaleves.s.settings.god True")
+        s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True"); GOD[n_] = s_("get kaposztaleves.s.settings.god").get("value"); s_("set kaposztaleves.s.settings.god True")
     if RELAY != "off": h(f"net relay {RELAY}"); L(f"net relay {RELAY}")
     sid = h("net me")["steamId"]
     try:
-        h("mp host 27070"); L(f"mp joinid {sid}")
+        h("mp host 27070"); L(join_cmd(h, sid))
         if not until(lambda: L("mp status")["client"]["ready"], 150): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True"); L("set kaposztaleves.s.settings.god True")   # (the join reloads the world)
-        OLD = "--old" in sys.argv   # A/B: both v0.66.2 fixes off on both machines
-        for s_ in (h, L):
-            s_(f"set TLDRevamp.Net.PoseInterpolator.FreshAfterIdle {not OLD}"); s_(f"set TLDRevamp.Net.Entities.FarMoveAttached {not OLD}")
-        print(f"  {'OLD (fixes off)' if OLD else 'NEW (fixes on)'}: FreshAfterIdle {h('get TLDRevamp.Net.PoseInterpolator.FreshAfterIdle')['value']}/{L('get TLDRevamp.Net.PoseInterpolator.FreshAfterIdle')['value']}", flush=True)
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True"); L("set kaposztaleves.s.settings.god True")   # (the join reloads the world)
         time.sleep(8)
         rem = h("get itemPlaceRemoveScript.s.itemRemoveDist")["value"]; spawnd = h("get itemPlaceRemoveScript.s.itemSpawnDist")["value"]
         print(f"  item range: remove beyond {rem} m, place within {spawnd} m", flush=True)
@@ -183,16 +186,30 @@ with game.ProtectedSession():
                 ph1, eh1 = h("mp physical"), h("mp entities")
                 d = math.hypot(vel[0], vel[2])
                 bx, bz = (lp_[0] - vel[0] / d * 60, lp_[2] - vel[2] / d * 60) if d > 1 else (lp_[0] - 60, lp_[2])
+                # what the host places on arrival (the rebound counter counts every entity): its log names each one
+                logf = pathlib.Path(os.environ.get("TLD_DIR", "")) / "BepInEx/LogOutput.log"; car_placed = None
+                log0 = logf.stat().st_size if logf.is_file() else 0
+                h("set TLDRevamp.Net.Entities.StoreOutTrace 40")
                 h("set mainscript.s.player.godModeTillGrounded True"); h(f"tpg {bx} {bz} hold")
-                gaps, t0 = [], time.time()
+                gaps, t0, states, d4 = [], time.time(), [], None
                 while time.time() - t0 < 25:
                     he, le2 = ent(h, car), ent(L, car)
+                    st = "-" if not he else "dormant" if he.get("dormant") else "placed"
+                    if not states or states[-1][1] != st: states.append((round(time.time() - t0, 2), st))
                     if he and le2 and not he.get("dormant"):
-                        gaps.append((round(time.time() - t0, 2), round(math.dist(he["pos"], le2["pos"]), 1)))
-                        if len(gaps) >= 25: break
+                        if len(gaps) < 25: gaps.append((round(time.time() - t0, 2), round(math.dist(he["pos"], le2["pos"]), 1)))
+                        # the parts while the host still has it: the car drives on and is out of its range again ~10 s later
+                        if d4 is None and gaps and time.time() - t0 - gaps[0][0] > 3: d4 = (census(L, car), census(h, car))
                     time.sleep(0.08)
                 gr = lambda: (lambda q: "y" in h(f"ground {q['ux']} {q['uz']}"))(h("gpos"))
                 until(gr, 60, 1.0); h(f"tpground {bx} {bz}"); time.sleep(4)
+                h("set TLDRevamp.Net.Entities.StoreOutTrace 0")
+                print(f"  the car's copy on the host after the jump (s, state): {states}", flush=True)
+                if logf.is_file():
+                    with open(logf, "rb") as fh: fh.seek(log0); new = fh.read().decode("utf-8", "replace").splitlines()
+                    print("  host placed/streamed out:", [l.split("] ", 1)[-1][:140] for l in new if "[placed]" in l or "[storeout]" in l][:30], flush=True)
+                    car_placed = sum(1 for l in new if "[placed]" in l and f" net {car} " in l)
+                else: car_placed = None
                 L("autodrive off")
                 ph2, eh2 = h("mp physical"), h("mp entities")
                 print(f"  host copy vs laptop's car after the host arrived (s, m): {gaps}", flush=True)
@@ -204,8 +221,11 @@ with game.ProtectedSession():
                 worst = max((x[1] for x in gaps), default=None)
                 verdict("D1 THE CAR COMES BACK INTO VIEW WHERE IT IS (copy vs owner, first samples)", bool(gaps) and worst < 15, f"worst {worst} m over {len(gaps)} samples")
                 verdict("D2 NO GLIDE ACROSS THE WORLD (copy sweeps)", sweeps == 0, f"+{sweeps}")
-                verdict("D3 PLACED ONCE (no flicker at the edge)", reb == 1, f"rebound +{reb}")
-                verdict("D4 ITS PARTS AS THE OWNER HAS THEM", same(census(L, car), census(h, car), "D4 census") or True)
+                # the rebound counter counts every entity placed (a rabbit near the arrival point made it +2): the car's own
+                # [placed] lines in the host's log when there is one
+                verdict("D3 PLACED ONCE (no flicker at the edge)", car_placed == 1 if car_placed is not None else reb == 1,
+                        f"the car placed {car_placed} times (log); every entity: rebound +{reb}")
+                same(*(d4 or (census(L, car), census(h, car))), "D4 ITS PARTS AS THE OWNER HAS THEM (while the host has it)")
             finally:
                 try: L("autodrive off")
                 except Exception: pass
@@ -289,8 +309,8 @@ with game.ProtectedSession():
             travel(L, c2[0] - 15, c2[2] + 45, "laptop (back at the car)")
             until(lambda: (ent(L, car) or {}).get("dormant") is False, 30); time.sleep(8)
             same(ref, census(L, car), "B2 THE DOOR LEFT OFF: THE LAPTOP'S COPY HAS THE OWNER'S PARTS")
-            sa = [it for it in h(f"mp sitestate {c2[0]} {c2[2]} 15")["items"] if "Ragdol" not in it[5]]
-            sb = [it for it in L(f"mp sitestate {c2[0]} {c2[2]} 15")["items"] if "Ragdol" not in it[5]]
+            sa = [it for it in h(f"mp sitestate {c2[0]} {c2[2]} 15")["items"] if "Ragdol" not in it[5] and "Nyul" not in it[5]]   # rabbits hop in and out of the 15 m on their own
+            sb = [it for it in L(f"mp sitestate {c2[0]} {c2[2]} 15")["items"] if "Ragdol" not in it[5] and "Nyul" not in it[5]]   # rabbits hop in and out of the 15 m on their own
             left = list(sb); only_h = []
             for it in sa:
                 m = next((k for k, o in enumerate(left) if o[0] == it[0] and math.dist(o[1:4], it[1:4]) < 1.0), None)

@@ -13,6 +13,54 @@ namespace TLDRevamp.Net
     /// Spawn sharing: a session spawn of a root item (mainscript.Spawn — spawnpile, the game's own creation paths)
     /// is shared at once, so the other players see it without anyone having to sit in it first. Streaming placements
     /// of existing save records don't come through this path, and the lease capture dedups against it.
+    internal static partial class EntityLifetimeStreaming
+    {
+        private static readonly HashSet<tosaveitemscript> _playerDeleted = new HashSet<tosaveitemscript>();
+
+        [HarmonyLib.HarmonyPatch(typeof(cheatedStuff), nameof(cheatedStuff.Delete))]
+        private static class PlayerDelete
+        {
+            [HarmonyLib.HarmonyPrefix]
+            private static void Prefix(cheatedStuff __instance)
+            {
+                if (!Entities.LifetimeInSession || __instance == null) return;
+                var ts = __instance.GetComponent<tosaveitemscript>();
+                if (ts == null) return;
+                if (_playerDeleted.Count > 64) _playerDeleted.RemoveWhere(x => x == null);   // destroyed without an OnDestroy here
+                _playerDeleted.Add(ts);   // Destroy is deferred: its OnDestroy (ItemDestroyed) comes at the end of the frame
+            }
+        }
+
+        /// The game can save it and everything active under it (savedatascript.SaveToDictionary needs useThisForDistance,
+        /// set when the item starts; an inactive member never starts).
+        internal static bool SaveReady(tosaveitemscript it)
+        {
+            foreach (var t in it.GetComponentsInChildren<tosaveitemscript>(false)) if (t != null && t.useThisForDistance == null) return false;
+            return true;
+        }
+
+        internal static void RemoveRecord(uint id)
+        {
+            try { savedatascript.s.items.Remove(id); } catch (System.Exception quietError) { Diagnostics.QuietErrors.Once("EntityLifetime.RemoveRecord", quietError); }
+            var data = savedatascript.s != null ? savedatascript.s.data : null;
+            if (data != null && data.itemData != null && savedatascript.IndexOfID(data.itemData.items, id, out int k))
+                data.itemData.items.RemoveAt(k);
+        }
+
+        internal static bool TakePlayerDeleted(tosaveitemscript item) => _playerDeleted.Remove(item);
+
+        /// An item about to be destroyed here is a deletion as a player's is (cheatedStuff.Delete): a copy here goes out
+        /// as a deletion too (RemoveItem, or MemberGone for a member), not as a copy lost here (Hardcore's crashed-off parts).
+        internal static void NotePlayerDeleted(tosaveitemscript it)
+        {
+            if (!Entities.LifetimeInSession || it == null) return;
+            if (_playerDeleted.Count > 64) _playerDeleted.RemoveWhere(x => x == null);
+            _playerDeleted.Add(it);
+        }
+
+        internal static void ClearPlayerDeleted() => _playerDeleted.Clear();
+    }
+
     public static partial class Entities
     {
         /// Set while we destroy copies on purpose (a received RemoveItem): the OnDestroy hooks must not echo.
@@ -33,8 +81,9 @@ namespace TLDRevamp.Net
                 var ddata = savedatascript.s != null ? savedatascript.s.data : null;
                 if (ddata != null && ddata.itemData != null && savedatascript.IndexOfID(ddata.itemData.items, __instance.idInSave, out _))
                 {
-                    if (AnomalyWatch)
-                        foreach (var ea in ByNet.Values) if (ea.Root == __instance) { AnomalyStoreOut(ea, __instance); break; }
+                    // the index, not a walk of every shared object with Unity's == for each item streamed out (a car's ~100
+                    // parts: ~1.2 M comparisons, a ~100 ms hitch, in a world of ~12,000)
+                    if (AnomalyWatch) { var ea = PlacedOf(__instance, rebuild: false); if (ea != null) AnomalyStoreOut(ea, __instance); }
                     if (StoreOutTrace > 0)
                         foreach (var e0 in ByNet.Values)
                         {
@@ -51,14 +100,28 @@ namespace TLDRevamp.Net
                         }
                     return;
                 }
+                bool byPlayer = EntityLifetimeStreaming.TakePlayerDeleted(__instance);
                 NoteMemberDestroyed(__instance);   // a part of an object we own: the others lose it too (Entities.MemberGone)
+                if (byPlayer) RequestMemberGone(__instance);   // a part of someone else's: its owner deletes it
                 foreach (var e in ByNet.Values)
                 {
-                    if (e.Root != __instance) continue;   // children/parts ride their group; only roots are entities
+                    // children/parts ride their group; only roots are entities. By reference: Unity's != asks the engine
+                    // whether a destroyed item is gone, for each of a big world's ~12,000 objects at every item it streams out
+                    if (!ReferenceEquals(e.Root, __instance)) continue;
+                    if (byPlayer && (e.Proxy || e.OwnerId != MyId))
+                    {
+                        // the local player deleted another player's object: a deletion, as the owner's would be
+                        W.Reset(); W.U8(RemoveItem); W.U32(e.NetId);
+                        ToServer(W, true);
+                        ByNet.Remove(e.NetId);
+                        DestroyMembers(e, __instance);   // as the others destroy theirs (DestroyLocalCopy)
+                        PlayerDeletesSent++;
+                        return;
+                    }
                     // placed again in the same frame (Fixes.StreamRace): a new object holds the id — the entity follows it
                     if (savedatascript.s.items.TryGetValue(__instance.idInSave, out var now) && now != null && now != __instance)
                     {
-                        e.Root = null; e.RootId = __instance.idInSave; Replaced++;
+                        e.Root = null; e.RootId = __instance.idInSave; Replaced++; _placedDirty = true; MarkersStale();
                         return;
                     }
                     // only the owner deletes a shared object. A copy this machine's game destroyed on its own (streaming
@@ -69,26 +132,31 @@ namespace TLDRevamp.Net
                     {
                         ByNet.Remove(e.NetId);
                         CopiesLost++;
+                        if (e.PartIndex >= 0) _lostParts[e.NetId] = new LostPart { Car = e.ParentNet, Idx = e.PartIndex, Hanging = HangingOn(e.ParentNet, e.PartIndex, __instance) };
                         // the members it let go (a crate's loot) would stay as frozen copies nobody moves, next to the
                         // fresh ones the refetch or the owner's re-share brings
-                        if (ReshareSurvivors)
                         {
                             SuppressDestroyEcho = true;
                             try
                             {
                                 for (int i = 0; i < e.Items.Count; i++)
                                     // children too: the crate's mountStuff lets its loot go in its own OnDestroy, maybe after this one
-                                    if (e.Items[i] != null && e.Items[i] != __instance)
+                                    if (e.Items[i] != null && e.Items[i] != __instance && !CameOff(e, i))
                                     { UnityEngine.Object.Destroy(e.Items[i].gameObject); OrphansCleared++; }
                             }
                             finally { SuppressDestroyEcho = false; }
                         }
                         float now2 = Time.realtimeSinceStartup;
-                        bool again = _refetchedAt.TryGetValue(e.NetId, out float last) && now2 - last < 30f;
-                        Plugin.Log.LogWarning($"copy lost here: {__instance.name} (net {e.NetId}, owner {e.OwnerId}) — {(again ? "lost again within 30 s, not fetched" : "fetched again")}");
-                        if (again) return;
+                        bool again = _refetchedAt.TryGetValue(e.NetId, out float last) && now2 - last < RefetchEveryS;
+                        Plugin.Log.LogWarning($"copy lost here: {__instance.name} (net {e.NetId}, owner {e.OwnerId}) — {(again ? "lost again within 30 s, fetched later" : "fetched again")}");
+                        if (again)
+                        {
+                            // not now, but not never: it left ByNet, so no census, and the server has it as known, so no Add
+                            _refetchLater[e.NetId] = last + RefetchEveryS;
+                            return;
+                        }
                         _refetchedAt[e.NetId] = now2;
-                        W.Reset(); W.U8(Refetch); W.U32(e.NetId);
+                        W.Reset(); W.U8(Refetch); W.U32(e.NetId); WriteLostPart(W, e.NetId);
                         ToServer(W, true);
                         return;
                     }
@@ -101,20 +169,98 @@ namespace TLDRevamp.Net
                     // box. The receivers destroy the whole group with the object (DestroyLocalCopy) — the survivors go out
                     // again as objects of their own next frame, once the game has let them go (playtest 2026-10-09:
                     // "crates are not synced" — the loot was on the breaker's machine only)
-                    if (ReshareSurvivors)
-                        for (int i = 0; i < e.Items.Count; i++)
+                    for (int i = 0; i < e.Items.Count; i++)
                             if (e.Items[i] != null && e.Items[i] != __instance) _reshare.Add(e.Items[i]);
                     return;
                 }
             }
         }
+        public static long PlayerDeletesSent, MemberDeletesSent, MemberDeletesForwarded, MemberDeletesApplied;
 
-        public static bool ReshareSurvivors = true;   // A/B: false = before v0.66.2 (crates.py)
+        /// The local player deleted a member of another player's object: its owner deletes it (ApplyMemberGone).
+        private static void RequestMemberGone(tosaveitemscript it)
+        {
+            foreach (var e in ByNet.Values)
+            {
+                if (e.Root == it || !e.Proxy || e.Items == null) continue;
+                int idx = e.Items.IndexOf(it);
+                if (idx < 0 || (e.Split != null && e.Split.Contains(idx))) continue;
+                W.Reset(); W.U8(MemberGone); W.U32(e.NetId); W.VarU32((uint)idx);
+                ToServer(W, true);
+                MemberDeletesSent++;
+                return;
+            }
+        }
+        public static long PartsKeptOnRemove, PartsOrphaned, PartsOrphanedNoRecord;
+        private static bool CameOff(Ent e, int i)
+        {
+            if (e.Split == null || e.Items == null) return false;
+            if (e.Split.Contains(i)) return true;
+            var it = i < e.Items.Count ? e.Items[i] : null;
+            if (it == null) return FarOnSplit(e, i);
+            foreach (int j in e.Split)
+                if (j != i && j < e.Items.Count && e.Items[j] != null && it.transform.IsChildOf(e.Items[j].transform)) return true;
+            return false;
+        }
+
+        /// CameOff for a member stored away here: its record bolted, at any depth, onto a member that came off.
+        private static bool FarOnSplit(Ent e, int i)
+        {
+            var rows = savedatascript.s != null && savedatascript.s.data != null && savedatascript.s.data.itemData != null ? savedatascript.s.data.itemData.attachable : null;
+            if (rows == null || e.ItemIds == null || i >= e.ItemIds.Count) return false;
+            uint id = e.ItemIds[i];
+            for (int depth = 0; depth < 8 && id != 0; depth++)
+            {
+                uint parent = 0;
+                foreach (var at in rows) if (at != null && at.id == id && at.attachType == 1) { parent = at.parentid; break; }
+                int pi = parent != 0 ? e.ItemIds.IndexOf(parent) : -1;
+                if (pi < 0) return false;
+                if (e.Split.Contains(pi)) return true;
+                id = parent;
+            }
+            return false;
+        }
+
+        /// Everything of the group but the root (going with its own Destroy) and what came off it.
+        private static void DestroyMembers(Ent e, tosaveitemscript root)
+        {
+            bool was = SuppressDestroyEcho;
+            SuppressDestroyEcho = true;
+            try
+            {
+                for (int i = 0; i < e.Items.Count; i++)
+                {
+                    var it = e.Items[i];
+                    if (it == null || it == root) continue;
+                    if (CameOff(e, i)) { PartsKeptOnRemove++; continue; }
+                    UnityEngine.Object.Destroy(it.gameObject);
+                }
+            }
+            finally { SuppressDestroyEcho = was; }
+        }
+
+        /// Server: the object is gone; the parts that came off it are not — objects of their own in everyone's world, still
+        /// sending states. Kept, and given a record (the host's copy, as it is now) so that a player who gets them later can
+        /// make them: before, a part only ever travelled with its car (SendObject). Not loaded on the host: kept without one.
+        private static void OrphanPart(SEnt car, SEnt part)
+        {
+            PartsOrphaned++;
+            if (!ByNet.TryGetValue(part.NetId, out var pe) || !Resolve(pe) || pe.Root == null) { PartsOrphanedNoRecord++; return; }
+            part.Record = CaptureRecord(pe.Root);
+            part.PartIndex = -1;
+            part.Where = part.HasState ? part.Pos : mainscript.GlobalFromUnityPos(pe.Root.transform.position);
+            foreach (var kv in Known) if (kv.Value.Contains(car.NetId)) kv.Value.Add(part.NetId);   // they have it already
+        }
         public static long Reshared, OrphansCleared;
         private static readonly List<tosaveitemscript> _reshare = new List<tosaveitemscript>();
 
         /// Per frame: survivors of a deleted group (above), the owner's gib of a break (BreakOut) — each still here and
-        /// loose is shared as a new object.
+        /// loose is shared as a new object. Not before the game has started it and what it holds: a gib's pieces start
+        /// (tosaveitemscript.Start) the frame after the break, until then the game can't save them (no
+        /// useThisForDistance) - shared at once, a cut cactus's piece went out as a group of nothing ("gives 0 records")
+        /// and its copies were never made; the gib's own root (gibscript) lets its pieces go and is gone by then.
+        private static readonly Dictionary<tosaveitemscript, int> _reshareWaits = new Dictionary<tosaveitemscript, int>();
+        public static long ReshareWaited, ReshareGaveUp;
         private static void ReshareTick()
         {
             if (_reshare.Count == 0) return;
@@ -122,7 +268,14 @@ namespace TLDRevamp.Net
             _reshare.Clear();
             foreach (var it in list)
             {
-                if (it == null || it.gameObject == null) continue;
+                if (it == null || it.gameObject == null) { if (!ReferenceEquals(it, null)) _reshareWaits.Remove(it); continue; }
+                if (!EntityLifetimeStreaming.SaveReady(it))
+                {
+                    _reshareWaits.TryGetValue(it, out int waited);
+                    if (waited < 120) { _reshareWaits[it] = waited + 1; _reshare.Add(it); ReshareWaited++; continue; }
+                    ReshareGaveUp++;   // shared as it is, as before
+                }
+                _reshareWaits.Remove(it);
                 bool known = false;
                 foreach (var e in ByNet.Values) if (e.Root == it || (e.Items != null && e.Items.Contains(it))) { known = true; break; }
                 if (known || AttachedToItem(it)) continue;
@@ -137,13 +290,121 @@ namespace TLDRevamp.Net
         public const byte Refetch = 58;
         public static long Replaced, CopiesLost, Refetched;
         private static readonly Dictionary<uint, float> _refetchedAt = new Dictionary<uint, float>();
-
-        /// A player lost its copy of a shared object: it gets the object again as it is now (as on first sight).
-        internal static void ServerRefetch(int from, uint net)
+        public static float RefetchEveryS = 30f;
+        public static long RefetchedLater;
+        private static readonly Dictionary<uint, float> _refetchLater = new Dictionary<uint, float>();
+        private static readonly List<uint> _refetchDue = new List<uint>();
+        private static void RefetchLaterTick()
         {
-            if (!Server.TryGetValue(net, out var se) || se.PartIndex >= 0) return;
-            Refetched++;
-            SendObject(from, se);
+            if (_refetchLater.Count == 0) return;
+            float now = Time.realtimeSinceStartup;
+            _refetchDue.Clear();
+            foreach (var kv in _refetchLater) if (now >= kv.Value) _refetchDue.Add(kv.Key);
+            foreach (uint net in _refetchDue)
+            {
+                _refetchLater.Remove(net);
+                if (ByNet.ContainsKey(net)) continue;
+                _refetchedAt[net] = now; RefetchedLater++;
+                W.Reset(); W.U8(Refetch); W.U32(net); WriteLostPart(W, net); ToServer(W, true);
+            }
+        }
+        public static long PartsRefetched, PartsRefetchNoRecord, PartsCameBack;
+        private sealed class LostPart { public uint Car; public int Idx; public List<Hung> Hanging; }
+        private struct Hung { public int Member, Prefab; public Vector3 Local; }
+        private static readonly Dictionary<uint, LostPart> _lostParts = new Dictionary<uint, LostPart>();
+
+        /// What hung on a part that came off (the tyre on the wheel, a can glued on it) stays a member of its car (CameOff),
+        /// and goes when the game destroys the part: by the car's index, with what it is and where it sat on the part.
+        private static List<Hung> HangingOn(uint carNet, int idx, tosaveitemscript part)
+        {
+            var list = new List<Hung>();
+            if (!LostPartMembers || !ByNet.TryGetValue(carNet, out var car) || car.Items == null || part == null) return list;
+            var pt = part.transform;
+            for (int j = 0; j < car.Items.Count; j++)
+            {
+                var it = car.Items[j];
+                if (j == idx || it == null || it == part || !it.transform.IsChildOf(pt)) continue;
+                list.Add(new Hung { Member = j, Prefab = it.id, Local = pt.InverseTransformPoint(it.transform.position) });
+            }
+            return list;
+        }
+
+        /// The refetch of a part whose car is still here says so: it needs the part itself. With the car gone too, the car's
+        /// record and the part off it is the way back, as ever.
+        private static void WriteLostPart(NetWriter w, uint net)
+        {
+            if (_lostParts.TryGetValue(net, out var lost) && ByNet.ContainsKey(lost.Car)) w.Bool(true);
+        }
+
+        /// Server: the part as an object of its own, from the host's copy as it is now (as OrphanPart does). Not loaded on the
+        /// host, or the host's own copy is the lost one: no record to send.
+        private static bool ServerSendPart(int from, SEnt part)
+        {
+            if (from == 0 || !ByNet.TryGetValue(part.NetId, out var pe) || !Resolve(pe) || pe.Root == null)
+            {
+                PartsRefetchNoRecord++;
+                Plugin.Log.LogWarning($"part {part.NetId} lost on player {from}: the host has no copy loaded to send");
+                return false;
+            }
+            part.Record = CaptureRecord(pe.Root);
+            PartsRefetched++;
+            SendObject(from, part);
+            return true;
+        }
+
+        /// A part this machine lost came back as an object: it is that part of its car again. Its own group (a tyre on the wheel)
+        /// came with it, but the part alone is the part, as on the owner.
+        /// What hung on it came back too, as the part's record, but stayed nobody's: the car's members for them pointed at the
+        /// destroyed ones, the tyre or the glued can missing on this machine for good while the owner had them, and the census
+        /// repair couldn't bring back a member the copy's group no longer knew (itemchaos aud-part-lost, an old bug). They are
+        /// the car's members again, matched by what they are and where they sit on the part.
+        public static bool LostPartMembers = true;   // A/B: false = before v0.69.2
+        public static long LostMembersBack, LostMembersUnmatched;
+        private static void LostPartBack(Ent e, List<int> prefabs = null)
+        {
+            if (!_lostParts.TryGetValue(e.NetId, out var lost)) return;
+            _lostParts.Remove(e.NetId);
+            e.ParentNet = lost.Car; e.PartIndex = lost.Idx;
+            ByNet.TryGetValue(lost.Car, out var car);
+            if (LostPartMembers && car != null && lost.Hanging != null && lost.Hanging.Count > 0) HangBack(e, car, lost, prefabs);
+            if (e.Items.Count > 1) e.Items.RemoveRange(1, e.Items.Count - 1);
+            if (e.ItemIds != null && e.ItemIds.Count > 1) e.ItemIds.RemoveRange(1, e.ItemIds.Count - 1);
+            PartsCameBack++;
+            if (car == null || lost.Idx >= car.Items.Count) return;
+            (car.Split ?? (car.Split = new HashSet<int>())).Add(lost.Idx);
+            car.Items[lost.Idx] = e.Root;
+            uint id = e.Root != null ? e.Root.idInSave : e.RootId;
+            if (car.ItemIds != null && lost.Idx < car.ItemIds.Count) car.ItemIds[lost.Idx] = id;
+        }
+
+        /// The part's record beyond its root, each to the car member it was: same prefab, nearest to where that one sat. Stored
+        /// away here (far, no live items), by prefab in record order: the members bind when it is placed (RebindMembers).
+        private static void HangBack(Ent e, Ent car, LostPart lost, List<int> prefabs)
+        {
+            var free = new List<Hung>(lost.Hanging);
+            var rt = e.Root != null ? e.Root.transform : null;
+            for (int k = 1; k < e.Items.Count; k++)
+            {
+                var it = e.Items[k];
+                int prefab = it != null ? it.id : prefabs != null && k < prefabs.Count ? prefabs[k] : -1;
+                uint id = it != null ? it.idInSave : e.ItemIds != null && k < e.ItemIds.Count ? e.ItemIds[k] : 0;
+                if (prefab < 0 || id == 0) continue;
+                int best = -1; float bestD = float.MaxValue;
+                for (int f = 0; f < free.Count; f++)
+                {
+                    if (free[f].Prefab != prefab) continue;
+                    float d = it != null && rt != null ? (rt.InverseTransformPoint(it.transform.position) - free[f].Local).sqrMagnitude : f;
+                    if (d < bestD) { bestD = d; best = f; }
+                }
+                if (best < 0) continue;
+                int j = free[best].Member; free.RemoveAt(best);
+                if (j >= car.Items.Count) continue;
+                car.Items[j] = it;
+                if (car.ItemIds != null && j < car.ItemIds.Count) car.ItemIds[j] = id;
+                LostMembersBack++;
+            }
+            LostMembersUnmatched += free.Count;
+            Plugin.Log.LogInfo($"lost part back: net {e.NetId} part {lost.Idx} of car {lost.Car}: {lost.Hanging.Count - free.Count} of {lost.Hanging.Count} members on it are the car's again");
         }
 
         /// The server relays the removal to everyone (the destroyer already cleaned itself), drops the entity and
@@ -151,27 +412,66 @@ namespace TLDRevamp.Net
         internal static void ServerRemoveItem(int from, uint net)
         {
             if (!Server.TryGetValue(net, out var se)) return;
+            SessionLog.Event("remove-relayed", net, from: from, epoch: se.Epoch);
             // rights: any ready peer may remove — refusing the sync would recreate exactly the desync this
             // message exists to fix (the item is already gone on the destroyer's machine). Griefing concerns are
             // a server-policy question for later; the core syncs reality.
+            RemoveHitches(net);   // trailers are independent entities: release them before their tow car disappears
             Server.Remove(net);
+            _serverLocked.Remove(se);   // gone: its pose no longer follows a container (relaycheck.py, 2026-11-16)
             if (se.Parts != null)
-                foreach (var pn in new List<uint>(se.Parts)) Server.Remove(pn);
+                foreach (var pn in new List<uint>(se.Parts))
+                {
+                    if (!Server.TryGetValue(pn, out var part)) continue;
+                    OrphanPart(se, part);
+                }
+            // Row 2: removed objects no longer occupy the players' knowledge and audience sets (registrycheck.py, 2026-11-17).
+            // OrphanPart above still sees who knew the car before its removal.
+            ForgetServerNet(net);
             W.Reset(); W.U8(RemoveItem); W.U32(net);
             ServerSendAll(W, true, from);   // everyone but the destroyer (already clean) — incl. the host's own copy (Deliver)
         }
 
+        private static void ForgetServerNet(uint net)
+        {
+            foreach (var set in Known.Values) set.Remove(net);
+            foreach (var set in _staleEnts.Values) set.Remove(net);
+            foreach (var set in _poseNear.Values) set.Remove(net);
+            foreach (var set in _rabbitNear.Values) set.Remove(net);
+        }
+        public static long FarMembersRemoved;
+
         private static void DestroyLocalCopy(uint net)
         {
             if (!ByNet.TryGetValue(net, out var e)) return;
+            // Row 1: deletion must release the copy's markers and component keys too (registrycheck.py, 2026-11-17).
+            MarkersStale();
+            for (int i = 0; i < e.Items.Count; i++)
+                if (e.Items[i] != null && !CameOff(e, i)) ProxyItems.Remove(e.Items[i].gameObject);
+            if (e.Root != null)
+            {
+                ProxyItems.Remove(e.Root.gameObject);
+                if (HitchTrailer(e)) ProxyItems.Remove(e.Root.attachable.gameObject);
+            }
+            ForgetProxyMaps(e);
             if (e.Root == null)
             {
                 // dormant: no live copy here — drop the far-store record too, or the item respawns on the next visit
                 RemoveRecord(e.RootId);
+                // and its members' records, or they come back loose where the object was, its doors and barrels on one
+                // machine only (itemchaos aud-ghost: a car deleted with the other player 3 km away). What came off stays.
+                if (e.ItemIds != null)
+                    for (int i = 0; i < e.ItemIds.Count; i++)
+                    {
+                        uint id = e.ItemIds[i];
+                        if (id == 0 || id == e.RootId || CameOff(e, i)) continue;
+                        RemoveRecord(id);
+                        FarMembersRemoved++;
+                    }
                 ByNet.Remove(net);
                 return;
             }
-            foreach (var it in e.Items) if (it != null) UnityEngine.Object.Destroy(it.gameObject);
+            DestroyMembers(e, e.Root);   // not what came off it
             UnityEngine.Object.Destroy(e.Root.gameObject);   // its OnDestroy removes it from this machine's save
             ByNet.Remove(net);
         }
@@ -179,49 +479,10 @@ namespace TLDRevamp.Net
         private static void ApplyRemoveItem(uint net)
         {
             if (!ByNet.TryGetValue(net, out var e)) return;
+            SessionLog.Event("remove-applied", net, to: MyId, epoch: e.Epoch);
             SuppressDestroyEcho = true;
             try { DestroyLocalCopy(net); }
             finally { SuppressDestroyEcho = false; }
-        }
-
-        private static void RemoveRecord(uint id)
-        {
-            try { savedatascript.s.items.Remove(id); } catch { }
-            var data = savedatascript.s != null ? savedatascript.s.data : null;
-            if (data != null && data.itemData != null && savedatascript.IndexOfID(data.itemData.items, id, out int k))
-                data.itemData.items.RemoveAt(k);
-        }
-
-        /// The local player picks up the nearest pickupable (the game's own Pickup — the claim hook fires for proxies).
-        public static string PickupNearest(float radius)
-        {
-            var pl = mainscript.s != null ? mainscript.s.player : null;
-            if (pl == null) return "{\"error\":\"no player\"}";
-            pickupable best = null; float bd = radius * radius;
-            foreach (var pk in UnityEngine.Object.FindObjectsOfType<pickupable>())
-            {
-                if (pk.pickedUp || !pk.gameObject.activeInHierarchy) continue;
-                var d = (pk.transform.position - pl.transform.position).sqrMagnitude;
-                if (d < bd) { bd = d; best = pk; }
-            }
-            if (best == null) return "{\"error\":\"nothing to pick up\"}";
-            if (pl.transform.root.name.Contains("Player")) { }   // the pickup target may be anywhere near
-            pl.Teleport(best.transform.position + Vector3.up * 0.5f);
-            best.Pickup();
-            LastPicked = best;
-            return "{\"picked\":" + Json.Str(best.name) + "}";
-        }
-
-        /// Test/bridge hook: the E-press path on a car — the game's pickup interaction on its pickupable component
-        /// (the same call a player's enter/flip press makes). With the car-claim guard this must NOT flip ownership.
-        public static string PickupCar(uint net)
-        {
-            if (!ByNet.TryGetValue(net, out var e) || !Resolve(e) || e.Root == null) return "{\"error\":\"no such object here\"}";
-            var pk = e.Root.GetComponent<pickupable>();
-            if (pk == null) pk = e.Root.GetComponentInChildren<pickupable>();
-            if (pk == null) return "{\"error\":\"the car has no pickupable\"}";
-            pk.Pickup();
-            return "{\"picked\":" + Json.Str(e.Root.name) + "}";
         }
 
         /// A session spawn of a root item is shared at once — the others see it without anyone sitting in it first.
@@ -235,7 +496,7 @@ namespace TLDRevamp.Net
             [HarmonyLib.HarmonyTargetMethods]
             private static IEnumerable<System.Reflection.MethodBase> Targets()
             {
-                foreach (var m in typeof(mainscript).GetMethods(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
+                foreach (var m in GameLookups.Methods(typeof(mainscript), nameof(mainscript.Spawn), System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance))
                     if (m.Name == nameof(mainscript.Spawn) && m.ReturnType == typeof(GameObject)) yield return m;
             }
 
@@ -248,15 +509,23 @@ namespace TLDRevamp.Net
         public static string DeleteShared(uint net)
         {
             if (!ByNet.TryGetValue(net, out var e) || !Resolve(e) || e.Root == null) return "{\"error\":\"no such object here\"}";
-            RemoveRecord(e.Root.idInSave);   // a real deletion: the far-store record goes too, so OnDestroy broadcasts
-            e.Root.JustDestroy();
+            Delete(e.Root);
             return "{\"deleted\":" + net + "}";
+        }
+
+        /// A real deletion of an item this machine runs: the save/far-store record goes too, so OnDestroy broadcasts it in
+        /// a session (RemoveItem). Solo it is just gone from the world and the save.
+        internal static void Delete(tosaveitemscript item)
+        {
+            if (item == null) return;
+            RemoveRecord(item.idInSave);
+            item.JustDestroy();
         }
 
         public static long SpawnShared;
         internal static pickupable LastPicked;
 
-        private static void ShareSpawn(GameObject go)
+        internal static void ShareSpawn(GameObject go)
         {
             if (!InSession || go == null || Mp.SceneTearingDown) return;
             var it = go.GetComponent<tosaveitemscript>();

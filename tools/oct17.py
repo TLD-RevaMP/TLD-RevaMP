@@ -14,19 +14,18 @@ the road), one run:
      radiator still gone on the laptop
   I  IDENTITY: the laptop joining with a Steam ID that isn't its connection's: refused; then joins as itself
   R  REPORT: the laptop's report with sharing on reaches the host; another one started right after: dropped
-  tools/oct17.py [--no-build] [--relay iad|off] [--old: MemberGoneSync, CopyLockByBox off]"""
+  tools/oct17.py [--no-build] [--relay iad|off]"""
 import sys, os, time, math, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game
-from mplib import Agent, ensure_both, seeded_both, join_both, relay_both
+from mplib import Agent, ensure_both, seeded_both, join_both, relay_both, join_cmd
 from roadkit import g, car_ready, clear_road
 
 os.environ.setdefault("TLD_TEST_MODS", "CarTrailer,HeadUnit")   # the example mods stay installed
 
 def arg(n, d, c=str): return c(sys.argv[sys.argv.index(n) + 1]) if n in sys.argv else d
-RELAY, OLD = arg("--relay", "iad"), "--old" in sys.argv
+RELAY = arg('--relay', 'iad')
 T = "TLDRevamp.Net.Entities"; REP = "TLDRevamp.Net.Reports"
-SWITCHES = [f"{T}.MemberGoneSync", f"{T}.CopyLockByBox"]
 JERRYCAN, LAMP = 72, "regizseblampa"
 VERDICTS = []
 def verdict(name, ok, detail=""):
@@ -54,16 +53,14 @@ L = Agent()
 ensure_both("--no-build" not in sys.argv)
 with game.ProtectedSession():
     h = seeded_both(L)
-    for s_ in (h, L): s_("set TLDRevamp.TestSafety.BlockAutoSave True")
+    for s_ in (h, L): s_("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
     if RELAY != "off": relay_both(h, L, RELAY)
     gods = {}; lock_h = g(h, "settingsscript.s.S.IPhysicsLock")
     share0 = L(f"get {REP}.Share")["value"]; ask0 = h(f"get {REP}.AskPlayers")["value"]
     try:
         if not join_both(h, L): sys.exit("LAPTOP NEVER JOINED")
-        L("set TLDRevamp.TestSafety.BlockAutoSave True")
-        for s_ in (h, L):
-            for sw in SWITCHES: s_(f"set {sw} {not OLD}")
-        print(f"  {'OLD (switches off)' if OLD else 'CURRENT BUILD'}", flush=True)
+        L("set TLDRevamp.TestSafetyTools.BlockAutoSave True")
+        print(f"  {'CURRENT BUILD'}", flush=True)
         for name, s_ in (("host", h), ("laptop", L)):
             gods[name] = (s_, g(s_, "kaposztaleves.s.settings.god")); s_("set kaposztaleves.s.settings.god True")
         h("set settingsscript.s.S.IPhysicsLock 3")
@@ -163,16 +160,16 @@ with game.ProtectedSession():
 
         # ---- I: a forged identity, then the real one
         sid_l = L("net me")["steamId"]; ir0 = num(h, "TLDRevamp.Net.MpServer.IdentityRefused")
-        L(f"set TLDRevamp.Net.MpClient.TestClaimSteamId {int(sid_l) + 1}")
-        L(f"mp joinid {h('net me')['steamId']}")
+        L(f"set TLDRevamp.Net.ClientSimulation.TestClaimSteamId {int(sid_l) + 1}")
+        L(join_cmd(h))
         refused = until(lambda: num(h, "TLDRevamp.Net.MpServer.IdentityRefused") > ir0, 40)
         time.sleep(2)
         st = L("mp status").get("client") or {}
         verdict("I: A JOIN CLAIMING ANOTHER STEAM ID: REFUSED", bool(refused) and not st.get("ready"), f"refused +{num(h, 'TLDRevamp.Net.MpServer.IdentityRefused') - ir0}, laptop {st.get('last')}")
-        L("set TLDRevamp.Net.MpClient.TestClaimSteamId 0"); L("mp stop"); time.sleep(3)
+        L("set TLDRevamp.Net.ClientSimulation.TestClaimSteamId 0"); L("mp stop"); time.sleep(3)
         if not join_both(h, L): verdict("F: REJOINED", False)
         else:
-            L("set TLDRevamp.TestSafety.BlockAutoSave True"); time.sleep(8)
+            L("set TLDRevamp.TestSafetyTools.BlockAutoSave True"); time.sleep(8)
             lid2 = L("mp entities")["me"]
             hc = next((e for e in h("mp entities")["entities"] if LAMP in e.get("name", "") and e["owner"] == lid2), None)
             lc = next((e for e in L("mp entities")["entities"] if LAMP in e.get("name", "") and not e["proxy"]), None)
@@ -203,13 +200,9 @@ with game.ProtectedSession():
         verdict("NO ERRORS", all(e["errors"] == 0 and e["exceptions"] == 0 for e in er), str([(e["errors"], e["exceptions"], (e.get('kinds') or [])[:3]) for e in er]))
     finally:
         for s_, v in list(gods.values()): s_(f"set kaposztaleves.s.settings.god {v}")
-        for k, s_, v in ((f"{REP}.Share", L, share0), (f"{REP}.AskPlayers", h, ask0), (f"{REP}.StartGapS", h, 30), ("TLDRevamp.Net.MpClient.TestClaimSteamId", L, 0),
+        for k, s_, v in ((f"{REP}.Share", L, share0), (f"{REP}.AskPlayers", h, ask0), (f"{REP}.StartGapS", h, 30), ("TLDRevamp.Net.ClientSimulation.TestClaimSteamId", L, 0),
                          ("settingsscript.s.S.IPhysicsLock", h, lock_h)):
             try: s_(f"set {k} {v}")
-            except Exception: pass
-        for s_ in (h, L):
-            try:
-                for sw in SWITCHES: s_(f"set {sw} True")
             except Exception: pass
         try: L("mp stop"); h("mp stop")
         except Exception: pass
