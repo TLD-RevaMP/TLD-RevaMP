@@ -12,12 +12,14 @@ The number changes once between public releases, not with every wire change:
 - Two dev builds can't join each other anyway: the join check compares the source commit, and a build with local
   changes needs the identical DLL (`Net/BuildCheck.cs`). So the number protects nobody between dev builds.
 
-The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63. The numbers from 29 to 61 were raised on dev, one per
+The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64. The numbers from 29 to 61 were raised on dev, one per
 change, before this rule.
 
 ## History
 
 ## 64
+
+Released in v0.69.5.
 
 - ModData (116): a mod's own bytes on one of the game's objects (`MpApi.SetObjectData`, API 7): u32 net, varint group member, str mod id, varint n, n bytes (none: cleared). From the group's owner; the server keeps it per member and sends it to a later player before the group's Add, so the member is built with it (`Net/ObjectData.cs`)
 - a car copy's wheel stream (State) and CarTune carry up to 64 wheels (were 16): a car editor's added axles; CarTune up to 8192 bytes
