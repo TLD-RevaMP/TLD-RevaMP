@@ -108,6 +108,30 @@ there means no channels) and keep the API 4 types (`ReplayChannel`, `ReplayShown
 older RevaMP, a class with such a field fails to load before any catch in it can run. TV Browser keeps one in a field,
 so it needs RevaMP 0.69.2.
 
+## Object data
+
+A mod can keep its own bytes on one of the game's objects (API 7): a car, an engine, any item the game saves. The
+game's save records have no room for anything new, so RevaMP keeps them beside the item:
+
+```csharp
+MpApi.OnObjectData(mod, (go, data, building) => { /* apply data to go (null: cleared) */ });   // once, in Awake
+MpApi.SetObjectData(mod, engine.gameObject, bytes);   // where the item is simulated; false on another player's copy
+var mine = MpApi.GetObjectData(mod, engine.gameObject);   // what this machine has
+```
+
+- **Saved with the world**: in `<save>.moddata` beside the save (single player and the host), keyed by the item's save
+  id, rotated with the autosaves.
+- **In a session**: the item's owner sends it; every player gets it, and a player who gets the object later gets it
+  before the object is built. It stays with the item when the item moves: an engine taken out of one car and put
+  into another keeps its data.
+- **`building = true`**: the game is building the object (a world loading, a copy arriving) and hasn't numbered its
+  part slots or put its saved parts in them yet. A mod that adds part slots or wheels adds them here, the same way on
+  every machine, so saved and shared parts find them. A slot added after the prefab's last one keeps every other
+  index as it was. RevaMP accepts a part taken off such a slot.
+- **`building = false`**: the owner changed the data while the object is here.
+
+At most `MaxObjectDataBytes` (4 KB) per item and mod, 16 mods per item. The handler gets a copy of the bytes.
+
 ## 1. Why this is needed
 
 TLD Revamp shares the game's own things: cars, items, parts, building contents, doors and switches, the radio,

@@ -9,7 +9,7 @@ namespace TLDRevamp.Net
     {
         public const byte LiveUsable = 93;   // unreliable item: net, epoch, item, usable, seq/stamp, u16 values; net=0: WritePoi + seq/stamp (building)
         public const byte JoinLoading = 110; // reliable: phase 0 + varuint count + u32 net ids; phase 1 = initial records sent
-        public const ushort Version = 63; // what each number changed, and when it changes: docs/PROTOCOL.md
+        public const ushort Version = 64; // what each number changed, and when it changes: docs/PROTOCOL.md
         public const byte ModsNeeded = 81; // reliable s?c: host name, required identities, problem lines (ModsNeeded.Write)
         public const byte SessionSettings = 111; // reliable, server to clients: one validated full settings snapshot
 

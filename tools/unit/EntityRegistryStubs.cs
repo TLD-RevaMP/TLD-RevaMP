@@ -220,6 +220,8 @@ namespace TLDRevamp.Net
     static class Tpa { public static void ResetTelemetry() => RegistryFakes.Trace.Add("tpa-reset"); public static void ObjectApplied(uint net) => RegistryFakes.Trace.Add("tpa-applied:" + net); }
     static partial class EntityTeleportRefresh { public static bool Deferred; public static bool DeferTpa(byte type, NetReader r) => Deferred; public static void TpaCopyMessage(byte t, NetReader r) => RegistryFakes.Trace.Add("tpa-copy:" + t); }
     static partial class EntityCarSignals { public static void ResetSignals() => RegistryFakes.Trace.Add("signals-reset"); public static void ReadSignals(NetReader r, Entities.Ent e) => RegistryFakes.Trace.Add("signals-read"); }
+    /// Mods' object data (Net/ObjectData.cs) is not compiled here: the spawn context only.
+    static class ObjectData { public static uint SpawningNet; }
     static partial class EntityCarTuning { public static void CopyTanksOnOwnerChange(Entities.Ent e, bool p) => RegistryFakes.Trace.Add("tanks-role:" + e.NetId + ":" + p); public static void CopyTanksAre(uint id, List<save_tankscript> ts) => RegistryFakes.Trace.Add("tank-truth:" + id); public static void SendTuneTo(int p, uint n, byte[] t) => RegistryFakes.Trace.Add("tune-replay:" + p + ":" + n); }
     static partial class EntitySeats { public static void SeatCollisionIgnore(object a, object b) => RegistryFakes.Trace.Add("seat-ignore"); public static void ShotgunReset() => RegistryFakes.Trace.Add("shotgun-reset"); }
     static partial class EntityHands

@@ -15,7 +15,7 @@ namespace TLDRevamp.Net
     /// Plain data and its wire form, free of Unity, so tools/unit/CarTuningTest checks it without the game.
     public sealed class CarTuning
     {
-        public const int MaxGears = 32, MaxWheels = 16, MaxName = 64;
+        public const int MaxGears = 32, MaxWheels = 64, MaxName = 64;   // 64 wheels: a car editor's added axles
         public const float MaxAbs = 1000f;   // any value beyond is not a tuning, it is garbage
         public const byte Driven = 1, Steer = 2, InvSteer = 4, BrakeOnly = 8, HandBrake = 16;
 

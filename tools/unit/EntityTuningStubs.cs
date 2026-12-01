@@ -83,6 +83,9 @@ namespace TLDRevamp
 }
 namespace TLDRevamp.Net
 {
+    /// Mods' object data (Net/ObjectData.cs) is not compiled here: the session reset only.
+    public static class ObjectData { internal static void SessionEnded() { } }
+
     public static partial class Entities
     {
         public sealed partial class Ent { public uint RootId, Epoch; public int OwnerId; public List<uint> ItemIds; public HashSet<int> Split; public Dictionary<int, float> EditHoldUntil; }

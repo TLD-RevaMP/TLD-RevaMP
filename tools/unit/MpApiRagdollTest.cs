@@ -22,7 +22,7 @@ static class MpApiRagdollTest
 
     static int Main()
     {
-        Check("API version 6", MpApi.ApiVersion == 6);
+        Check("API version 7", MpApi.ApiVersion == 7);
         Check("starts empty without RevaMP or a session", !MpApi.Available && !MpApi.InSession && MpApi.RagdollCount == 0);
         var root = new GameObject("creature");
         var a = new GameObject("hip").transform;
@@ -103,8 +103,36 @@ static class MpApiRagdollTest
         Check("all registrations removed", MpApi.RagdollCount == 0);
 
         ReplayChannels(a);
+        ObjectData();
         Console.WriteLine(failures == 0 ? $"ALL PASS ({checks} checks)" : $"FAIL ({failures} of {checks} checks)");
         return failures == 0 ? 0 : 1;
+    }
+
+    // Object data (API 7): the API's own checks before the backend, and handing data to the mod's handler.
+    static void ObjectData()
+    {
+        var obj = new GameObject("engine");
+        Throws<ArgumentException>("object data needs a registered mod", () => MpApi.OnObjectData(null, (g, d, b) => { }), null, "RegisterMod");
+        var mod = MpApi.RegisterMod("objdatatest", "Object data test", "1");
+        Check("no backend: nothing kept", !MpApi.SetObjectData(mod, obj, new byte[] { 1 }) && MpApi.GetObjectData(mod, obj) == null);
+        var backend = new LoggingBackend(); MpApi.Backend = backend;
+        Check("too big: refused before the backend", !MpApi.SetObjectData(mod, obj, new byte[MpApi.MaxObjectDataBytes + 1]) && backend.Sets == 0 && backend.Lines.Exists(l => l.Contains("refused")));
+        var bytes = new byte[] { 1, 2, 3 };
+        Check("set goes to the backend as a copy", MpApi.SetObjectData(mod, obj, bytes) && backend.Sets == 1 && !ReferenceEquals(backend.Last, bytes) && backend.Last[2] == 3);
+        Check("empty clears", MpApi.SetObjectData(mod, obj, new byte[0]) && backend.Last == null);
+        Check("get hands out a copy", MpApi.GetObjectData(mod, obj)[0] == 9 && MpApi.GetObjectData(mod, obj) != MpApi.GetObjectData(mod, obj));
+        GameObject seenGo = null; byte[] seen = null; bool seenBuilding = false;
+        MpApi.OnObjectData(mod, (g, d, b) => { seenGo = g; seen = d; seenBuilding = b; });
+        var sent = new byte[] { 5 };
+        MpApi.DeliverObjectData("objdatatest", obj, sent, true);
+        Check("the handler gets the object, a copy of the bytes and building", seenGo == obj && seen[0] == 5 && !ReferenceEquals(seen, sent) && seenBuilding);
+        MpApi.DeliverObjectData("objdatatest", obj, null, false);
+        Check("cleared data reaches the handler as null", seen == null && !seenBuilding);
+        MpApi.OnObjectData(mod, (g, d, b) => throw new InvalidOperationException("a handler that throws"));
+        MpApi.DeliverObjectData("objdatatest", obj, sent, false);
+        Check("a handler that throws is logged", backend.Lines.Exists(l => l.Contains("object data handler of objdatatest threw")));
+        MpApi.DeliverObjectData("nobody", obj, sent, false);
+        MpApi.Backend = null;
     }
 
     // Replay channels (API 4): registration, recording through the backend, and nothing without one.
@@ -167,6 +195,9 @@ static class MpApiRagdollTest
         public GameObject FindWorldObject(uint id) => null;
         public bool ShareWorldObject(GameObject go) => false;
         public bool SimulatedHere(GameObject go) => true;
+        public int Sets; public byte[] Last;
+        public bool SetObjectData(string modId, GameObject go, byte[] data) { Sets++; Last = data; return true; }
+        public byte[] GetObjectData(string modId, GameObject go) => new byte[] { 9 };
         public void Log(string line) => Lines.Add(line);
     }
 }

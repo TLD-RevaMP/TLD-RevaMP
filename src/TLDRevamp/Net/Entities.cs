@@ -484,6 +484,7 @@ namespace TLDRevamp.Net
             RefetchLaterTick();
             EntityAI.BreakWaitTick();
             EntityCarTuning.CarTuneTick();
+            ObjectData.Tick();
             EntityAI.WorldBreakTick();
             EntityRepair.PoiCensusTick();
         }
@@ -792,6 +793,7 @@ namespace TLDRevamp.Net
                 case BreakHit: ServerBreakHit(from, r); break;
                 case BreakFx: ServerMessageBreakFx(from, r); return;
                 case CarTune: ServerMessageCarTune(from, r); return;
+                case ModData: if (ServerKeepObjectData(from, r)) ServerFwdAll(from, r, true); return;
                 case WorldBreak: ServerMessageWorldBreak(from, r); return;
                 case AiState: ServerMessageAiState(from, r); return;
                 case AiSound: ServerFwdAll(from, r, true); break;
@@ -1162,6 +1164,7 @@ namespace TLDRevamp.Net
                 case BreakHit: EntityAI.ApplyBreakHit(r); break;
                 case BreakFx: EntityAI.ApplyBreakFx(r); break;
                 case CarTune: EntityCarTuning.ApplyCarTune(r); break;
+                case ModData: ObjectData.Apply(r); break;
                 case WorldBreak: EntityAI.ApplyWorldBreak(r); break;
                 case AiState: EntityAI.ApplyAiState(r); break;
                 case AiSound: EntityAI.ApplyAiSound(r); break;
@@ -1250,7 +1253,10 @@ namespace TLDRevamp.Net
             var order = new List<uint>();
             var tankRecs = new List<save_tankscript>();   // LoadStuff takes the records it loads out of d
             foreach (var t in d.tanks) if (t != null) tankRecs.Add(new save_tankscript(t));
-            var map = ItemSnapshot.SpawnGroup(d, order);
+            Dictionary<uint, uint> map;
+            ObjectData.SpawningNet = net;   // its members' mod data is handed over as each is built
+            try { map = ItemSnapshot.SpawnGroup(d, order); }
+            finally { ObjectData.SpawningNet = 0; }
             if (!map.TryGetValue(rootOld, out var rootNew) || !savedatascript.s.items.TryGetValue(rootNew, out var root) || root == null)
             { AddReject(net, "root did not spawn (" + EntityLifetimeStreaming.PrefabName(prefabs[0]) + ")"); return; }
             var e = new Ent { NetId = net, OwnerId = owner, Epoch = epoch, Root = root };

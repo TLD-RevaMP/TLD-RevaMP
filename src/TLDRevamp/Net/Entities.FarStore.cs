@@ -106,6 +106,7 @@ namespace TLDRevamp.Net
         /// One object to one player: the object, its parts that came off, its latest item states.
         private static void SendObject(int playerId, SEnt se)
         {
+            SendObjectDataTo(playerId, se);   // before the group: its members are built with it (ObjectData)
             WriteAdd(W, se); ServerSendTo(playerId, W, true);
             foreach (var pn in se.Parts) if (Server.TryGetValue(pn, out var part)) { WritePartDetached(W, part); ServerSendTo(playerId, W, true); KnownBy(playerId).Add(pn); }
             if (se.ItemState.Count > 0) { WriteResyncAll(WS, se); ServerSendTo(playerId, WS, true); }

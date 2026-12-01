@@ -272,7 +272,7 @@ namespace TLDRevamp.Net
                 catch (Exception e) { Plugin.Log.LogWarning("lease rotate: " + e.Message); }
             }
             // the lease table, and the players' records (PlayerSave) - each with the copies it writes on the way
-            private static string[] SideFiles => new[] { ".leases", ".players", ".players.bak", ".players.tmp", ".tune" };
+            private static string[] SideFiles => new[] { ".leases", ".players", ".players.bak", ".players.tmp", ".tune", ".moddata" };
             private static void Del(string p) { if (System.IO.File.Exists(p)) System.IO.File.Delete(p); }
             private static void Mv(string a, string b) { if (System.IO.File.Exists(a)) System.IO.File.Move(a, b); }
         }

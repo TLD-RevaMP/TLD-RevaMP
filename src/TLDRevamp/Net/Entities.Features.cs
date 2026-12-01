@@ -646,7 +646,7 @@ namespace TLDRevamp.Net
         internal static void ApplyDoorAttachPose(Ent e, attachablescript at, Vector3 position, Quaternion rotation) => EntityAttachments.ApplyAttachPose(e, at, position, rotation);
 
         public const byte CarTune = 113;   // both: u32 net, CarTuning
-        public const int MaxTuneBytes = 2048;
+        public const int MaxTuneBytes = 8192;   // 64 wheels with their names
 
         internal static System.Collections.Generic.IEnumerable<Ent> PlacedTuningCars()
         {
