@@ -118,7 +118,7 @@ namespace TLDRevamp.Net
     }
 }
 
-public class mainscript
+public class mainscript   // test stub, not game code
 {
     public class fluidcontainer { public float amount; public float GetAmount() => amount; }
 }
@@ -132,7 +132,7 @@ public class pickupable : UnityEngine.Component
     public int inInventory() => Inventory.IndexOf(this) + 1;
 }
 public class ragdollchildpos : UnityEngine.Component { public UnityEngine.Transform[] childs; public pickupable[] ps; public bool freezed; }
-public class tosaveitemscript : UnityEngine.Component
+public class tosaveitemscript : UnityEngine.Component   // test stub, not game code
 {
     public ragdollchildpos ragdollPos; public UnityEngine.Rigidbody RB;
     public void DistUnFreezeRB() { }
