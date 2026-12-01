@@ -84,6 +84,14 @@ an install, repair and uninstall on a stand-in game folder, the package audit pa
 
 The version lives in one place: `BaseVersion` in `src/TLDRevamp/Plugin.cs`. The
 build refuses to make a zip whose DLL version differs from it, so bump that first.
+Two documents show it too, and need the same number: the placeholder in
+`.github/ISSUE_TEMPLATE/bug_report.yml` and the table at the top of
+`docs/NEXUS.md` (the version and the zip's name; `NexusDocTest` checks it). In
+`docs/PROTOCOL.md`, mark the top number "Released in vX.Y.Z" and add it to the
+sentence that says which release carries which number; if the top number was
+already released and the wire changed since, raise `Protocol.Version` first
+(that file says when). Commit all of it before `tools/package.sh`: a zip built
+from uncommitted files is marked as such.
 
 ```sh
 tools/libs.sh                                  # the reference assemblies into lib/ (never committed)
