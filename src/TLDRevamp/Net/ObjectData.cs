@@ -190,7 +190,10 @@ namespace TLDRevamp.Net
             if (it == null) return;   // built later: Building hands it over
             var h = HereOf(it, true);
             bool same = h.Mods.TryGetValue(mod, out var had) ? data != null && Same(had, data) : data == null;
-            if (!ObjectDataLimit.Keep(h.Mods, mod, data)) { Refused++; return; }
+            // no second limit here: the address's table (the server's view) already held it, and this item's own table
+            // can still have a mod the server refused (set during a claim that fell through), which must not take the
+            // place of the owner's data. Its overflow is bounded by that limit and Set's; the world file keeps 16.
+            if (data == null) h.Mods.Remove(mod); else h.Mods[mod] = data;
             h.SentNet = net; h.SentMember = member; h.Dirty = false;
             KeepSaved(it, h);
             if (same) return;
