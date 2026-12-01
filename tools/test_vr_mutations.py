@@ -18,7 +18,7 @@ import tempfile
 import unittest
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
-BRIDGE = ROOT / "src" / "TLDRevamp" / "Fixes" / "OpenXrBridge.cs"
+BRIDGE = ROOT / "src" / "TLDRevamp" / "Fixes" / "VR" / "OpenXrBridge.cs"
 LIFECYCLE = ROOT / "src" / "TLDRevamp" / "VR" / "VrLoaderLifecycle.cs"
 POLICY = ROOT / "src" / "TLDRevamp" / "VR" / "VrLoaderPolicy.cs"
 DEBUG = ROOT / "src" / "TLDRevamp.Dev" / "DebugBridge.cs"
@@ -47,7 +47,7 @@ class VrMutationTest(unittest.TestCase):
         `edits` maps a relative source path to (old, new)."""
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="tld-vr-mut-"))
         self.addCleanup(shutil.rmtree, tmp, True)
-        for rel in ("src/TLDRevamp/Fixes/OpenXrBridge.cs",
+        for rel in ("src/TLDRevamp/Fixes/VR/OpenXrBridge.cs",
                     "src/TLDRevamp/VR/VrLoaderLifecycle.cs",
                     "src/TLDRevamp/VR/VrLoaderPolicy.cs",
                     "src/TLDRevamp.Dev/DebugBridge.cs"):
@@ -68,7 +68,7 @@ class VrMutationTest(unittest.TestCase):
         # ... and the crash guard that props file compiles into every test
         shutil.copy(ROOT / "tools/unit/TestCrashGuard.cs", tmp / "tools/unit/TestCrashGuard.cs")
         # the sources the guards read by relative path
-        for rel in ("src/TLDRevamp/Plugin.cs", "src/TLDRevamp/Fixes/VrContractBridge.cs"):
+        for rel in ("src/TLDRevamp/Plugin.cs", "src/TLDRevamp/Fixes/VR/VrContractBridge.cs"):
             target = tmp / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / rel, target)

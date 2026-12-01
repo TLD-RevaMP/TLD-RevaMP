@@ -6,7 +6,7 @@ using UnityEngine;
 
 /// The other half of the TerrainHorizon partial class, for the hook test.
 ///
-/// In the shipped assembly the hook file (src/TLDRevamp/Fixes/TerrainHorizon.TileHook.cs) is
+/// In the shipped assembly the hook file (src/TLDRevamp/Fixes/Features/TerrainHorizon.TileHook.cs) is
 /// joined by the real TerrainHorizon.cs, which supplies these members. Here the real file is not
 /// compiled (it needs the whole game), so this spy supplies them instead: it records what the
 /// hook asked for, so the test can look at the mappings and the search origin the hook chose.

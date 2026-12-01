@@ -5,7 +5,7 @@
     <Compile Include="TerrainTileHookStubs.cs" />
     <Compile Include="TerrainTileHookSpy.cs" />
     <!-- the shipped hook, unchanged -->
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizon.TileHook.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizonGeometry.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizon.TileHook.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizonGeometry.cs" />
   </ItemGroup>
 </Project>

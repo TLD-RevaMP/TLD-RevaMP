@@ -75,7 +75,7 @@ static class VrBoundaryTest
         Check("the VR sanitization writes no entity state", !Regex.IsMatch(sanitized, @"ToServer\b|\bClaim\b|\bState\b"));
 
         // ---- the bridge only reads the contract's decisions; it does not write a pose
-        var bridge = Read("src/TLDRevamp/Fixes/VrContractBridge.cs");
+        var bridge = Read("src/TLDRevamp/Fixes/VR/VrContractBridge.cs");
         Check("the bridge does not write a packet", !Regex.IsMatch(bridge, @"\bNetWriter\b|\bw\.(U8|U16|U32|F32|F64)\(|\bEntities\.ToServer\b"));
         Check("the bridge does not set the gameplay root", !Regex.IsMatch(bridge, @"(Th|transform|RB)\.position\s*=|\.velocity\s*="));
         Check("the bridge reads the rig policy", Regex.IsMatch(bridge, @"\.Rig\.\w+") &&
@@ -85,7 +85,7 @@ static class VrBoundaryTest
         Check("the bridge reports the state without a pose", bridge.Contains("DevHooks.VrState") && Read("src/TLDRevamp.Dev/DevPlugin.cs").Contains("VR.VrDiagnostics.Json"));
 
         // ---- the OpenXR first-wave fixes are preserved
-        var openxr = Read("src/TLDRevamp/Fixes/OpenXrBridge.cs");
+        var openxr = Read("src/TLDRevamp/Fixes/VR/OpenXrBridge.cs");
         foreach (var needed in new[]
         {
             "OpenXRLoader", "MetaQuestTouchProControllerProfile", "ValveIndexControllerProfile",
@@ -104,7 +104,7 @@ static class VrBoundaryTest
         var protocol = Read("src/TLDRevamp/Net/Protocol.cs");
         var version = Regex.Match(protocol, @"const ushort Version = (\d+);").Groups[1].Value;
         Check("the protocol version is " + version, version.Length > 0);
-        foreach (var f in contractFiles.Concat(new[] { "src/TLDRevamp/Fixes/VrContractBridge.cs" }))
+        foreach (var f in contractFiles.Concat(new[] { "src/TLDRevamp/Fixes/VR/VrContractBridge.cs" }))
         {
             var text = Read(f);
             Check(f + " does not touch the protocol", !text.Contains("Protocol.") && !Regex.IsMatch(text, @"const\s+byte\s+\w+\s*=\s*\d+"));

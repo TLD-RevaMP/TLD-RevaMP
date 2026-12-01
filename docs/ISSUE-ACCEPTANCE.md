@@ -122,8 +122,8 @@ death; it is now 63 (a katana), and that inventory drop has not been run yet. In
 
 | Gate | Where | State |
 | --- | --- | --- |
-| `terrainfixes` | `src/TLDRevamp/Fixes/TerrainSync.cs` | committed |
-| `async` | `src/TLDRevamp/Fixes/AsyncTerrain.cs` | committed |
+| `terrainfixes` | `src/TLDRevamp/Fixes/SameWorld/TerrainSync.cs` | committed |
+| `async` | `src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs` | committed |
 | `poi` | `tools/unit/PoiBacklogTest.csproj` | committed |
 
 `dotnet run --project tools/unit/PoiBacklogTest.csproj --configuration Release` covers criterion 5
@@ -318,7 +318,7 @@ own `settingsscript`.
 
 | Gate | Where | State |
 | --- | --- | --- |
-| `horizon` | `src/TLDRevamp/Fixes/TerrainHorizon.cs` | patched |
+| `horizon` | `src/TLDRevamp/Fixes/Features/TerrainHorizon.cs` | patched |
 | `lab` | `src/TLDRevamp/Fixes/TerrainHorizonLab.cs` | patched |
 | `tool` | `tools/terrainhorizon.py` | patched |
 | `offline` | `tools/unit/TerrainHorizonTest.csproj` | patched |
@@ -503,7 +503,7 @@ offline test passes. It is the closest to done.
 
 | Gate | Where | State |
 | --- | --- | --- |
-| `openxr` | `src/TLDRevamp/Fixes/OpenXrBridge.cs` | patched |
+| `openxr` | `src/TLDRevamp/Fixes/VR/OpenXrBridge.cs` | patched |
 | `tool` | `tools/quest3vr.py` | patched |
 | `libs` | `tools/libs.sh` | patched |
 | `headset` | a Quest 3 session with the comfort and visual check | open |

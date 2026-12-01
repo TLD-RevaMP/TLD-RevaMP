@@ -100,9 +100,9 @@ GATES = {
         {"id": "twomachine", "kind": "manual", "note": "tools/deathsync.py --ab on two machines over the relay"},
     ],
     32: [
-        {"id": "terrainfixes", "kind": "file", "path": "src/TLDRevamp/Fixes/TerrainSync.cs", "state": "committed",
+        {"id": "terrainfixes", "kind": "file", "path": "src/TLDRevamp/Fixes/SameWorld/TerrainSync.cs", "state": "committed",
          "note": "terrain rebuilt when a road or building appears next to a tile"},
-        {"id": "async", "kind": "file", "path": "src/TLDRevamp/Fixes/AsyncTerrain.cs", "state": "committed",
+        {"id": "async", "kind": "file", "path": "src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs", "state": "committed",
          "note": "tile building moved off the main thread"},
         {"id": "poi", "kind": "test", "path": "tools/unit/PoiBacklogTest.csproj", "state": "committed",
          "note": "POI/road backlog ordering is covered offline"},
@@ -135,7 +135,7 @@ GATES = {
         {"id": "twomachine", "kind": "manual", "note": "the camera changes nothing for the other player"},
     ],
     37: [
-        {"id": "horizon", "kind": "file", "path": "src/TLDRevamp/Fixes/TerrainHorizon.cs", "state": "either",
+        {"id": "horizon", "kind": "file", "path": "src/TLDRevamp/Fixes/Features/TerrainHorizon.cs", "state": "either",
          "note": "the far mesh is pulled onto the road and distant roads are drawn as ribbons"},
         {"id": "lab", "kind": "file", "path": "src/TLDRevamp/Fixes/TerrainHorizonLab.cs", "state": "either",
          "note": "the read-only horizon snapshot the comparison tool reads"},
@@ -167,7 +167,7 @@ GATES = {
         {"id": "screenshot", "kind": "manual", "note": "a screenshot with the mark on and one with it off"},
     ],
     41: [
-        {"id": "openxr", "kind": "file", "path": "src/TLDRevamp/Fixes/OpenXrBridge.cs", "state": "either",
+        {"id": "openxr", "kind": "file", "path": "src/TLDRevamp/Fixes/VR/OpenXrBridge.cs", "state": "either",
          "note": "the OpenXR loader boundary with a fallback to the legacy path"},
         {"id": "tool", "kind": "tool", "path": "tools/quest3vr.py", "state": "either",
          "note": "the repeatable headset check (setup, health, recovery)"},

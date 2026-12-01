@@ -1,6 +1,6 @@
 # FSR 3.1 shader bundle
 
-`src/TLDRevamp/Assets/Fsr3Upscaler.bundle` (embedded in `TLDRevamp.dll`, used by `Fixes/FsrNativeAa.cs`) holds
+`src/TLDRevamp/Assets/Fsr3Upscaler.bundle` (embedded in `TLDRevamp.dll`, used by `Fixes/Features/FsrNativeAa.cs`) holds
 AMD FidelityFX FSR 3.1's upscaler compute shaders, compiled for the game's Unity. This folder is the Unity project
 that builds it.
 

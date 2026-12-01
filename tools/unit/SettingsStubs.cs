@@ -16,7 +16,7 @@ namespace TLDRevamp.Fixes
     static class DotChunkMemo { internal static bool Enabled; }
     static class AsyncTerrain { internal static bool Enabled; }
     // The Revamp settings file names the terrain switches; this test does not exercise them, so it only needs the
-    // the flags and the restore call to exist (the production class lives in Fixes/TerrainHorizon.cs).
+    // the flags and the restore call to exist (the production class lives in Fixes/Features/TerrainHorizon.cs).
     static class TerrainHorizon
     {
         internal static bool CorrectFar = true;

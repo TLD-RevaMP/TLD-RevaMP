@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using TLDRevamp.Fixes;
 
-/// The REAL src/TLDRevamp/Fixes/SaveListNames.cs: of a Saves folder holding saves with RevaMP's side files next to them,
+/// The REAL src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs: of a Saves folder holding saves with RevaMP's side files next to them,
 /// only the saves are saves, and the load screen's list (built the game's way: path contains "TLDsaveData_" and ".tlds",
 /// name = file name without its last extension) loses exactly the side-file entries.
 static class SaveListNamesTest

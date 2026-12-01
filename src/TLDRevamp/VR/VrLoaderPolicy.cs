@@ -7,7 +7,7 @@ namespace TLDRevamp.VR
     ///
     /// This is the pure part of the OpenXR boundary: the decisions are made from the names and the kinds of the
     /// loaders the XR manager holds, never from the manager itself, so the whole selection rule can be exercised
-    /// offline. The runtime part (src/TLDRevamp/Fixes/OpenXrBridge.cs) only does what this policy says.
+    /// offline. The runtime part (src/TLDRevamp/Fixes/VR/OpenXrBridge.cs) only does what this policy says.
     ///
     /// Why a policy at all: the shipped game lists two OpenXR loaders in its XR General Settings asset
     /// (`OpenXRLoader` and `OpenXRLoaderNoPreInit`) and the manager keeps them in a list whose order is not a

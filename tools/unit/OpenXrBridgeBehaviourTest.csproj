@@ -6,7 +6,7 @@
   <ItemGroup>
     <Compile Include="OpenXrBridgeBehaviourTest.cs" />
     <Compile Include="OpenXrBridgeStubs.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/OpenXrBridge.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/VR/OpenXrBridge.cs" />
     <Compile Include="../../src/TLDRevamp/VR/VrLoaderPolicy.cs" />
     <Compile Include="../../src/TLDRevamp.Dev/VR/VrBridgeCommandPolicy.cs" />
     <Compile Include="../../src/TLDRevamp/VR/VrLoaderLifecycle.cs" />

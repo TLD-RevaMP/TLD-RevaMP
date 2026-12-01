@@ -3,7 +3,7 @@
   <ItemGroup>
     <Compile Include="StreamingTest.cs" />
     <Compile Include="../../src/TLDRevamp/FrameWorkBudget.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/FarItemLookup.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/PlaceWithParts.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Performance/FarItemLookup.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/GameBugs/PlaceWithParts.cs" />
   </ItemGroup>
 </Project>

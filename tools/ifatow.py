@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""The IFA that "doesn't drive well" (Fixes/WheelInertia.cs) and the game's car trailer that "pulls its hitch down"
-(Fixes/TrailerTongue.cs), playtest 2026-10-15. The desktop alone (host, no joiner). Each part runs on fresh vehicles; every sample goes to a JSON file.
+"""The IFA that "doesn't drive well" (Fixes/GameBugs/WheelInertia.cs) and the game's car trailer that "pulls its hitch down"
+(Fixes/GameBugs/TrailerTongue.cs), playtest 2026-10-15. The desktop alone (host, no joiner). Each part runs on fresh vehicles; every sample goes to a JSON file.
   ifa   the IFA (item 174) under autodrive: its four driven wheels against the speed it goes (`mount drive`)
           A NEW: the driven wheels turn together (median spread < 15%, median |slip| < 0.2)
           C NEW: it reaches 15 m/s within 13 s

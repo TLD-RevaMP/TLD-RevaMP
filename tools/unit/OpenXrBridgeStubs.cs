@@ -1,4 +1,4 @@
-// Test-only stubs of the Unity and OpenXR API surface that src/TLDRevamp/Fixes/OpenXrBridge.cs uses.
+// Test-only stubs of the Unity and OpenXR API surface that src/TLDRevamp/Fixes/VR/OpenXrBridge.cs uses.
 //
 // They are deliberately FAITHFUL to the shipped assemblies (lib/Unity.XR.Management.dll,
 // lib/UnityEngine.XRModule.dll, lib/Unity.XR.OpenXR.dll), because the test drives the PRODUCTION bridge

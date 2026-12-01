@@ -3,6 +3,6 @@
   <ItemGroup>
     <Compile Include="SaveListNamesTest.cs" />
     <!-- the REAL naming rule the load screen fix uses -->
-    <Compile Include="../../src/TLDRevamp/Fixes/SaveListNames.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs" />
   </ItemGroup>
 </Project>

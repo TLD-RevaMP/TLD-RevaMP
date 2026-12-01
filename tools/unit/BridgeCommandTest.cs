@@ -89,7 +89,7 @@ static class BridgeCommandTest
         Check(lab.Contains("internal static string Stats()"), "the Lab has the Stats the command calls");
         Check(lab.Contains("internal static string Snapshot(string arg)"), "the Lab has the Snapshot the command calls");
         // the counters the command reports come from the renderer itself
-        string horizon = File.ReadAllText(Path.Combine(root, "src", "TLDRevamp", "Fixes", "TerrainHorizon.cs"));
+        string horizon = File.ReadAllText(Path.Combine(root, "src", "TLDRevamp", "Fixes", "Features", "TerrainHorizon.cs"));
         Check(horizon.Contains("internal static string Stats()"), "the renderer has the counters the Lab reports");
 
         // the bridge's own read-only rule lets the READ forms of "openxr" through but not its mutations.
