@@ -81,6 +81,27 @@ class PrivacyScan(unittest.TestCase):
         self.assertEqual([f[2] for f in privacy_scan.scan([rel])], ["not a readable Unity asset bundle"])
 
 
+class ReleaseOnMain(unittest.TestCase):
+    """tools/releasemain.py: a release tagged on dev counts as on main only once dev is merged into main."""
+    def test_tag_reachable_only_after_the_merge(self):
+        repo = tempfile.mkdtemp()
+        g = lambda *a: subprocess.run(["git", "-C", repo, "-c", "user.name=t", "-c", "user.email=t@users.noreply.github.com"] + list(a),
+                                      check=True, capture_output=True, text=True)
+        g("init", "-q", "-b", "main"); g("commit", "-q", "--allow-empty", "-m", "start")
+        g("switch", "-q", "-c", "dev"); g("commit", "-q", "--allow-empty", "-m", "release work")
+        g("tag", "v1.2.3"); g("tag", "v1.2.4-dev.abc"); g("tag", "v1.2.5-preview.1")
+        check = lambda *a: subprocess.run([sys.executable, str(TOOLS / "releasemain.py"), "--repo", repo, "--no-fetch", "--main", "main"] + list(a),
+                                          capture_output=True, text=True)
+        r = check()
+        self.assertEqual(r.returncode, 1, r.stdout + r.stderr)
+        self.assertIn("v1.2.3", r.stdout)   # the newest release, not the dev or preview tag
+        self.assertIn("git merge --no-ff origin/dev", r.stdout)
+        g("switch", "-q", "main"); g("merge", "-q", "--no-ff", "-m", "Merge dev", "dev")
+        r = check()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(check("v9.9.9").returncode, 2)
+
+
 class FasterTests(unittest.TestCase):
     """mplib's build fingerprint and machine lock, suite.py's verdict count and table"""
     def test_fingerprint_follows_the_sources(self):
