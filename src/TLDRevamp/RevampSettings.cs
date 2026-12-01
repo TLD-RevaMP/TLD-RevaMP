@@ -499,9 +499,14 @@ namespace TLDRevamp
             catch (Exception ex) { Plugin.Log.LogWarning("RevampSettings.Save: " + ex.Message); }
         }
 
-        public static void ResetToDefaults()
+        /// Every setting back to its default (tests; the Revamp tab's Reset only resets the page shown).
+        public static void ResetToDefaults() => ResetToDefaults(Entries);
+
+        /// The Revamp tab's Reset: only the settings of the page shown. A player on the Keys page took Reset for the keys'
+        /// reset and lost every other Revamp setting (2026-12-01).
+        public static void ResetToDefaults(IEnumerable<Entry> only)
         {
-            foreach (var e in Entries) if (e.Key != null) e.Set(e.Default);
+            foreach (var e in only) if (e.Key != null && e.Set != null) e.Set(e.Default);
             Save();
         }
     }

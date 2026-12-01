@@ -12,11 +12,11 @@ namespace TLDRevamp
     /// Settings → Revamp → Keys: every RevaMP key, the game's own F1 developer menu and its other Dev Mode keys
     /// (DevModeKeys, unbound by default), rebound in game. Click a key, then
     /// press the new one: a chord with Ctrl, Shift or Alt held counts (Ctrl+Insert); a modifier pressed and let go alone is
-    /// the key itself (Right Shift); Backspace unbinds, Escape cancels. A key used twice says which other action has it.
+    /// the key itself (Right Shift); Escape or Backspace unbinds, a second click cancels. A key used twice says which other action has it.
     /// The values are the BepInEx config's (tldrevamp.core.cfg, [Keys]), saved as soon as they change.
     internal static class KeyBindings
     {
-        internal sealed class Bind { public string Name, Help; public ConfigEntry<KeyboardShortcut> Entry; }
+        internal sealed class Bind { public string Name, Help; public ConfigEntry<KeyboardShortcut> Entry; public RevampSettings.Entry Row; }
         private static readonly List<Bind> All = new List<Bind>();
         internal static System.Collections.Generic.IReadOnlyList<TLDRevamp.KeyBindings.Bind> ObservedAll => All;
         /// Every bound key by its name in the Keys section (PlayerEdition unbinds the developer ones).
@@ -41,7 +41,7 @@ namespace TLDRevamp
 
         /// Plugin, after binding its keys: the Keys section of the Revamp tab.
         private const string HowTo = "Click a key, then press the new one. Hold Ctrl, Shift or Alt for a chord (Ctrl+Insert); a modifier pressed and let go " +
-                                     "on its own is the key itself (Right Shift). Backspace unbinds, Escape cancels. A key used twice shows which other action has it. " +
+                                     "on its own is the key itself (Right Shift). Escape or Backspace unbinds; click the key again to cancel. A key used twice shows which other action has it. " +
                                      "Saved in BepInEx/config/tldrevamp.core.cfg, [Keys].";
         internal static void Register(params (string Name, ConfigEntry<KeyboardShortcut> Entry)[] binds)
         {
@@ -64,12 +64,13 @@ namespace TLDRevamp
 
         /// The Revamp tab's Reset: every key back to its default too (they live in the BepInEx config, not in the settings
         /// file the settings' reset writes). The Reset left a key the player had bound where it was (issue 49: Bug report
-        /// on Page Down, its default Ctrl+Insert). A key being captured is let go.
-        internal static void ResetToDefaults()
+        /// on Page Down, its default Ctrl+Insert). A key being captured is let go. With rows (a section page's Reset): only
+        /// the keys on that page.
+        internal static void ResetToDefaults(ICollection<RevampSettings.Entry> only = null)
         {
             _capturing = null;
             foreach (var b in All)
-                if (b.Entry != null && b.Entry.DefaultValue is KeyboardShortcut d && !b.Entry.Value.Equals(d)) b.Entry.Value = d;
+                if (b.Entry != null && (only == null || only.Contains(b.Row)) && b.Entry.DefaultValue is KeyboardShortcut d && !b.Entry.Value.Equals(d)) b.Entry.Value = d;
         }
 
         /// One more section of keys after Register's (Dev Mode keys: the game's own, on a page of their own).
@@ -81,8 +82,9 @@ namespace TLDRevamp
                 if (entry == null) continue;
                 var b = new Bind { Name = name, Entry = entry, Help = entry.Description?.Description ?? "" };
                 All.Add(b);
-                RevampSettings.Entries.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = name, Help = b.Help,
-                    Text = () => Show(b), Click = () => { _capturing = _capturing == b ? null : b; _modifierAlone = KeyCode.None; } });
+                b.Row = new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = name, Help = b.Help,
+                    Text = () => Show(b), Click = () => { _capturing = _capturing == b ? null : b; _modifierAlone = KeyCode.None; } };
+                RevampSettings.Entries.Add(b.Row);
             }
         }
 
@@ -111,8 +113,9 @@ namespace TLDRevamp
             foreach (var k in _keys)
             {
                 if (k == KeyCode.None || k >= KeyCode.Mouse0 && k <= KeyCode.Mouse6 || k >= KeyCode.JoystickButton0 || !Input.GetKeyDown(k)) continue;
-                if (k == KeyCode.Escape) { _capturing = null; _swallowFrame = Time.frameCount; return; }
-                if (k == KeyCode.Backspace) { Set(new KeyboardShortcut(KeyCode.None)); return; }
+                // Escape or Backspace unbinds (players reached for Escape to clear a key, 2026-12-01); a second click on the
+                // key cancels
+                if (k == KeyCode.Escape || k == KeyCode.Backspace) { Set(new KeyboardShortcut(KeyCode.None)); return; }
                 if (Array.IndexOf(Modifiers, k) >= 0) { if (_modifierAlone == KeyCode.None) _modifierAlone = k; continue; }
                 var held = new List<KeyCode>();
                 foreach (var m in Modifiers) if (Input.GetKey(m)) held.Add(m);
