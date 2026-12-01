@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HarmonyLib;
 using TMPro;
 using UnityEngine;
@@ -25,26 +26,106 @@ namespace TLDRevamp
         [HarmonyPostfix]
         private static void AfterLoadMainMenu(menuhandler __instance) => TryBuild(__instance);
 
-        /// The menu shows the main menu's buttons or the pause menu's (the game switches them in its Update): while it
-        /// is open the column is laid out again for what shows, a few times a second (nothing moves once it is right).
-        private static float _next;
+        /// The menu shows the main menu's buttons or the pause menu's (the game switches them in its Update). Each set
+        /// has its own fixed spots (Tighten); the shared buttons go to them in the frame the shown set changes, just
+        /// before it is drawn. (It was a 0.2 s check from menuhandler.Update, which could draw a set on the other set's
+        /// spots for a few frames first: 2026-12-01 "its there for only a few frames and then it switches".) Each frame
+        /// costs one pass over the column's few buttons.
+        private static bool _hooked;
+        private static menuhandler _cachedFor;
+        private static readonly List<RectTransform> _cached = new List<RectTransform>();
+        private static int _lastShown = -1;
+
+        private static void Hook()
+        {
+            if (_hooked) return;
+            _hooked = true;
+            Canvas.willRenderCanvases += BeforeDraw;
+        }
+
+        /// START, Load, Main Menu: the game flags the next scene (mainmenu) at once, then takes a few frames to load it.
+        /// Meanwhile its Update shows the other set of buttons on this menu's spots (2026-12-01: pause buttons on the
+        /// main menu for a few frames after START). From the load request until the new scene replaces this menu, the
+        /// menu keeps the buttons it had.
+        private static menuhandler _leaving;
+        private static readonly List<KeyValuePair<GameObject, bool>> _leavingSets = new List<KeyValuePair<GameObject, bool>>();
+
+        [HarmonyPatch(typeof(menuhandler), nameof(menuhandler.LoadScene))]
+        [HarmonyPrefix]
+        private static void BeforeLoadScene(menuhandler __instance)
+        {
+            if (__instance == null || _leaving == __instance) return;
+            _leaving = __instance;
+            _leavingSets.Clear();
+            foreach (var list in new[] { __instance.menuInGame, __instance.menuMainMenu })
+                if (list != null) foreach (var g in list) if (g != null) _leavingSets.Add(new KeyValuePair<GameObject, bool>(g, g.activeSelf));
+        }
+
         [HarmonyPatch(typeof(menuhandler), "Update")]
         [HarmonyPostfix]
-        private static void AfterUpdate(menuhandler __instance)
+        private static void AfterUpdate(menuhandler __instance) { if (__instance == _leaving) KeepLeavingSets(); }
+
+        private static void KeepLeavingSets()
         {
-            if (__instance != menuhandler.s || __instance.Menu == null || !__instance.Menu.activeInHierarchy || Time.unscaledTime < _next) return;
-            _next = Time.unscaledTime + 0.2f;
+            foreach (var kv in _leavingSets) if (kv.Key != null && kv.Key.activeSelf != kv.Value) kv.Key.SetActive(kv.Value);
+        }
+
+        private static void BeforeDraw()
+        {
+            var m = menuhandler.s;
+            if (m == null || m.Menu == null || !m.Menu.activeInHierarchy || DataFromMenuScript.s == null) { _lastShown = -1; return; }
             try
             {
-                var settings = Find(__instance.transform, "ButtonSettings");
-                if (settings != null && settings.parent != null && settings.parent.Find(ModsName) != null) Tighten(__instance.transform, settings);
+                if (m == _leaving) { KeepLeavingSets(); return; }
+                // the frame the pause menu opens, the game may not have switched its two button sets yet (it does that
+                // in its own Update, which can run before the menu is opened that frame): switch them as it will
+                if (mainscript.s != null && mainscript.s.pauseMenuOpen)
+                {
+                    bool main = DataFromMenuScript.s.mainmenu;
+                    if (m.menuInGame != null) foreach (var g in m.menuInGame) if (g != null && g.activeSelf == main) g.SetActive(!main);
+                    if (m.menuMainMenu != null) foreach (var g in m.menuMainMenu) if (g != null && g.activeSelf != main) g.SetActive(main);
+                }
+                if (_cachedFor != m || _cached.Exists(t => t == null)) Cache(m);
+                int shown = Paused ? 1 : 0;
+                for (int i = 0; i < _cached.Count; i++) if (Shows(_cached[i], m.transform)) shown |= 2 << i;
+                if (shown == _lastShown) return;
+                _lastShown = shown;
+                var settings = Find(m.transform, "ButtonSettings");
+                if (settings != null && settings.parent != null && settings.parent.Find(ModsName) != null) Tighten(m.transform, settings);
             }
-            catch (System.Exception e) { Diagnostics.QuietErrors.Once("MainMenuButtons.Update", e); }
+            catch (System.Exception e) { Diagnostics.QuietErrors.Once("MainMenuButtons.BeforeDraw", e); }
+        }
+
+        /// The column as it shows now, top down, "name@y" (for the bridge: `get TLDRevamp.MainMenuButtons.ShowingNow`).
+        public static string ShowingNow
+        {
+            get
+            {
+                var m = menuhandler.s;
+                if (m == null) return "";
+                if (_cachedFor != m || _cached.Exists(t => t == null)) Cache(m);
+                var rows = new List<RectTransform>();
+                foreach (var t in _cached) if (Shows(t, m.transform)) rows.Add(t);
+                rows.Sort((a, b) => Bottom(b).CompareTo(Bottom(a)));
+                return string.Join(" ", rows.ConvertAll(t => t.name.Replace("Button", "") + "@" + Bottom(t).ToString("F0")).ToArray());
+            }
+        }
+
+        /// Every object named like a column button (there are two Continue buttons, one per set), found once per menu.
+        private static void Cache(menuhandler m)
+        {
+            _cachedFor = m;
+            _cached.Clear();
+            _lastShown = -1;
+            foreach (var t in m.GetComponentsInChildren<RectTransform>(true))
+                if (System.Array.IndexOf(Column, t.name) >= 0 || System.Array.IndexOf(PauseColumn, t.name) >= 0) _cached.Add(t);
+            if (_cached.Count > 29) _cached.RemoveRange(29, _cached.Count - 29);   // the bit mask holds 29 buttons
         }
 
         public static void TryBuild(menuhandler menu)
         {
-            if (menu == null) return;
+            if (menu == null || menu == _leaving) return;   // a menu on its way out keeps its spots (BeforeLoadScene)
+            Hook();
             try
             {
                 var settings = Find(menu.transform, "ButtonSettings");
@@ -55,6 +136,7 @@ namespace TLDRevamp
                 {
                     Clone(settings, ModsName, "Mods", () => Net.ModsScreen.Open(null));
                     made = true;
+                    _cachedFor = null;   // the column has a new button: find them again
                 }
                 Tighten(menu.transform, settings);
                 Last = "built: Mods row between Settings and Exit";
@@ -86,7 +168,8 @@ namespace TLDRevamp
         /// (its own Continue, Save/Load), with Multiplayer, Settings, Mods and Exit shared; the shared ones go where the
         /// set showing needs them ("in game the menus don't make sense" when only the main menu's order was laid out).
         /// Only the buttons that show are in the column (Multiplayer hides without Steam). The lowest (Exit) stays on the
-        /// game's own spot by the bottom of the screen and the rest go up from it; once right, nothing moves. The buttons
+        /// game's own spot by the bottom of the screen and the rest go up from it, so each menu has its own fixed spots;
+        /// the shared buttons go to the other menu's spots in the frame the game switches sets (BeforeDraw). The buttons
         /// sit under several parents, so this works in world space; the column is the buttons with Settings' left edge.
         public static float Step = 100f;
         public static readonly string[] Column = { "ButtonContinue", "ButtonMultiplayer", "ButtonStart", "ButtonLoad", "ButtonSettings", ModsName, "ButtonExit" };
