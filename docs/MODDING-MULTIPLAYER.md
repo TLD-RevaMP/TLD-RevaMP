@@ -130,7 +130,9 @@ var mine = MpApi.GetObjectData(mod, engine.gameObject);   // what this machine h
   index as it was. RevaMP accepts a part taken off such a slot.
 - **`building = false`**: the owner changed the data while the object is here.
 
-At most `MaxObjectDataBytes` (4 KB) per item and mod, 16 mods per item. The handler gets a copy of the bytes.
+At most `MaxObjectDataBytes` (4 KB) per item and mod, 16 mods per item: `SetObjectData` returns false for a 17th
+mod's data. The server, every player and the world file hold the same limit, so data past it is neither shared nor
+saved. The handler gets a copy of the bytes.
 
 ## 1. Why this is needed
 

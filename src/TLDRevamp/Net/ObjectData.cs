@@ -20,7 +20,7 @@ namespace TLDRevamp.Net
     ///    adds them there, so saved and shared parts find them on every machine.
     public static class ObjectData
     {
-        public const int MaxModsPerItem = 16;
+        public const int MaxModsPerItem = ObjectDataLimit.MaxModsPerItem;
         public static long Sent, Received, Refused, Built, Applied, FilesRead, FilesWritten;
         public static float TickEveryS = 0.5f, ResendS = 30f;
 
@@ -60,11 +60,7 @@ namespace TLDRevamp.Net
             if (Entities.InSession && !EntityModApi.SimulatedHere(it.gameObject)) return false;
             var h = HereOf(it, true);
             if (data == null) { if (!h.Mods.Remove(mod)) return true; }
-            else
-            {
-                if (!h.Mods.ContainsKey(mod) && h.Mods.Count >= MaxModsPerItem) return false;
-                h.Mods[mod] = data;
-            }
+            else if (!ObjectDataLimit.Keep(h.Mods, mod, data)) return false;
             KeepSaved(it, h);
             Entities.ObjectDataChanged(it);
             if (Entities.InSession) Send(h, mod); else h.Dirty = true;
@@ -185,14 +181,16 @@ namespace TLDRevamp.Net
         internal static void Apply(NetReader r)
         {
             if (!Read(r, out uint net, out int member, out string mod, out byte[] data)) { Refused++; return; }
-            Received++;
             if (!_byAddress.TryGetValue((net, member), out var mods)) _byAddress[(net, member)] = mods = new Dictionary<string, byte[]>();
-            if (data == null) mods.Remove(mod); else mods[mod] = data;
+            // the limit here too: a server that passes on more than it keeps (an older or modified one) must not make
+            // this machine keep, and save, more mods on an item than the world file takes
+            if (!ObjectDataLimit.Keep(mods, mod, data)) { Refused++; return; }
+            Received++;
             var it = Entities.ObjectDataItem(net, member);
             if (it == null) return;   // built later: Building hands it over
             var h = HereOf(it, true);
             bool same = h.Mods.TryGetValue(mod, out var had) ? data != null && Same(had, data) : data == null;
-            if (data == null) h.Mods.Remove(mod); else h.Mods[mod] = data;
+            if (!ObjectDataLimit.Keep(h.Mods, mod, data)) { Refused++; return; }
             h.SentNet = net; h.SentMember = member; h.Dirty = false;
             KeepSaved(it, h);
             if (same) return;
@@ -267,33 +265,13 @@ namespace TLDRevamp.Net
             }
         }
 
-        private const uint Magic = 0x3144444D;   // "MDD1"
-
         private static Dictionary<uint, Dictionary<string, byte[]>> ReadFile(string path)
         {
             if (!File.Exists(path)) return null;
             try
             {
-                var bytes = File.ReadAllBytes(path);
-                var r = new NetReader(); r.Load(bytes.Length); Buffer.BlockCopy(bytes, 0, r.Buf, 0, bytes.Length);
-                if (r.U32() != Magic) throw new Exception("not a mod data file");
-                var outp = new Dictionary<uint, Dictionary<string, byte[]>>();
-                int items = (int)r.VarU32();
-                for (int i = 0; i < items && !r.Bad; i++)
-                {
-                    uint id = r.U32(); int mods = (int)r.VarU32();
-                    if (mods > MaxModsPerItem) { r.Bad = true; break; }
-                    var d = new Dictionary<string, byte[]>();
-                    for (int k = 0; k < mods && !r.Bad; k++)
-                    {
-                        string mod = r.Str(); int n = (int)r.VarU32();
-                        if (!MpApi.ValidId(mod) || n < 0 || n > MpApi.MaxObjectDataBytes || n > r.Remaining) { r.Bad = true; break; }
-                        var b = new byte[n]; Buffer.BlockCopy(r.Buf, r.Pos, b, 0, n); r.Pos += n;
-                        d[mod] = b;
-                    }
-                    if (d.Count > 0) outp[id] = d;
-                }
-                if (r.Bad) throw new Exception("cut short");
+                var outp = ObjectDataLimit.ReadFile(File.ReadAllBytes(path), out int dropped);
+                if (dropped > 0) Plugin.Log.LogWarning($"object data: {Path.GetFileName(path)}: {dropped} mod(s) over the limit of {MaxModsPerItem} per item left out");
                 return outp;
             }
             catch (Exception e) { Plugin.Log.LogWarning("object data: " + Path.GetFileName(path) + " not readable: " + e.Message); return null; }
@@ -302,12 +280,7 @@ namespace TLDRevamp.Net
         private static void WriteFile(string path)
         {
             var w = new NetWriter();
-            w.U32(Magic); w.VarU32((uint)_saved.Count);
-            foreach (var kv in _saved)
-            {
-                w.U32(kv.Key); w.VarU32((uint)kv.Value.Count);
-                foreach (var m in kv.Value) { w.Str(m.Key); w.VarU32((uint)m.Value.Length); w.Bytes(m.Value, 0, m.Value.Length); }
-            }
+            ObjectDataLimit.WriteFile(w, _saved);
             using (var fs = new FileStream(path + ".tmp", FileMode.Create, FileAccess.Write)) fs.Write(w.Buf, 0, w.Len);
             if (File.Exists(path)) File.Replace(path + ".tmp", path, null);
             else File.Move(path + ".tmp", path);
@@ -365,9 +338,15 @@ namespace TLDRevamp.Net
             }
             if (se.ModData == null) se.ModData = new Dictionary<int, Dictionary<string, byte[]>>();
             if (!se.ModData.TryGetValue(member, out var mods)) se.ModData[member] = mods = new Dictionary<string, byte[]>();
-            if (data == null) mods.Remove(mod);
-            else if (mods.ContainsKey(mod) || mods.Count < ObjectData.MaxModsPerItem) mods[mod] = data;
+            // refused data is not passed on either: the players here would have it and a later player would not
+            bool kept = ObjectDataLimit.Keep(mods, mod, data);
             if (mods.Count == 0) se.ModData.Remove(member);
+            if (!kept)
+            {
+                ObjectData.Refused++;
+                SessionLog.Event("objdata-refused", net, from: from);
+                return false;
+            }
             r.Pos = at;
             return true;
         }
