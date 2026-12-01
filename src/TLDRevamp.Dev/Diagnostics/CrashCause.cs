@@ -45,8 +45,8 @@ namespace TLDRevamp.Diagnostics
             var ms = mainscript.s;
             if (ms == null) return;
             // as DamageStuff: v × crashMultiplier × crashFallOffMultiplier against a threshold between crashSpeedMin/MaxFallOff,
-            // both lowered down to 0.2× for a car in bad condition
-            float k = __instance.condition != null ? Mathf.Lerp(1f, 0.2f, Mathf.InverseLerp(0f, 4f, __instance.condition.state)) : 1f;
+            // both lowered down to 0.2× for a car in bad condition (always, under Hardcore: Hardcore.CrashState)
+            float k = __instance.condition != null ? Mathf.Lerp(1f, 0.2f, Mathf.InverseLerp(0f, 4f, Net.Hardcore.CrashState(__instance.condition))) : 1f;
             float min = ms.crashSpeedMinFallOff * k, max = ms.crashSpeedMaxFallOff * k;
             v *= __instance.crashMultiplier;
             if (!(v * __instance.crashFallOffMultiplier > min)) return;

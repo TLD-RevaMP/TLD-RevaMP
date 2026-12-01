@@ -235,8 +235,9 @@ namespace TLDRevamp
                 "multiplayer the host's setting counts.",
                 () => Sandstorms.Frequency, v => Sandstorms.SetFrequency(v));
             Toggle("hardcore", "Hardcore", 0,
-                "No F1 developer menu. Faucets and water towers are empty. A part a crash knocks off can't be put back " +
-                "on and is gone a few seconds later. Cleaning tools clean nothing.\n\nIn multiplayer the host's setting " +
+                "No F1 developer menu. Faucets and water towers are empty. Crashes treat every part as fully rusty. A part a " +
+                "crash knocks off can't be put back on and is gone a few seconds later. Cleaning tools work on bodywork " +
+                "only, not on parts or tires.\n\nIn multiplayer the host's setting " +
                 "counts (Session settings → Hardcore).",
                 () => Net.Hardcore.Own ? 1 : 0, v => Net.Hardcore.SetOwn(v == 1));
             Toggle("startingFuel", "Starting fuel", 1,

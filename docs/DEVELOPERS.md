@@ -219,10 +219,15 @@ protocol, the interest rules and the byte projections are in [MULTIPLAYER-ARCHIT
   *Hardcore* row changes the session and the switch together, and a joiner plays by the host's. While it is on, the
   game's F1 developer menu closes as it opens and its last-spawn key spawns nothing (the host included; the bridge's
   own spawns are not the menu); a building's tanks (`poiScript.tanks`: faucets, water towers) hold no water, which is
-  kept aside in the building's record and put back when Hardcore goes off; a part a crash knocks off
+  kept aside in the building's record and put back when Hardcore goes off; a crash treats every part as fully rusty
+  (`attachablescript.WouldFallOff` at the rusty fifth of the force, with or without a condition, and
+  `carscript.DamageStuff`'s body condition read as rusty), so cleaning changes looks only; a part a crash knocks off
   (`attachablescript.FallOFf`, on the machine that simulates the car) can't be mounted and is deleted for everyone 5 s
-  later, whoever holds it then; and `partconditionscript.Repair` and a tool's `washtriggerscript.Wash` do nothing.
-  Bridge: `mp hardcore [on|off]` (single player: the switch, not saved), `mp hardcore vanish <s>`.
+  later, whoever holds it then; and cleaning tools work on bodywork only: `partconditionscript.Repair` works on a
+  car's body and on parts whose `attachablescript.fallOffCategory` is bodywork (doors, hood and trunk, bumpers, rims,
+  hubcaps, mirrors, sun visors, glovebox, seats), and a tool's `washtriggerscript.Wash` works anywhere but on other
+  parts and tires (`Hardcore.SurfaceOf`). Bridge: `mp hardcore [on|off]` (single player: the switch, not saved),
+  `mp hardcore vanish <s>`.
 - **Starting fuel** (`src/TLDRevamp/Fixes/StartingFuel.cs`, on by default): Settings → Revamp → World → *Starting fuel*
   off removes a new world's start-house barrels of petrol and diesel (three on the beta: 40 L petrol, 40 L and 23 L
   diesel) right after the house's fixed contents are made (`fixedSpawnScript.FStart` with `useStartCar`, once per world

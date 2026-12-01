@@ -13,14 +13,21 @@ namespace TLDRevamp.Net
     ///    water. The water is only kept aside, not lost: the building's record still carries it (save_poi.Save), and it
     ///    is back in the tank when Hardcore goes off. Other fluids in a building's tank stay. A building's tank has no
     ///    network path (each machine keeps its own level), so each machine empties its own.
+    ///  - a crash treats every part as fully rusty, however it looks: attachablescript.WouldFallOff asks a fifth of the
+    ///    force a new part needs (the game's own rusty tier), with or without a condition, and carscript.DamageStuff
+    ///    starts knocking parts off at the speeds of a rusty body. So cleaning changes only looks, never sturdiness.
     ///  - a part a crash knocks off (attachablescript.FallOFf, on the machine that simulates the car) falls as before,
     ///    can't be mounted again, and is deleted for everyone VanishS seconds later, whoever holds it by then.
-    ///  - cleaning tools clean nothing: partconditionscript.Repair (wire brush, sandpaper, sponge, spray) and
-    ///    washtriggerscript.Wash (dirt, blood) do nothing. A shot still breaks what a shot breaks (Wash's weapon path).
+    ///  - cleaning tools work on bodywork only. partconditionscript.Repair (wire brush, sandpaper, sponge) works on a car's
+    ///    body and on the parts that mount as bodywork (attachablescript.fallOffCategory: doors, hood and trunk, bumpers,
+    ///    rims, hubcaps, mirrors, sun visors, glovebox, seats), and on nothing else: not tires, not the engine, radiator,
+    ///    tanks, lights, radio or gauges, not loose items (weapons, tools). washtriggerscript.Wash (dirt, blood: the car's
+    ///    windscreen blood, which kills its driver on the next crash) works anywhere but on those parts and tires. A
+    ///    shot still breaks what a shot breaks (Wash's weapon path).
     public static class Hardcore
     {
         public static float VanishS = 5f;
-        public static long MenuClosed, SpawnsRefused, TanksDried, TanksRefilled, PartsDoomed, PartsVanished, MountsRefused, RepairsRefused, WashesRefused;
+        public static long MenuClosed, SpawnsRefused, TanksDried, TanksRefilled, PartsDoomed, PartsVanished, MountsRefused, RepairsRefused, WashesRefused, RepairsLet, WashesLet;
         public static double WaterHidden;
 
         /// The player's own switch (RevampSettings "hardcore"): single player, and what a hosted session starts with.
@@ -205,6 +212,43 @@ namespace TLDRevamp.Net
             }
         }
 
+        // ---------------------------------------------------------------- crashes: every part fully rusty
+        /// The game's rusty tier (condition.state 4): a part falls off at this share of the force a new one needs.
+        internal const float RustyShare = 0.2f;
+        internal const int RustyState = 4;
+        public static long CrashChecks;
+        internal static int CrashPatched;
+
+        [HarmonyPatch(typeof(attachablescript), nameof(attachablescript.WouldFallOff))]
+        private static class RustyFallOff
+        {
+            [HarmonyPrefix]
+            private static bool Prefix(attachablescript __instance, float lerp, ref bool __result)
+            {
+                if (!On || __instance == null) return true;
+                float needed = mainscript.fallOffPowerNeeded[(int)__instance.fallOffCategory];
+                __result = needed != -1f && __instance.slot != null && lerp > needed * RustyShare;
+                CrashChecks++;
+                return false;
+            }
+        }
+
+        /// The body's condition sets the crash speeds that knock parts off at all (read twice, max and min).
+        [HarmonyPatch(typeof(carscript), nameof(carscript.DamageStuff))]
+        private static class RustyBody
+        {
+            [HarmonyTranspiler]
+            private static IEnumerable<CodeInstruction> Transpiler(IEnumerable<CodeInstruction> instructions)
+            {
+                var p = new Fixes.GamePatch("HardcoreRustyBody", instructions);
+                p.Loads(GameLookups.Field(typeof(partconditionscript), nameof(partconditionscript.state)), AccessTools.Method(typeof(Hardcore), nameof(CrashState)), 2);
+                return p.Result(ref CrashPatched);
+            }
+        }
+
+        /// Replaces `condition.state` inside carscript.DamageStuff.
+        public static int CrashState(partconditionscript condition) => On ? RustyState : condition.state;
+
         [HarmonyPatch(typeof(partslotscript), nameof(partslotscript.CanCraft), new[] { typeof(attachablescript) })]
         private static class NoRemount
         {
@@ -237,18 +281,63 @@ namespace TLDRevamp.Net
         }
 
         // ---------------------------------------------------------------- cleaning
+        /// What a cleaning tool is on: a car's body or a part that mounts as bodywork, another part (or a tire), or
+        /// neither (a loose item, a building).
+        internal enum Surface { Body, Part, Other }
+
+        internal static Surface SurfaceOf(Component c)
+        {
+            if (c == null) return Surface.Other;
+            if (c.GetComponentInParent<gumiscript>() != null) return Surface.Part;   // a tire, mounted or not
+            var a = c.GetComponentInParent<attachablescript>();                     // the nearest part it belongs to
+            var car = c.GetComponentInParent<carscript>();
+            if (car != null && (a == null || car.transform.IsChildOf(a.transform))) return Surface.Body;   // the car's own body
+            if (a != null) return IsBodywork(a.fallOffCategory) ? Surface.Body : Surface.Part;
+            return Surface.Other;
+        }
+
+        internal static bool IsBodywork(mainscript.defFallOffChance category)
+        {
+            switch (category)
+            {
+                case mainscript.defFallOffChance.door:
+                case mainscript.defFallOffChance.hood:
+                case mainscript.defFallOffChance.bumper:
+                case mainscript.defFallOffChance.wheel:          // the rim (its tire is gumi)
+                case mainscript.defFallOffChance.hubcap:
+                case mainscript.defFallOffChance.frontMirror:
+                case mainscript.defFallOffChance.sideMirror:
+                case mainscript.defFallOffChance.napEllenzo:     // sun visor
+                case mainscript.defFallOffChance.kesztyutarto:   // glovebox
+                case mainscript.defFallOffChance.seat:
+                    return true;
+                default:
+                    return false;
+            }
+        }
+
         [HarmonyPatch(typeof(partconditionscript), nameof(partconditionscript.Repair))]
-        private static class NoRepair
+        private static class BodyRepairOnly
         {
             [HarmonyPrefix]
-            private static bool Prefix(ref bool __result) { if (!On) return true; __result = false; RepairsRefused++; return false; }
+            private static bool Prefix(partconditionscript __instance, ref bool __result)
+            {
+                if (!On) return true;
+                if (SurfaceOf(__instance) == Surface.Body) { RepairsLet++; return true; }
+                __result = false; RepairsRefused++; return false;
+            }
         }
 
         [HarmonyPatch(typeof(washtriggerscript), nameof(washtriggerscript.Wash), new[] { typeof(bool), typeof(int), typeof(float), typeof(drotkefescript) })]
-        private static class NoWash
+        private static class NoPartWash
         {
             [HarmonyPrefix]
-            private static bool Prefix(bool _weapon, ref bool __result) { if (_weapon || !On) return true; __result = false; WashesRefused++; return false; }
+            private static bool Prefix(washtriggerscript __instance, bool _weapon, ref bool __result)
+            {
+                if (_weapon || !On) return true;
+                if (SurfaceOf(__instance) != Surface.Part) { WashesLet++; return true; }
+                __result = false; WashesRefused++; return false;
+            }
         }
 
         // ----------------------------------------------------------------
@@ -269,6 +358,7 @@ namespace TLDRevamp.Net
             ",\"tanksHidden\":" + _hidden.Count + ",\"tanksDried\":" + TanksDried + ",\"tanksRefilled\":" + TanksRefilled +
             ",\"waterHidden\":" + WaterHidden.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
             ",\"partsDoomed\":" + PartsDoomed + ",\"partsWaiting\":" + _doomed.Count + ",\"partsVanished\":" + PartsVanished + ",\"mountsRefused\":" + MountsRefused +
-            ",\"repairsRefused\":" + RepairsRefused + ",\"washesRefused\":" + WashesRefused + "}";
+            ",\"repairsRefused\":" + RepairsRefused + ",\"washesRefused\":" + WashesRefused + ",\"repairsLet\":" + RepairsLet + ",\"washesLet\":" + WashesLet +
+            ",\"crashPatched\":" + CrashPatched + ",\"crashChecks\":" + CrashChecks + "}";
     }
 }

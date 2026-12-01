@@ -30,8 +30,8 @@ namespace TLDRevamp.Net
         public bool HasPassword;
         /// Voice chat reaches every player, wherever they are (Voice.VoiceRelay); off: only players within Voice.RangeM.
         public bool VoiceEveryone;
-        /// The session's Hardcore rules (Net/Hardcore.cs): no developer menu, empty faucets, crashed-off parts gone,
-        /// no cleaning.
+        /// The session's Hardcore rules (Net/Hardcore.cs): no developer menu, empty faucets, every part rusty to a crash, crashed-off parts gone,
+        /// cleaning on bodywork only.
         public bool Hardcore;
 
         internal SessionSettingsSnapshot Copy() => new SessionSettingsSnapshot

@@ -106,6 +106,7 @@ src/TLDRevamp/Fixes/Vector3dComparer.cs	typeof(EqualityComparer<Vector3d>).GetFi
 src/TLDRevamp/Fixes/WheelSizeWrites.cs	AccessTools.Method(typeof(WheelSizeWrites), name)	Our patch/helper method WheelSizeWrites; not game code.
 src/TLDRevamp/Net/Entities.Telemetry.cs	AccessTools.Method(typeof(TelemetryCrosshair), nameof(Raycast))	Our patch/helper method TelemetryCrosshair; not game code.
 src/TLDRevamp/Net/PlayerCombat.cs	AccessTools.Method(typeof(PlayerCombat), nameof(Raycast))	Our patch/helper method PlayerCombat; not game code.
+src/TLDRevamp/Net/Hardcore.cs	AccessTools.Method(typeof(Hardcore), nameof(CrashState))	Our patch/helper method Hardcore; not game code.
 src/TLDRevamp/Replay/ReplayViewer.cs	AccessTools.FieldRefAccess<inputscript, bool>(f)	FieldInfo already resolved through GameLookups or enumeration; this overload has no member name lookup.
 src/TLDRevamp/Replay/ReplayViewer.cs	AccessTools.FieldRefAccess<inputscript, float>(f)	FieldInfo already resolved through GameLookups or enumeration; this overload has no member name lookup.
 src/TLDRevamp/VR/Native/VrPointer.cs	AccessTools.Method(typeof(VrPointer), nameof(Ray))	Our patch/helper method VrPointer; not game code.
