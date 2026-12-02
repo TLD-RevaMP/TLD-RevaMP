@@ -10,6 +10,7 @@ namespace TLDRevamp.Net
     public static partial class Entities
     {
         public const byte Share = 20, Assigned = 21, Add = 22, State = 23, Claim = 24, Owner = 25, PartDetached = 27, RemoveItem = 35, CompactState = 98, Refetch = 58, MemberGone = 86;
+        static void SendObjectDataTo(int playerId, SEnt se) { }   // mods' object data (Net/ObjectData.cs): none here
         public sealed class Ent
         {
             public uint NetId, Epoch, RootId, ParentNet, CarriedBy, ReceivedStateEpoch, LockFrame, LockContainer;

@@ -9,9 +9,9 @@
   <ItemGroup>
     <Compile Include="TerrainHorizonFullTest.cs" />
     <Compile Include="TerrainHorizonFullStubs.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizonGeometry.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizon.OriginObservation.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizon.TileHook.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizon.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizonGeometry.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizon.OriginObservation.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizon.TileHook.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizon.cs" />
   </ItemGroup>
 </Project>

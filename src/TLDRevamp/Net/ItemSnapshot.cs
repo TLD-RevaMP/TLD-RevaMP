@@ -225,10 +225,14 @@ namespace TLDRevamp.Net
             Remap(d, map);
             var sd = new savedata { itemData = d };
             var records = new List<save_item>(d.items); // LoadStuff edits the lists it reads
-            foreach (var it in records)
+            for (int i = 0; i < records.Count; i++)
             {
+                var it = records[i];
                 var go = savedatascript.s.SpawnItem(it);
-                if (go != null) savedatascript.s.InitAfterSpawn(go, it.id);
+                // the member being built, for its mods' data (ObjectData: handed over before the game numbers its slots)
+                ObjectData.SpawningMember = i; ObjectData.SpawningItemId = it.id;
+                try { if (go != null) savedatascript.s.InitAfterSpawn(go, it.id); }
+                finally { ObjectData.SpawningMember = -1; ObjectData.SpawningItemId = 0; }
             }
             var slotted = new List<save_attachable>();   // LoadStuff edits the lists it reads
             foreach (var at in d.attachable) if (at.attachType == 1 && at.indexType == 2) slotted.Add(new save_attachable(at));

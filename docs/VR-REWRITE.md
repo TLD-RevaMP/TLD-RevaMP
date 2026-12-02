@@ -269,7 +269,7 @@ stop. `ReportStarted` on a running session changes nothing.
 
 ## 4. The seams
 
-`src/TLDRevamp/Fixes/VrContractBridge.cs` is the only file that touches the game. It:
+`src/TLDRevamp/Fixes/VR/VrContractBridge.cs` is the only file that touches the game. It:
 
 - reads what the runtime reports (the display subsystem, the controller devices) and feeds it into the contracts;
 - applies the **seated locomotion rule** to the values `inputscript` just read;
@@ -277,7 +277,7 @@ stop. `ReportStarted` on a running session changes nothing.
 - **does not** write a packet, **does not** move the gameplay root, **does not** enable a VR feature the game does not
   have.
 
-`src/TLDRevamp/Fixes/OpenXrBridge.cs` owns the **XR loader's life**, and it was rewritten (see §7): the XR manager
+`src/TLDRevamp/Fixes/VR/OpenXrBridge.cs` owns the **XR loader's life**, and it was rewritten (see §7): the XR manager
 drives the loader now, the loader is chosen by a policy instead of by the list's order, the controller profiles are
 switched on before the loader is initialized, nothing starts a session on its own, and the recenter has one owner.
 

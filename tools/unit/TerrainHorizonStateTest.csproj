@@ -8,7 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="TerrainHorizonStateTest.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizonGeometry.cs" Link="TerrainHorizonGeometry.cs" />
-    <Compile Include="../../src/TLDRevamp/Fixes/TerrainHorizon.OriginObservation.cs" Link="TerrainHorizon.OriginObservation.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizonGeometry.cs" Link="TerrainHorizonGeometry.cs" />
+    <Compile Include="../../src/TLDRevamp/Fixes/Features/TerrainHorizon.OriginObservation.cs" Link="TerrainHorizon.OriginObservation.cs" />
   </ItemGroup>
 </Project>

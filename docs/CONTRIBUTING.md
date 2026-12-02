@@ -84,6 +84,14 @@ an install, repair and uninstall on a stand-in game folder, the package audit pa
 
 The version lives in one place: `BaseVersion` in `src/TLDRevamp/Plugin.cs`. The
 build refuses to make a zip whose DLL version differs from it, so bump that first.
+Two documents show it too, and need the same number: the placeholder in
+`.github/ISSUE_TEMPLATE/bug_report.yml` and the table at the top of
+`docs/NEXUS.md` (the version and the zip's name; `NexusDocTest` checks it). In
+`docs/PROTOCOL.md`, mark the top number "Released in vX.Y.Z" and add it to the
+sentence that says which release carries which number; if the top number was
+already released and the wire changed since, raise `Protocol.Version` first
+(that file says when). Commit all of it before `tools/package.sh`: a zip built
+from uncommitted files is marked as such.
 
 ```sh
 tools/libs.sh                                  # the reference assemblies into lib/ (never committed)
@@ -105,6 +113,20 @@ problem and exits non-zero, because an audit that checked no package has proved
 nothing about the package. Build one first (`tools/package.sh`), or pass
 `--zip <path>`; `--repo-only` checks the repository's own files and says plainly
 that the package was NOT checked.
+
+Releases are tagged on `dev` (`vX.Y.Z`). After tagging, merge `dev` into `main`
+and push it, so `main` always has the latest release: it is the branch GitHub
+shows first, and its contributors list and commit count only count `main`.
+
+```sh
+git fetch origin && git switch main
+git merge --no-ff origin/dev                    # a real merge commit: no squash or rebase, so every author is kept
+git push origin main
+python3 tools/releasemain.py                    # the newest release tag is reachable from origin/main
+```
+
+If the merge conflicts, take `dev`'s version of the file, but keep the AI notice
+at the top of `README.md`, which only `main` has.
 
 The Nexus Mods listing copy and the checklist for publishing it are in
 [docs/NEXUS.md](NEXUS.md).

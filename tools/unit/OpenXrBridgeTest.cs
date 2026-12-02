@@ -15,12 +15,12 @@ static class OpenXrBridgeTest
 
     private static int Main(string[] args)
     {
-        string bridge = (Read("src/TLDRevamp/Fixes/OpenXrBridge.cs") + Read("src/TLDRevamp.Dev/Fixes/OpenXrBridge.cs"));
+        string bridge = (Read("src/TLDRevamp/Fixes/VR/OpenXrBridge.cs") + Read("src/TLDRevamp.Dev/Fixes/OpenXrBridge.cs"));
         string lifecycle = Read("src/TLDRevamp/VR/VrLoaderLifecycle.cs");
         string policy = Read("src/TLDRevamp/VR/VrLoaderPolicy.cs") + Read("src/TLDRevamp.Dev/VR/VrBridgeCommandPolicy.cs");
         string debug = Read("src/TLDRevamp.Dev/DebugBridge.cs");
         string plugin = Read("src/TLDRevamp/Plugin.cs");
-        string contract = Read("src/TLDRevamp/Fixes/VrContractBridge.cs");
+        string contract = Read("src/TLDRevamp/Fixes/VR/VrContractBridge.cs");
 
         ManagerOwnsTheLifecycle(bridge, lifecycle);
         DeterministicLoader(bridge, policy);
@@ -315,7 +315,7 @@ static class OpenXrBridgeTest
     private static string Read(string relative)
     {
         string repoRoot = Environment.GetEnvironmentVariable("TLD_REPO_ROOT");
-        if (!string.IsNullOrEmpty(repoRoot) && File.Exists(Path.Combine(repoRoot, "src/TLDRevamp/Fixes/OpenXrBridge.cs")))
+        if (!string.IsNullOrEmpty(repoRoot) && File.Exists(Path.Combine(repoRoot, "src/TLDRevamp/Fixes/VR/OpenXrBridge.cs")))
         {
             string candidate = Path.Combine(repoRoot, relative);
             if (File.Exists(candidate)) return File.ReadAllText(candidate).Replace("\r\n", "\n");
@@ -323,7 +323,7 @@ static class OpenXrBridgeTest
         else
         {
             string currentDirectory = Directory.GetCurrentDirectory();
-            if (File.Exists(Path.Combine(currentDirectory, "src/TLDRevamp/Fixes/OpenXrBridge.cs")))
+            if (File.Exists(Path.Combine(currentDirectory, "src/TLDRevamp/Fixes/VR/OpenXrBridge.cs")))
             {
                 string candidate = Path.Combine(currentDirectory, relative);
                 if (File.Exists(candidate)) return File.ReadAllText(candidate).Replace("\r\n", "\n");

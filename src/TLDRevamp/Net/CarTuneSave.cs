@@ -86,6 +86,16 @@ namespace TLDRevamp.Net
             }
         }
 
+        /// The game reads a save into the scene the main menu runs in (Continue, Load: no scene change, the same
+        /// mainscript), so the world is looked up again then: keyed on mainscript alone, the main menu's "new world"
+        /// stayed and the save's `.tune` was never read (every tuned car came back stock after a load from the menu).
+        [HarmonyPatch(typeof(newSaveScreenScript), nameof(newSaveScreenScript.ReadSave))]
+        private static class WorldFromReadSave
+        {
+            [HarmonyPostfix]
+            private static void Postfix() { _world = 0; }
+        }
+
         [HarmonyPatch(typeof(newSaveScreenScript), nameof(newSaveScreenScript.Save))]
         private static class WithSave
         {

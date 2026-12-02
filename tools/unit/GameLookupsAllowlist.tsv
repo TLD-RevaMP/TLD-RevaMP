@@ -60,50 +60,50 @@ src/TLDRevamp/TelemetryHooks.cs	AccessTools.Method(typeof(TelemetryHooks), nameo
 src/TLDRevamp/TelemetryHooks.cs	AccessTools.Method(typeof(TelemetryHooks), nameof(SetActive))	Our patch/helper method TelemetryHooks; not game code.
 src/TLDRevamp/TelemetryHooks.cs	AccessTools.Method(typeof(TelemetryHooks), nameof(Instantiated))	Our patch/helper method TelemetryHooks; not game code.
 src/TLDRevamp/TelemetryHooks.cs	AccessTools.Method(typeof(TelemetryHooks), nameof(Destroyed))	Our patch/helper method TelemetryHooks; not game code.
-src/TLDRevamp/Fixes/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(Site0))	Our patch/helper method AiRaycastNoAlloc; not game code.
-src/TLDRevamp/Fixes/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(Site1))	Our patch/helper method AiRaycastNoAlloc; not game code.
-src/TLDRevamp/Fixes/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(Site2))	Our patch/helper method AiRaycastNoAlloc; not game code.
-src/TLDRevamp/Fixes/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(KeepOrder))	Our patch/helper method AiRaycastNoAlloc; not game code.
-src/TLDRevamp/Fixes/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(AsArray))	Our patch/helper method AiRaycastNoAlloc; not game code.
-src/TLDRevamp/Fixes/AlignNearestRoad.cs	AccessTools.Method(typeof(AlignNearestRoad), nameof(Candidates_))	Our patch/helper method AlignNearestRoad; not game code.
-src/TLDRevamp/Fixes/AlignNearestRoad.cs	AccessTools.Method(typeof(AlignNearestRoad), nameof(NoGenerate))	Our patch/helper method AlignNearestRoad; not game code.
-src/TLDRevamp/Fixes/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(JobRoads))	Our patch/helper method AsyncTerrain; not game code.
-src/TLDRevamp/Fixes/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(JobPois))	Our patch/helper method AsyncTerrain; not game code.
-src/TLDRevamp/Fixes/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(Height))	Our patch/helper method AsyncTerrain; not game code.
-src/TLDRevamp/Fixes/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(Biome))	Our patch/helper method AsyncTerrain; not game code.
-src/TLDRevamp/Fixes/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(NoiseOnCopy))	Our patch/helper method AsyncTerrain; not game code.
-src/TLDRevamp/Fixes/AxisLabelCache.cs	AccessTools.Method(typeof(string), nameof(string.Format), new[] { typeof(string), typeof(object) })	Framework implementation or LINQ helper; not a game assembly member.
-src/TLDRevamp/Fixes/AxisLabelCache.cs	AccessTools.Method(typeof(AxisLabelCache), nameof(Format))	Our patch/helper method AxisLabelCache; not game code.
-src/TLDRevamp/Fixes/ChunksNeededInPlace.cs	AccessTools.Method(typeof(ChunksNeededInPlace), nameof(Get))	Our patch/helper method ChunksNeededInPlace; not game code.
-src/TLDRevamp/Fixes/DotChunkMemo.cs	AccessTools.FieldRefAccess<System.Random, int>("_inext")	Our patch/helper method AccessTools.FieldRefAccess<System.Random, int>("_inext"; not game code.
-src/TLDRevamp/Fixes/DotChunkMemo.cs	AccessTools.FieldRefAccess<System.Random, int>("_inextp")	Our patch/helper method AccessTools.FieldRefAccess<System.Random, int>("_inextp"; not game code.
-src/TLDRevamp/Fixes/DotChunkMemo.cs	AccessTools.FieldRefAccess<System.Random, int[]>("_seedArray")	Our patch/helper method AccessTools.FieldRefAccess<System.Random, int[]>("_seedArray"; not game code.
-src/TLDRevamp/Fixes/FarItemLookup.cs	AccessTools.Method(typeof(FarItemLookup), nameof(SelectIndex))	Our patch/helper method FarItemLookup; not game code.
-src/TLDRevamp/Fixes/FarItemLookup.cs	AccessTools.Method(typeof(FarItemLookup), nameof(PlaceIndex))	Our patch/helper method FarItemLookup; not game code.
-src/TLDRevamp/Fixes/FastNoise.cs	AccessTools.StaticFieldRefAccess<int[]>(GameLookups.Field(typeof(NoiseS3D), "perm_"))	Our patch/helper method NoiseS3D; not game code.
-src/TLDRevamp/Fixes/FastNoise.cs	AccessTools.Method(typeof(FastNoise), nameof(Noise2))	Our patch/helper method FastNoise; not game code.
-src/TLDRevamp/Fixes/FastNoise.cs	AccessTools.Method(typeof(FastNoise), nameof(Noise3))	Our patch/helper method FastNoise; not game code.
+src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(Site0))	Our patch/helper method AiRaycastNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(Site1))	Our patch/helper method AiRaycastNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(Site2))	Our patch/helper method AiRaycastNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(KeepOrder))	Our patch/helper method AiRaycastNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs	AccessTools.Method(typeof(AiRaycastNoAlloc), nameof(AsArray))	Our patch/helper method AiRaycastNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/AlignNearestRoad.cs	AccessTools.Method(typeof(AlignNearestRoad), nameof(Candidates_))	Our patch/helper method AlignNearestRoad; not game code.
+src/TLDRevamp/Fixes/Performance/AlignNearestRoad.cs	AccessTools.Method(typeof(AlignNearestRoad), nameof(NoGenerate))	Our patch/helper method AlignNearestRoad; not game code.
+src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(JobRoads))	Our patch/helper method AsyncTerrain; not game code.
+src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(JobPois))	Our patch/helper method AsyncTerrain; not game code.
+src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(Height))	Our patch/helper method AsyncTerrain; not game code.
+src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(Biome))	Our patch/helper method AsyncTerrain; not game code.
+src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(NoiseOnCopy))	Our patch/helper method AsyncTerrain; not game code.
+src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs	AccessTools.Method(typeof(string), nameof(string.Format), new[] { typeof(string), typeof(object) })	Framework implementation or LINQ helper; not a game assembly member.
+src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs	AccessTools.Method(typeof(AxisLabelCache), nameof(Format))	Our patch/helper method AxisLabelCache; not game code.
+src/TLDRevamp/Fixes/Performance/ChunksNeededInPlace.cs	AccessTools.Method(typeof(ChunksNeededInPlace), nameof(Get))	Our patch/helper method ChunksNeededInPlace; not game code.
+src/TLDRevamp/Fixes/Performance/DotChunkMemo.cs	AccessTools.FieldRefAccess<System.Random, int>("_inext")	Our patch/helper method AccessTools.FieldRefAccess<System.Random, int>("_inext"; not game code.
+src/TLDRevamp/Fixes/Performance/DotChunkMemo.cs	AccessTools.FieldRefAccess<System.Random, int>("_inextp")	Our patch/helper method AccessTools.FieldRefAccess<System.Random, int>("_inextp"; not game code.
+src/TLDRevamp/Fixes/Performance/DotChunkMemo.cs	AccessTools.FieldRefAccess<System.Random, int[]>("_seedArray")	Our patch/helper method AccessTools.FieldRefAccess<System.Random, int[]>("_seedArray"; not game code.
+src/TLDRevamp/Fixes/Performance/FarItemLookup.cs	AccessTools.Method(typeof(FarItemLookup), nameof(SelectIndex))	Our patch/helper method FarItemLookup; not game code.
+src/TLDRevamp/Fixes/Performance/FarItemLookup.cs	AccessTools.Method(typeof(FarItemLookup), nameof(PlaceIndex))	Our patch/helper method FarItemLookup; not game code.
+src/TLDRevamp/Fixes/Performance/FastNoise.cs	AccessTools.StaticFieldRefAccess<int[]>(GameLookups.Field(typeof(NoiseS3D), "perm_"))	Our patch/helper method NoiseS3D; not game code.
+src/TLDRevamp/Fixes/Performance/FastNoise.cs	AccessTools.Method(typeof(FastNoise), nameof(Noise2))	Our patch/helper method FastNoise; not game code.
+src/TLDRevamp/Fixes/Performance/FastNoise.cs	AccessTools.Method(typeof(FastNoise), nameof(Noise3))	Our patch/helper method FastNoise; not game code.
 src/TLDRevamp/Fixes/GamePatch.cs	AccessTools.Field(typeof(CodeInstruction), "labels")	Harmony instruction metadata; not game code.
-src/TLDRevamp/Fixes/LookRayNoAlloc.cs	AccessTools.Method(typeof(Enumerable), nameof(Enumerable.ToArray))	Framework implementation or LINQ helper; not a game assembly member.
-src/TLDRevamp/Fixes/LookRayNoAlloc.cs	AccessTools.Method(typeof(LookRayNoAlloc), nameof(Cast))	Our patch/helper method LookRayNoAlloc; not game code.
-src/TLDRevamp/Fixes/LookRayNoAlloc.cs	AccessTools.Method(typeof(LookRayNoAlloc), nameof(Sort))	Our patch/helper method LookRayNoAlloc; not game code.
-src/TLDRevamp/Fixes/LookRayNoAlloc.cs	AccessTools.Method(typeof(LookRayNoAlloc), nameof(AsArray))	Our patch/helper method LookRayNoAlloc; not game code.
-src/TLDRevamp/Fixes/ObjGenFast.cs	AccessTools.Method(typeof(ObjGenFast), name)	Our patch/helper method ObjGenFast; not game code.
-src/TLDRevamp/Fixes/ObjGenFast.cs	AccessTools.Constructor(typeof(System.Random), new[] { typeof(int) })	Framework implementation or LINQ helper; not a game assembly member.
-src/TLDRevamp/Fixes/ObjPlaceInPlace.cs	AccessTools.Method(typeof(ObjPlaceInPlace), name)	Our patch/helper method ObjPlaceInPlace; not game code.
-src/TLDRevamp/Fixes/ObjPlaceInPlace.cs	AccessTools.Method(typeof(Enumerable), nameof(Enumerable.ToList))	Framework implementation or LINQ helper; not a game assembly member.
-src/TLDRevamp/Fixes/OutfitDistanceNoAlloc.cs	AccessTools.Method(typeof(OutfitDistanceNoAlloc), nameof(Materials))	Our patch/helper method OutfitDistanceNoAlloc; not game code.
-src/TLDRevamp/Fixes/OutfitDistanceNoAlloc.cs	AccessTools.Method(typeof(OutfitDistanceNoAlloc), nameof(SetFloat))	Our patch/helper method OutfitDistanceNoAlloc; not game code.
-src/TLDRevamp/Fixes/ParallelRoadGen.cs	AccessTools.Method(typeof(ParallelRoadGen), name)	Our patch/helper method ParallelRoadGen; not game code.
-src/TLDRevamp/Fixes/ParkedCarSleep.cs	AccessTools.Method(typeof(ParkedCarSleep), nameof(Assign))	Our patch/helper method ParkedCarSleep; not game code.
-src/TLDRevamp/Fixes/PureRoads.cs	AccessTools.Method(typeof(PureRoads), nameof(HeightRoads))	Our patch/helper method PureRoads; not game code.
-src/TLDRevamp/Fixes/SpawnMenuGaps.cs	AccessTools.Method(typeof(SpawnMenuGaps), nameof(IsEmpty))	Our patch/helper method SpawnMenuGaps; not game code.
-src/TLDRevamp/Fixes/SpawnMenuGaps.cs	AccessTools.Field(typeof(CodeInstruction), "labels")	Harmony instruction metadata; not game code.
-src/TLDRevamp/Fixes/SpawnMenuGaps.cs	typeof(ILGenerator).GetMethod("DefineLabel")	Framework implementation or LINQ helper; not a game assembly member.
-src/TLDRevamp/Fixes/SteamMenuDebugText.cs	AccessTools.Method(typeof(SteamMenuDebugText), nameof(Text))	Our patch/helper method SteamMenuDebugText; not game code.
-src/TLDRevamp/Fixes/TankcapIdle.cs	AccessTools.Method(typeof(TankcapIdle), name)	Our patch/helper method TankcapIdle; not game code.
-src/TLDRevamp/Fixes/Vector3dComparer.cs	typeof(EqualityComparer<Vector3d>).GetField("defaultComparer", BindingFlags.NonPublic | BindingFlags.Static)	Framework implementation or LINQ helper; not a game assembly member.
-src/TLDRevamp/Fixes/WheelSizeWrites.cs	AccessTools.Method(typeof(WheelSizeWrites), name)	Our patch/helper method WheelSizeWrites; not game code.
+src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs	AccessTools.Method(typeof(Enumerable), nameof(Enumerable.ToArray))	Framework implementation or LINQ helper; not a game assembly member.
+src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs	AccessTools.Method(typeof(LookRayNoAlloc), nameof(Cast))	Our patch/helper method LookRayNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs	AccessTools.Method(typeof(LookRayNoAlloc), nameof(Sort))	Our patch/helper method LookRayNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs	AccessTools.Method(typeof(LookRayNoAlloc), nameof(AsArray))	Our patch/helper method LookRayNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/ObjGenFast.cs	AccessTools.Method(typeof(ObjGenFast), name)	Our patch/helper method ObjGenFast; not game code.
+src/TLDRevamp/Fixes/Performance/ObjGenFast.cs	AccessTools.Constructor(typeof(System.Random), new[] { typeof(int) })	Framework implementation or LINQ helper; not a game assembly member.
+src/TLDRevamp/Fixes/Performance/ObjPlaceInPlace.cs	AccessTools.Method(typeof(ObjPlaceInPlace), name)	Our patch/helper method ObjPlaceInPlace; not game code.
+src/TLDRevamp/Fixes/Performance/ObjPlaceInPlace.cs	AccessTools.Method(typeof(Enumerable), nameof(Enumerable.ToList))	Framework implementation or LINQ helper; not a game assembly member.
+src/TLDRevamp/Fixes/Performance/OutfitDistanceNoAlloc.cs	AccessTools.Method(typeof(OutfitDistanceNoAlloc), nameof(Materials))	Our patch/helper method OutfitDistanceNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/OutfitDistanceNoAlloc.cs	AccessTools.Method(typeof(OutfitDistanceNoAlloc), nameof(SetFloat))	Our patch/helper method OutfitDistanceNoAlloc; not game code.
+src/TLDRevamp/Fixes/Performance/ParallelRoadGen.cs	AccessTools.Method(typeof(ParallelRoadGen), name)	Our patch/helper method ParallelRoadGen; not game code.
+src/TLDRevamp/Fixes/Performance/ParkedCarSleep.cs	AccessTools.Method(typeof(ParkedCarSleep), nameof(Assign))	Our patch/helper method ParkedCarSleep; not game code.
+src/TLDRevamp/Fixes/SameWorld/PureRoads.cs	AccessTools.Method(typeof(PureRoads), nameof(HeightRoads))	Our patch/helper method PureRoads; not game code.
+src/TLDRevamp/Fixes/GameBugs/SpawnMenuGaps.cs	AccessTools.Method(typeof(SpawnMenuGaps), nameof(IsEmpty))	Our patch/helper method SpawnMenuGaps; not game code.
+src/TLDRevamp/Fixes/GameBugs/SpawnMenuGaps.cs	AccessTools.Field(typeof(CodeInstruction), "labels")	Harmony instruction metadata; not game code.
+src/TLDRevamp/Fixes/GameBugs/SpawnMenuGaps.cs	typeof(ILGenerator).GetMethod("DefineLabel")	Framework implementation or LINQ helper; not a game assembly member.
+src/TLDRevamp/Fixes/Performance/SteamMenuDebugText.cs	AccessTools.Method(typeof(SteamMenuDebugText), nameof(Text))	Our patch/helper method SteamMenuDebugText; not game code.
+src/TLDRevamp/Fixes/Performance/TankcapIdle.cs	AccessTools.Method(typeof(TankcapIdle), name)	Our patch/helper method TankcapIdle; not game code.
+src/TLDRevamp/Fixes/Performance/Vector3dComparer.cs	typeof(EqualityComparer<Vector3d>).GetField("defaultComparer", BindingFlags.NonPublic | BindingFlags.Static)	Framework implementation or LINQ helper; not a game assembly member.
+src/TLDRevamp/Fixes/Performance/WheelSizeWrites.cs	AccessTools.Method(typeof(WheelSizeWrites), name)	Our patch/helper method WheelSizeWrites; not game code.
 src/TLDRevamp/Net/Entities.Telemetry.cs	AccessTools.Method(typeof(TelemetryCrosshair), nameof(Raycast))	Our patch/helper method TelemetryCrosshair; not game code.
 src/TLDRevamp/Net/PlayerCombat.cs	AccessTools.Method(typeof(PlayerCombat), nameof(Raycast))	Our patch/helper method PlayerCombat; not game code.
 src/TLDRevamp/Net/Hardcore.cs	AccessTools.Method(typeof(Hardcore), nameof(CrashState))	Our patch/helper method Hardcore; not game code.

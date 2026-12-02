@@ -57,15 +57,15 @@ static class CarTuningTest
         Check("bytes left over refused", CarTuning.FromBytes(longer, 0, longer.Length) == null);
         var v2 = (byte[])full.Clone(); v2[0] = 2;
         Check("another version refused", CarTuning.FromBytes(v2, 0, v2.Length) == null);
-        Check("17 wheels refused", CarTuning.FromBytes(Bytes(w => { w.U8(1); w.F32(1f); w.U8(0); w.U8(17); }), 0, 7) == null);
+        Check("65 wheels refused", CarTuning.FromBytes(Bytes(w => { w.U8(1); w.F32(1f); w.U8(0); w.U8(65); }), 0, 7) == null);
         Check("33 gears refused", CarTuning.FromBytes(Bytes(w => { w.U8(1); w.F32(1f); w.U8(33); }), 0, 6) == null);
         Check("roles beyond the five refused", CarTuning.FromBytes(Bytes(w => { w.U8(1); w.F32(1f); w.U8(0); w.U8(1); w.Str("W"); for (int i = 0; i < 7; i++) w.F32(0f); w.U8(32); }), 0, 6 + 2 + 28 + 1) == null);
         Check("an empty array is no tuning", CarTuning.FromBytes(new byte[0], 0, 0) == null);
         Check("a range outside the array is refused, not thrown", CarTuning.FromBytes(full, 5, full.Length) == null);
 
-        var many = Sample(); many.Wheels = new CarTuning.Wheel[20]; for (int i = 0; i < 20; i++) many.Wheels[i] = new CarTuning.Wheel { Name = "W" + i };
+        var many = Sample(); many.Wheels = new CarTuning.Wheel[70]; for (int i = 0; i < 70; i++) many.Wheels[i] = new CarTuning.Wheel { Name = "W" + i };
         var cut = Round(many);
-        Check("writing caps the wheels at 16 (reads back)", cut != null && cut.Wheels.Length == CarTuning.MaxWheels);
+        Check("writing caps the wheels at 64 (reads back)", cut != null && cut.Wheels.Length == CarTuning.MaxWheels);
 
         Console.WriteLine(failures == 0 ? "ALL PASS" : failures + " FAILED");
         return failures == 0 ? 0 : 1;

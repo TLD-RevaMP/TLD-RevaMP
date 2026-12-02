@@ -2,7 +2,7 @@
 //
 // The other XR guards (OpenXrBridgeTest) read the source, because "which API is called, and in which order"
 // is a property of the code. This test goes one step further: it COMPILES the production bridge
-// (src/TLDRevamp/Fixes/OpenXrBridge.cs) against faithful Unity/OpenXR stubs and DRIVES it. So the properties
+// (src/TLDRevamp/Fixes/VR/OpenXrBridge.cs) against faithful Unity/OpenXR stubs and DRIVES it. So the properties
 // it checks are properties of the running code, not of a string:
 //
 //   - a stop really stops: the manager's StopSubsystems and DeinitializeLoader are called, in that order;

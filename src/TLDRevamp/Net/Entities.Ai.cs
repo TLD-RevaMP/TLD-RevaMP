@@ -505,6 +505,7 @@ namespace TLDRevamp.Net
         {
             _breaksHere.Clear();
             EntityCarTuning.CarTuneReset();
+            ObjectData.SessionEnded();
             _worldBreaks.Clear(); _worldBreaksWaiting.Clear();
         }
 

@@ -83,6 +83,8 @@ namespace TLDRevamp.Net
             return e.Wheels;
         }
 
+        internal const int MaxWheels = 64;
+
         internal static void WriteWheels(NetWriter w, Ent e)
         {
             var ws = e.PartIndex >= 0 ? new wheelgraphicsscript[0] : WheelsOf(e);
@@ -90,8 +92,9 @@ namespace TLDRevamp.Net
             // another player's car is within TorqueRadiusM here: 16 players side by side would otherwise add ~77 KB/s of
             // host upload for data no one uses. Flag in the count byte's top bit.
             bool torques = ws.Length > 0 && Entities.PresentationNeedsTorques(e);
-            w.U8((byte)(Math.Min(ws.Length, 16) | (torques ? 0x80 : 0)));
-            for (int i = 0; i < ws.Length && i < 16; i++)
+            // at most MaxWheels (a car editor's added axles: up to 64 wheels; the count byte keeps its top bit for torques)
+            w.U8((byte)(Math.Min(ws.Length, MaxWheels) | (torques ? 0x80 : 0)));
+            for (int i = 0; i < ws.Length && i < MaxWheels; i++)
             {
                 var W = ws[i].W;
                 float travel = 0f, steer = 0f, rpm = 0f;
@@ -127,7 +130,7 @@ namespace TLDRevamp.Net
             // the car is braked flew off in a crash the car shrugged off (crashtest 100 km/h). 2 bytes per wheel:
             // brake 0–16320 Nm in 64 Nm steps, motor ±4064 Nm in 32 Nm steps.
             if (torques)
-                for (int i = 0; i < ws.Length && i < 16; i++)
+                for (int i = 0; i < ws.Length && i < MaxWheels; i++)
                 {
                     var W = ws[i].W;
                     w.U8((byte)Mathf.Clamp(Mathf.RoundToInt((W != null ? W.brakeTorque : 0f) / 64f), 0, 255));

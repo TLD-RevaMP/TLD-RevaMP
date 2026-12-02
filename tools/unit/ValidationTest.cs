@@ -44,6 +44,10 @@ namespace TLDRevamp.Net
             internal readonly Dictionary<int, byte[]> ItemState = new Dictionary<int, byte[]>();
         }
         static readonly Dictionary<uint, SEnt> Server = new Dictionary<uint, SEnt>();
+        // object data (Net/ObjectData.cs): the part-off check's slots a mod added; none here
+        sealed class Ent { internal List<tosaveitemscript> Items; }
+        static readonly Dictionary<uint, Ent> ByNet = new Dictionary<uint, Ent>();
+        static bool HasObjectData(SEnt se, int member) => false;
         static readonly Dictionary<int, HashSet<uint>> Known = new Dictionary<int, HashSet<uint>>();
         static readonly Dictionary<string, int> Leases = new Dictionary<string, int>();
         static readonly Dictionary<string, KeyValuePair<int, string>> LeaseTypes = new Dictionary<string, KeyValuePair<int, string>>();

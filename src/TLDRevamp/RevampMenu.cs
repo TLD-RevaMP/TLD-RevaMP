@@ -113,10 +113,10 @@ namespace TLDRevamp
             {
                 var rb = reset.GetComponent<Button>();
                 rb.onClick = new Button.ButtonClickedEvent();
-                rb.onClick.AddListener(() => { RevampSettings.ResetToDefaults(); KeyBindings.ResetToDefaults(); Refresh(ui); });
+                rb.onClick.AddListener(() => { Reset(ui); Refresh(ui); });
                 var rt = reset.GetComponentInChildren<TextMeshProUGUI>();
                 if (rt != null) rt.text = "Reset";
-                AddHover(ui, reset.gameObject, "<b>Reset</b>\n\nPut every Revamp setting and key back to its recommended default.");
+                AddHover(ui, reset.gameObject, () => ResetHelp(ui));
             }
             toggleTpl.transform.SetParent(null, false);
             choiceTpl.transform.SetParent(null, false);
@@ -299,6 +299,23 @@ namespace TLDRevamp
             for (int i = 1; i < order.Count; i++) order[i].anchoredPosition = new Vector2(order[i].anchoredPosition.x, top - i * step);
         }
 
+        /// Reset is the page's (2026-12-01): a player on the Keys page took it for the keys' reset and lost every other
+        /// Revamp setting. It resets only the rows of the page shown - a section page's own, or on the main page the
+        /// settings listed there; the section pages behind its buttons keep theirs.
+        private static void Reset(Ui ui)
+        {
+            var rows = new List<RevampSettings.Entry>();
+            foreach (var row in ui.Rows)
+                if (row.Entry.Kind != RevampSettings.Kind.Header && (ui.Page == null ? row.Inline : row.Section == ui.Page)) rows.Add(row.Entry);
+            RevampSettings.ResetToDefaults(rows);
+            KeyBindings.ResetToDefaults(rows);
+        }
+
+        private static string ResetHelp(Ui ui) => ui.Page != null
+            ? "<b>Reset</b>\n\nPut the settings on this page (" + ui.Page + ") back to their recommended defaults. Other pages keep theirs."
+            : "<b>Reset</b>\n\nPut the settings on this page back to their recommended defaults. The sections behind the buttons above " +
+              "keep theirs: each has a Reset of its own.";
+
         private static void ShowPage(Ui ui, string page)
         {
             ui.Page = page;
@@ -314,8 +331,7 @@ namespace TLDRevamp
             bool main = ui.Page == null;
             foreach (var go in ui.MainOnly) if (go != null && go.activeSelf != main) go.SetActive(main);
             if (ui.Back != null && ui.Back.activeSelf == main) ui.Back.SetActive(!main);
-            if (ui.Title != null) ui.Title.text = main ? "Revamp" : ui.Page;
-            float y = main ? ui.RowsTop : -150f;
+            if (ui.Title != null) ui.Title.text = main ? "Revamp" : ui.Page;            float y = main ? ui.RowsTop : -150f;
             // the main page: one button per section, two to a row
             int n = 0;
             foreach (var kv in ui.SectionButtons)
@@ -369,7 +385,10 @@ namespace TLDRevamp
         /// Hover explanation: an invisible hit area over the whole row (so the label counts too) + pointer enter. No reset on
         /// exit: the text stays so the pointer can move to the panel and scroll a long one. The wheel and drags pass through
         /// to the list.
-        private static void AddHover(Ui ui, GameObject row, string text)
+        private static void AddHover(Ui ui, GameObject row, string text) => AddHover(ui, row, () => text);
+
+        /// A hover whose text is worked out when the pointer arrives (Reset: what it resets depends on the page shown).
+        private static void AddHover(Ui ui, GameObject row, System.Func<string> text)
         {
             var rrt = (RectTransform)row.transform;
             // union of the row's own rect and its children, in the row's local space
@@ -394,7 +413,7 @@ namespace TLDRevamp
             hrt.anchoredPosition = (min + max) * 0.5f; // local point relative to the pivot (anchors placed at the pivot)
             hrt.sizeDelta = (max - min) + new Vector2(20f, 10f);
 
-            row.AddComponent<RowHover>().Enter = () => { if (ui.Info == null || ui.Info.text == text) return; SetInfo(ui, text); };
+            row.AddComponent<RowHover>().Enter = () => { string t = text(); if (ui.Info == null || ui.Info.text == t) return; SetInfo(ui, t); };
         }
 
         /// Pointer enter only. An EventTrigger implements every pointer interface, so on each row it also took the mouse

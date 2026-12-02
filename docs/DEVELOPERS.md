@@ -20,6 +20,9 @@ TLD RevaMP is a BepInEx 5 mod for **The Long Drive** (Steam, **beta branch**). I
 - **Multiplayer.** A from-scratch, seamless multiplayer implementation (`src/TLDRevamp/Net/`). The host's machine owns
   the world and the save; every machine simulates the objects near its own player.
 
+Every change RevaMP makes to the game outside multiplayer (game bug fixes, performance, features, keeping the world the
+same for everyone, VR) is listed in [FIXES.md](FIXES.md), by the folder of `src/TLDRevamp/Fixes/` it is in.
+
 The repository contains only the mod's code, never game files.
 
 ## Installation, in detail
@@ -228,7 +231,7 @@ protocol, the interest rules and the byte projections are in [MULTIPLAYER-ARCHIT
   hubcaps, mirrors, sun visors, glovebox, seats), and a tool's `washtriggerscript.Wash` works anywhere but on other
   parts and tires (`Hardcore.SurfaceOf`). Bridge: `mp hardcore [on|off]` (single player: the switch, not saved),
   `mp hardcore vanish <s>`.
-- **Starting fuel** (`src/TLDRevamp/Fixes/StartingFuel.cs`, on by default): Settings → Revamp → World → *Starting fuel*
+- **Starting fuel** (`src/TLDRevamp/Fixes/Features/StartingFuel.cs`, on by default): Settings → Revamp → World → *Starting fuel*
   off removes a new world's start-house barrels of petrol and diesel (three on the beta: 40 L petrol, 40 L and 23 L
   diesel) right after the house's fixed contents are made (`fixedSpawnScript.FStart` with `useStartCar`, once per world
   on the host or in single player: the building record's `spawnedFixed`). The other barrels, the jerry cans, the bottle

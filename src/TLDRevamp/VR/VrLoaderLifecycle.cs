@@ -10,7 +10,7 @@ namespace TLDRevamp.VR
     /// anything, and the XR session was left running while the game believed VR was off.
     ///
     /// This machine is the lifecycle's owner. It is pure: it holds the state and answers what has to happen next.
-    /// The runtime (src/TLDRevamp/Fixes/OpenXrBridge.cs) asks it and does exactly one thing per step, through the
+    /// The runtime (src/TLDRevamp/Fixes/VR/OpenXrBridge.cs) asks it and does exactly one thing per step, through the
     /// XR manager. Every transition is explicit, so a start can be retried and a failure never leaves the machine in
     /// a state it cannot leave.
     public enum VrLoaderState

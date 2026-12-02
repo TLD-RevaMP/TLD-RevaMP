@@ -25,7 +25,7 @@ namespace TLDRevamp.Multiplayer
         /// Raised with each release that changes the API. Mods can check it to use newer calls. It is a constant, so a
         /// mod sees the version it was built against: to use a newer call on whatever RevaMP is installed, look the
         /// member up by reflection first (typeof(MpApi).GetMethod("SimulatedHere")).
-        public const int ApiVersion = 6;   // 6: edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
+        public const int ApiVersion = 7;   // 7: object data (SetObjectData, OnObjectData); 6:edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
 
         /// TLD Revamp is installed and running (multiplayer may still be off).
         public static bool Available => Backend != null;
@@ -152,6 +152,52 @@ namespace TLDRevamp.Multiplayer
         /// copies with the object's state, while a change made on a copy is overwritten by the owner's next one.
         /// Ownership moves (a player takes the wheel, walks away), so ask again rather than keeping the answer.
         public static bool SimulatedHere(GameObject gameObject) => Backend == null || gameObject == null || Backend.SimulatedHere(gameObject);
+
+        // ------------------------------------------------------------------ object data (API 7)
+
+        /// A mod's own bytes kept on one of the game's objects (API 7): a car, an engine, any item the game saves. TLD
+        /// Revamp keeps them with the object: saved with the world (single player and the host), sent to every player in
+        /// a session, and to a player who gets the object later BEFORE it is built there. They stay with the item, also
+        /// when it moves (an engine taken out of one car and put into another keeps its data). Only the machine that
+        /// simulates the object sets them (SimulatedHere; a copy's call returns false). null or empty clears the mod's
+        /// data. At most MaxObjectDataBytes. The mod applies its own data where it set it; other machines get it
+        /// through OnObjectData.
+        public static bool SetObjectData(ModInfo mod, GameObject obj, byte[] data)
+        {
+            if (mod == null || !Mods.Contains(mod) || obj == null) return false;
+            if (data != null && data.Length > MaxObjectDataBytes) { Backend?.Log($"mods: object data of {mod.Id} on {obj.name} is {data.Length} bytes (max {MaxObjectDataBytes}): refused"); return false; }
+            return Backend != null && Backend.SetObjectData(mod.Id, obj, data != null && data.Length > 0 ? (byte[])data.Clone() : null);
+        }
+
+        /// This mod's data on obj (or the saved item obj belongs to) on this machine, or null.
+        public static byte[] GetObjectData(ModInfo mod, GameObject obj)
+        {
+            if (mod == null || obj == null || Backend == null) return null;
+            var d = Backend.GetObjectData(mod.Id, obj);
+            return d != null ? (byte[])d.Clone() : null;
+        }
+
+        /// Called with this mod's data on an object (the GameObject with the item's tosaveitemscript):
+        ///  - building = true: the game is building the object (a saved world loading, a copy arriving in a session), and
+        ///    has not yet numbered its part slots or put its saved parts in them. A mod that adds part slots (or anything
+        ///    the game counts) adds them here, the same way on every machine, so saved and shared parts find them.
+        ///  - building = false: the owner changed the data while the object is here; data is null when it was cleared.
+        /// One handler per mod.
+        public static void OnObjectData(ModInfo mod, Action<GameObject, byte[], bool> handler)
+        {
+            if (mod == null || !Mods.Contains(mod)) throw new ArgumentException("register the mod first (RegisterMod)");
+            ObjectDataHandlers[mod.Id] = handler ?? throw new ArgumentNullException(nameof(handler));
+        }
+
+        public const int MaxObjectDataBytes = 4096;
+        internal static readonly Dictionary<string, Action<GameObject, byte[], bool>> ObjectDataHandlers = new Dictionary<string, Action<GameObject, byte[], bool>>();
+
+        internal static void DeliverObjectData(string modId, GameObject obj, byte[] data, bool building)
+        {
+            if (!ObjectDataHandlers.TryGetValue(modId, out var h)) return;
+            try { h(obj, data != null ? (byte[])data.Clone() : null, building); }
+            catch (Exception e) { Backend?.Log("mods: object data handler of " + modId + " threw: " + e); }
+        }
 
         // ------------------------------------------------------------------ custom ragdolls (API 3)
 
@@ -303,6 +349,8 @@ namespace TLDRevamp.Multiplayer
             GameObject FindWorldObject(uint id);
             bool ShareWorldObject(GameObject go);
             bool SimulatedHere(GameObject go);
+            bool SetObjectData(string modId, GameObject go, byte[] data);
+            byte[] GetObjectData(string modId, GameObject go);
             void Log(string line);
         }
 

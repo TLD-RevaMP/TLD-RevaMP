@@ -7,7 +7,7 @@ using UnityEngine;
 
 /// The behavioural test of the far-grid hook of issue #37.
 ///
-/// The hook under test is the SHIPPED file (src/TLDRevamp/Fixes/TerrainHorizon.TileHook.cs),
+/// The hook under test is the SHIPPED file (src/TLDRevamp/Fixes/Features/TerrainHorizon.TileHook.cs),
 /// linked into this project unchanged. Only the external Unity and game types are stubbed, and
 /// the other half of the TerrainHorizon partial class is a spy that records the mappings and the
 /// search origin the hook chose. The private Harmony postfix is invoked through reflection, so

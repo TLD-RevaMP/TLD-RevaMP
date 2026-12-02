@@ -84,7 +84,7 @@ neighbour arrived is opened again so the join gets generated and placed.
 in the act). The game makes the chunks beside the main road's line
 for a frame while it looks at the needed chunks' neighbours, and its `ConnectChunks` sometimes joins a main-road
 chunk to one of them: a road leading off the main road, kept in a chunk the game never needs, so its pieces are never
-placed. RevaMP's distant road ribbons (`Fixes/TerrainHorizon.cs`) drew it anyway, so it showed far away and vanished
+placed. RevaMP's distant road ribbons (`Fixes/Features/TerrainHorizon.cs`) drew it anyway, so it showed far away and vanished
 as you came close. The fix removes every road off the main road's line in this mode, and the distant ribbons draw only
 roads in the chunks the game keeps (the ones it will place when you get there), in every mode.
 
@@ -103,7 +103,7 @@ ran until it could run the original.
 
 - `Old2023/OldBuild.cs`, `OldBuildFiles.cs`: find, check (SHA-256), cache and load the 2023 game files.
 - `Old2023/OldScene.cs`: the old map's scene values on stand-ins of its road and building generators.
-- `Old2023/OldTerrain.cs`: the old height and biome colour. RevaMP's worker-thread terrain (`Fixes/AsyncTerrain.cs`)
+- `Old2023/OldTerrain.cs`: the old height and biome colour. RevaMP's worker-thread terrain (`Fixes/Performance/AsyncTerrain.cs`)
   asks it directly.
 - `Old2023/OldRoad.cs`: the old road. The 2023 world had no road behind the start; here a second road runs towards -z
   by the same code, because today's world goes on in both directions.

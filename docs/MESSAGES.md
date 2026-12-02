@@ -141,6 +141,7 @@ breakables, trailers or mod objects.
 | 113 | CarTune | both | stream | `SendTuneTo` for later players; `CarTuneTick` applies it again when the car is placed anew; the owner sends a tuned car again every `CarTuneResendS` | Only from the car's owner; the server keeps the latest per car. Unreadable or out of range: refused, not passed on. |
 | 114 | ModEdited | both | stream | `OwnerTick` sends the whole record after `EditChain.MaxChainEdits` edits or on a `ModResync`; `SendAdd` gives later copies the edits since the record | Only for types with `ReplayEdits`. A copy that misses one, refuses it or comes to another record hash waits for the whole record and asks for it. A gap at the host asks the owner. |
 | 115 | ModResync | both | ask | - | A copy's ask: the owner sends its record, or the host its history when the owner has no copy loaded; only for an object the asker has, asks to the owner merge into one record. A new owner's ask: the host's history, then a ResyncDone. Lost: asked again after `ResyncRetryS`. |
+| 116 | ModData | both | stream | `SendObjectDataTo` gives a later player every member's data before the group's Add; the owner sends an item's data again when it moves to another group or member (a part taken off) and every `ObjectData.ResendS` | Only from the group's owner; the server keeps the latest per member and mod. Unreadable, an invalid mod id or over `MpApi.MaxObjectDataBytes`: refused, not passed on. |
 
 ## Not settled by the code
 

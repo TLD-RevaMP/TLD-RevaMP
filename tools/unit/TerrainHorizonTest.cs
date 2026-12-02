@@ -237,14 +237,14 @@ static class TerrainHorizonTest
         if (string.IsNullOrEmpty(root)) root = FindRepoRoot();
         if (root == null) { Console.WriteLine("SKIP production source checks: repo root not found"); return; }
 
-        string horizon = File.ReadAllText(Path.Combine(root, "src/TLDRevamp/Fixes/TerrainHorizon.cs"));
+        string horizon = File.ReadAllText(Path.Combine(root, "src/TLDRevamp/Fixes/Features/TerrainHorizon.cs"));
 
         // The far grid's mapping is proved BEHAVIOURALLY by the hook test
         // (tools/unit/TerrainTileHookTest.csproj), which compiles the shipped hook file. Here
         // the guard only checks that the hook lives in its own file and uses the tile's own
         // transform: the mesh's vertices are local to the tile, so the generator's transform and
         // the noise seed pM.p are both wrong.
-        string hook = File.ReadAllText(Path.Combine(root, "src/TLDRevamp/Fixes/TerrainHorizon.TileHook.cs"));
+        string hook = File.ReadAllText(Path.Combine(root, "src/TLDRevamp/Fixes/Features/TerrainHorizon.TileHook.cs"));
         Check(hook.Contains("F.transform"),
               "the far grid's hook uses the tile's own transform");
         Check(!hook.Contains("pM.p + local"),
@@ -294,7 +294,7 @@ static class TerrainHorizonTest
         // the blend must work in both directions, or the road floats in a dip of the far mesh.
         // The renderer reaches the blend through HeightFix.Corrected, which is the chain the
         // geometry file provides.
-        string geometry = File.ReadAllText(Path.Combine(root, "src/TLDRevamp/Fixes/TerrainHorizonGeometry.cs"));
+        string geometry = File.ReadAllText(Path.Combine(root, "src/TLDRevamp/Fixes/Features/TerrainHorizonGeometry.cs"));
         Check(horizon.Contains("fix.Corrected("),
               "the far mesh correction goes through the height fix");
         Check(geometry.Contains("return BlendedHeight(_original[index]"),
@@ -368,13 +368,13 @@ static class TerrainHorizonTest
     static string FindRepoRoot()
     {
         string repoRoot = Environment.GetEnvironmentVariable("TLD_REPO_ROOT");
-        if (!string.IsNullOrEmpty(repoRoot) && File.Exists(Path.Combine(repoRoot, "src/TLDRevamp/Fixes/TerrainHorizon.cs")))
+        if (!string.IsNullOrEmpty(repoRoot) && File.Exists(Path.Combine(repoRoot, "src/TLDRevamp/Fixes/Features/TerrainHorizon.cs")))
         {
             return Path.GetFullPath(repoRoot);
         }
 
         string currentDirectory = Directory.GetCurrentDirectory();
-        if (File.Exists(Path.Combine(currentDirectory, "src/TLDRevamp/Fixes/TerrainHorizon.cs")))
+        if (File.Exists(Path.Combine(currentDirectory, "src/TLDRevamp/Fixes/Features/TerrainHorizon.cs")))
         {
             return Path.GetFullPath(currentDirectory);
         }
@@ -382,7 +382,7 @@ static class TerrainHorizonTest
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir != null)
         {
-            if (File.Exists(Path.Combine(dir.FullName, "src/TLDRevamp/Fixes/TerrainHorizon.cs"))) return dir.FullName;
+            if (File.Exists(Path.Combine(dir.FullName, "src/TLDRevamp/Fixes/Features/TerrainHorizon.cs"))) return dir.FullName;
             dir = dir.Parent;
         }
         return null;

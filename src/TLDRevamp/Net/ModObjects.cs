@@ -150,6 +150,8 @@ namespace TLDRevamp.Net
         public GameObject FindWorldObject(uint id) => EntityModApi.GameObjectOf(id);
         public bool ShareWorldObject(GameObject go) => EntityModApi.ShareGameObject(go);
         public bool SimulatedHere(GameObject go) => EntityModApi.SimulatedHere(go);
+        public bool SetObjectData(string modId, GameObject go, byte[] data) => ObjectData.Set(modId, go, data);
+        public byte[] GetObjectData(string modId, GameObject go) => ObjectData.Get(modId, go);
 
         // ------------------------------------------------------------------ local side
 

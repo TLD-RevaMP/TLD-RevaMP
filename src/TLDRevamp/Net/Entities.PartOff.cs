@@ -110,7 +110,15 @@ namespace TLDRevamp.Net
                     try { prefab = itemdatabase.s != null ? itemdatabase.s.Item(parent.prefabID) : null; }
                     catch { return "prefab slot"; }
                     var root = prefab != null ? PrefabSave(prefab) : null;
-                    if (prefab != null && (root == null || root.partslotscripts == null || at.index >= root.partslotscripts.Count || root.partslotscripts[at.index] == null)) return "prefab slot";
+                    if (prefab != null && (root == null || root.partslotscripts == null || at.index >= root.partslotscripts.Count || root.partslotscripts[at.index] == null))
+                    {
+                        // a slot a mod added to this member (MpApi object data: a car editor's added axle): the member as
+                        // built here has it, or, far from here, the member carries a mod's data
+                        var live = ByNet.TryGetValue(car.NetId, out var here) && here.Items != null && p < here.Items.Count ? here.Items[p] : null;
+                        bool added = live != null ? live.partslotscripts != null && at.index < live.partslotscripts.Count && live.partslotscripts[at.index] != null
+                                                  : HasObjectData(car, p);
+                        if (!added) return "prefab slot";
+                    }
                     return null;
                 }
                 return "slot parent";
