@@ -288,6 +288,23 @@
           "size": 130576
         }
       ]
+    },
+    {
+      "id": "anonymoustld.careditor",
+      "name": "Car Editor",
+      "author": "YujiroX2",
+      "description": "Change a car from one panel (F7): wheel positions, what each axle does, added turning, dead or powered axles with real hubs, the engine's torque, revs, fuel, heat and starting, gearing, steering and brakes. Saved with the world and shared in multiplayer.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarEditor",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/careditor-v0.1.0/CarEditor-0.1.0.zip",
+          "file": "BepInEx/plugins/CarEditor/CarEditor.dll",
+          "sha256": "ede32eba7a32ff718211affbfb319628bad4ae7fe6aaaa902fdd8350e809d686",
+          "size": 68535,
+          "revamp": "0.69.5"
+        }
+      ]
     }
   ]
 }

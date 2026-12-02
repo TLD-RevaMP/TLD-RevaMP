@@ -35,9 +35,9 @@ static class ModCatalogTest
     static int Main()
     {
         var catalog = ModCatalog.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mods.json")));
-        Check("real catalog includes World Map, Trailer Hitches, TV Browser, Road End and RayTrace (Rossa88 withdrawn)", catalog.Mods.Count == 10 &&
+        Check("real catalog includes World Map, Trailer Hitches, TV Browser, Road End, RayTrace and Car Editor (Rossa88 withdrawn)", catalog.Mods.Count == 11 &&
             catalog.Mods[0].Versions[0].Version == "0.4.0" && catalog.Mods[1].Versions[0].Version == "0.1.2" &&
-            catalog.Mods[2].Id == "anonymoustld.busgut" && catalog.Mods[3].Id == "anonymoustld.mountanything" && catalog.Mods[4].Id == "anonymoustld.terrainchoice" && catalog.Mods[5].Id == "tldrevamp.worldmap" && catalog.Mods[6].Id == "tldrevamp.trailerhitches" && catalog.Mods[7].Id == "tldrevamp.tvbrowser" && catalog.Mods[8].Id == "tldrevamp.roadend" && catalog.Mods[9].Id == "tldrevamp.raytrace" && !catalog.Mods.Exists(m => m.Id == "anonymoustld.rossa88"));
+            catalog.Mods[2].Id == "anonymoustld.busgut" && catalog.Mods[3].Id == "anonymoustld.mountanything" && catalog.Mods[4].Id == "anonymoustld.terrainchoice" && catalog.Mods[5].Id == "tldrevamp.worldmap" && catalog.Mods[6].Id == "tldrevamp.trailerhitches" && catalog.Mods[7].Id == "tldrevamp.tvbrowser" && catalog.Mods[8].Id == "tldrevamp.roadend" && catalog.Mods[9].Id == "tldrevamp.raytrace" && catalog.Mods[10].Id == "anonymoustld.careditor" && !catalog.Mods.Exists(m => m.Id == "anonymoustld.rossa88"));
         Check("HeadUnit valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[0], catalog.Mods[0].Versions[0], 16 << 20, _ => true) == null);
         Check("CarTrailer released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[1], catalog.Mods[1].Versions[0], 16 << 20, _ => true) == null);
         for (int i = 2; i < catalog.Mods.Count; i++)
@@ -55,6 +55,10 @@ static class ModCatalogTest
         Check("the same release is fine on that RevaMP", ModCatalog.ApprovalReason(needsNewer, needsNewer.Versions[0], 16 << 20, _ => true, "0.70.0") == null);
         Check("the older release that works is offered instead", ModCatalog.Offered(needsNewer, 16 << 20, _ => true, "0.69.1").Version == "1.0.0");
         Check("no update to a release this RevaMP can't use", ModCatalog.UpdateTo(needsNewer, "1.0.0", 16 << 20, _ => true, "0.69.1") == null);
+        var carEditor = catalog.Mods[10];
+        Check("Car Editor needs RevaMP 0.69.5 (object data): held back on 0.69.4, offered on 0.69.5",
+            ModCatalog.ApprovalReason(carEditor, carEditor.Versions[0], 16 << 20, _ => true, "0.69.4") == "Needs RevaMP 0.69.5." &&
+            ModCatalog.ApprovalReason(carEditor, carEditor.Versions[0], 16 << 20, _ => true, "0.69.5") == null);
         string json = "{\"format\":1,\"future\":{\"a\":[1,true]},\"mods\":[{\"id\":\"test.mod\",\"future\":42,\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\",\"future\":\"ok\"},{\"url\":\"https://example.com/evil.dll\"}]}]}";
         var parsed = ModCatalog.Parse(Encoding.UTF8.GetBytes(json));
         Check("unknown fields ignored, bad URL removed", parsed.Mods.Count == 1 && parsed.Mods[0].Versions.Count == 1);
