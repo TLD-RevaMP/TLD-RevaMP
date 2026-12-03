@@ -305,6 +305,22 @@
           "revamp": "0.69.5"
         }
       ]
+    },
+    {
+      "id": "keijqk.morestrength",
+      "name": "More Strength",
+      "author": "Kei-JQK",
+      "description": "Carry heavier items (up to 500 kg instead of 85) and push vehicles harder. Each value can be changed in the mod's settings.",
+      "source": "https://github.com/Kei-JQK/MoreStrength",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/Kei-JQK/MoreStrength/releases/download/v0.1.0/MoreStrength-0.1.0.zip",
+          "file": "BepInEx/plugins/MoreStrength/MoreStrength.dll",
+          "sha256": "70d0c79072db0e2e7c58cc9c3a76e7d4a47278a74c3e0a4df47a843a2cc9fda4",
+          "size": 22692
+        }
+      ]
     }
   ]
 }
