@@ -181,6 +181,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.SceneryTileSync.Enabled", Kind.Config, "false: scenery keeps the original road/building snapshot from generation time."),
             ("TLDRevamp.Fixes.SharedPhysicMaterials.Enabled", Kind.Test, "false: every item collider gets its own copy of its physics material as it starts (the game's leak: 64K copies crash PhysX)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.Enabled", Kind.Config, "false: resting wheels run their visual updates every frame."),
+            ("TLDRevamp.Fixes.SmoothMotion.Enabled", Kind.Config, "false: your body and your car are drawn only on physics steps, as in the original (Settings → Revamp → Smooth motion)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RefreshFrames", Kind.OptIn, "Other values tune refresh frames for SleepingWheelSkip."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RestSpeed", Kind.OptIn, "Other values tune SleepingWheelSkip.RestSpeed (m/s)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RestSpin", Kind.OptIn, "Other values tune SleepingWheelSkip.RestSpin (rad/s)."),

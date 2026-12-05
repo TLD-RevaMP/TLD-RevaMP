@@ -132,6 +132,11 @@ namespace TLDRevamp
 
 namespace TLDRevamp.Fixes
 {
+    internal static class SmoothMotion
+    {
+        public static bool Enabled = true;
+        internal static UnityEngine.RigidbodyInterpolation PlayerRest(UnityEngine.Rigidbody rb) => mainscript.RBI();
+    }
     internal static class SessionClocks
     {
         public static long RadioStale, RadioProjected, RadioClamped, RadioLocalAdvancesBlocked, WorldSent, WorldStale, WorldReceived, WorldSnapped, WorldSlewed;

@@ -418,7 +418,7 @@ namespace TLDRevamp
             "player", "rabbit/animal", "ragdoll/corpse", "trailer"
         }, StringComparer.Ordinal);
         private static readonly HashSet<string> SettingKeys = new HashSet<string>((
-            "mirrors mirrorShadows tinyParts grass shadowCascades reflections smallItemShadows binoculars roadPlace scenery " +
+            "mirrors mirrorShadows tinyParts grass shadowCascades reflections smallItemShadows binoculars smoothMotion roadPlace scenery " +
             "sceneryConsistent roadConnect roadChunks terrain parallelRoads lists itemSpawn itemPlace partCondition wheels " +
             "impactSounds worldShift buildingRoads aiRays outfitGarbage textureStreaming pour carParticles trailerBrakes " +
             "swayAssist rollAssist tractionAssist sandstorms joinLoading voice voiceVolume tpa overlay netPackets shareReports askReports simPreset simLatency simJitter simLoss simDuplication simReorder").Split(' '), StringComparer.Ordinal);

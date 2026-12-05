@@ -109,6 +109,13 @@ namespace TLDRevamp
                 "like TAA but follows every pixel with depth and motion, so edges and thin lines come out smoother than 8x MSAA " +
                 "without TAA's shimmer, for about +0.3 ms. The MSAA row is not used with it.",
                 () => AntiAliasingChoice.Filter, AntiAliasingChoice.SetFilter);
+            Toggle("smoothMotion", "Smooth motion", 1,
+                "The game moves you and the car you sit in only 50 times a second (its physics steps), whatever your FPS: " +
+                "in between, the picture holds still and then jumps, which looks blurred or doubled while you move.\n\n" +
+                "On: you and your car are drawn in between the steps, so the view moves every frame. They are drawn up to " +
+                "1/50 s behind where physics has them; looking at and using things in the car still works as you see it." +
+                "\n\nOff: as in the original.",
+                () => SmoothMotion.Enabled ? 1 : 0, v => SmoothMotion.Enabled = v == 1);
             Header("Performance fixes",
                 "These make the game do the same work faster or skip work that changes nothing. The world, the physics and " +
                 "what you see stay exactly the same. Only switch one off if you suspect it causes a problem.");

@@ -31,7 +31,7 @@ namespace TLDRevamp.Net
         internal static void StandInterpOff(Rigidbody rb)
         {
             _standInterp = false;
-            if (rb != null) rb.interpolation = mainscript.RBI();
+            if (rb != null) rb.interpolation = Fixes.SmoothMotion.PlayerRest(rb);
         }
 
         // Session cleanup.

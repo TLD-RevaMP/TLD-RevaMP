@@ -116,6 +116,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [FpsLimitRange](../src/TLDRevamp/Fixes/Features/FpsLimitRange.cs) | The FPS limit slider goes up to 1000 |
 | [FsrNativeAa](../src/TLDRevamp/Fixes/Features/FsrNativeAa.cs) | FSR 3.1 as anti-aliasing at full resolution |
 | [RenderOptions](../src/TLDRevamp/Fixes/Features/RenderOptions.cs) | Opt-in visual trade-offs (shadow cascades and others) |
+| [SmoothMotion](../src/TLDRevamp/Fixes/Features/SmoothMotion.cs) | Your body and the car you sit in drawn between physics steps, not only on them |
 | [StartingFuel](../src/TLDRevamp/Fixes/Features/StartingFuel.cs) | A new world's start house without its fuel barrels, if chosen |
 | [TerrainHorizon](../src/TLDRevamp/Fixes/Features/TerrainHorizon.cs) | Far terrain corrected under roads, road ribbons beyond (issue #37) |
 | [TerrainHorizon.OriginObservation](../src/TLDRevamp/Fixes/Features/TerrainHorizon.OriginObservation.cs) | Its origin-shift detection |
