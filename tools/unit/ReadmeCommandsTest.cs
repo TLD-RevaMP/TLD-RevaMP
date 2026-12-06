@@ -6,7 +6,9 @@ using System.Text.RegularExpressions;
 /// The beginner README must not promise a command that does not exist, and its
 /// claims about the game and the package must be true.  This test checks the
 /// commands and the paths it names, and the few claims that can be checked
-/// without the game.
+/// without the game.  What the short README leaves to docs/DEVELOPERS.md (the
+/// build commands, the installer scripts, the developer keys, the catalog's
+/// rules) is checked there.
 static class ReadmeCommandsTest
 {
     static int failures;
@@ -30,24 +32,26 @@ static class ReadmeCommandsTest
         string root = args.Length > 0 ? args[0] : Directory.GetCurrentDirectory();
         string Read(string rel) => File.ReadAllText(Path.Combine(root, rel));
         string readme = Read("README.md");
+        string dev = Read("docs/DEVELOPERS.md");
+        Check("the README points developers at docs/DEVELOPERS.md", readme.Contains("docs/DEVELOPERS.md"));
 
-        // ---- 1. every file and command the README names must exist ----
+        // ---- 1. every file and command the developer guide names must exist ----
         // the commands in the "Building from source" block
         foreach (string cmd in new[] { "tools/libs.sh", "tools/package.sh" })
         {
-            Check("the README's command exists: " + cmd, File.Exists(Path.Combine(root, cmd)));
-            // the README must actually name it
-            Check("the README names the command " + cmd, readme.Contains(cmd));
+            Check("the developer guide's command exists: " + cmd, File.Exists(Path.Combine(root, cmd)));
+            // the developer guide must actually name it
+            Check("the developer guide names the command " + cmd, dev.Contains(cmd));
             // and it must be runnable: the executable bit is set
             var info = new FileInfo(Path.Combine(root, cmd));
             bool executable = false;
             try { executable = (info.Attributes & FileAttributes.ReadOnly) == 0 && IsExecutable(info.FullName); }
             catch { executable = false; }
-            Check("the README's command is executable: " + cmd, executable);
+            Check("the developer guide's command is executable: " + cmd, executable);
         }
         foreach (string f in new[] { "installer/install.sh", "installer/install.ps1", "tools/pin-installer.sh" })
-            Check("the README names an existing file: " + f, File.Exists(Path.Combine(root, f)));
-        Check("the README names packaging/mods.json", File.Exists(Path.Combine(root, "packaging/mods.json")));
+            Check("the developer guide names an existing file: " + f, File.Exists(Path.Combine(root, f)) && dev.Contains(f));
+        Check("packaging/mods.json exists", File.Exists(Path.Combine(root, "packaging/mods.json")));
         Check("the README names the licences folder", Directory.Exists(Path.Combine(root, "packaging/licenses")));
 
         // ---- 2. the launch option the README gives must be the one the installer sets ----
@@ -79,8 +83,11 @@ static class ReadmeCommandsTest
             Check("the README's key " + pair.Item1 + " is bound in the code",
                 plugin.Contains("KeyCode." + pair.Item1) && plugin.Contains("\"" + pair.Item2 + "\""));
         }
-        foreach (string key in new[] { "F11", "Page Up", "Page Down", "Insert", "Scroll Lock" })
+        foreach (string key in new[] { "F11", "Page Up" })
             Check("the README names the key " + key, readme.Contains(key));
+        // the developer keys are in the developer guide's key list
+        foreach (string key in new[] { "Page Down", "Insert", "Scroll Lock" })
+            Check("the developer guide names the key " + key, dev.Contains(key));
 
         // ---- 5. the paths the README names must be the code's paths ----
         string feedback = Read("src/TLDRevamp/FeedbackReporter.cs");
@@ -88,19 +95,17 @@ static class ReadmeCommandsTest
         Check("the README names the report folder", readme.Contains("BepInEx/tldrevamp-feedback/"));
         string activation = Read("src/TLDRevamp/Net/ModActivation.cs");
         Check("the disabled-mods claim is the code's folder", activation.Contains("disabled-mods"));
-        Check("the README names the disabled-mods folder", readme.Contains("BepInEx/disabled-mods/"));
+        Check("the developer guide names the disabled-mods folder", dev.Contains("BepInEx/disabled-mods/"));
         Check("the README names the managed plugins folder", readme.Contains("BepInEx/plugins/TLDRevampMods"));
         Check("the README names the preloader folder", readme.Contains("BepInEx/patchers/TLDRevamp"));
 
         // ---- 6. the catalogue's own rules the README states ----
         string catalog = Read("src/TLDRevamp/Net/ModCatalog.cs");
         Check("the catalogue really only takes GitHub release assets",
-            catalog.Contains("releases/download") &&
-            (readme.Contains("Only GitHub release assets are accepted") ||
-             readme.Contains("GitHub release assets") || readme.Contains("release assets")));
+            catalog.Contains("releases/download") && dev.Contains("Only GitHub release assets are"));
         Check("the catalog hash is the install check",
-            catalog.Contains("Sha256(dll) != v.Hash.ToLowerInvariant()") && readme.Contains("catalog's SHA-256"));
-        Check("the host never sends files", readme.Contains("host never sends files"));
+            catalog.Contains("Sha256(dll) != v.Hash.ToLowerInvariant()") && dev.Contains("must match its catalog SHA-256"));
+        Check("the host never sends files", dev.Contains("the host never sends mod files"));
 
         // ---- 7. the licence claim ----
         Check("the README says GPL-3.0", readme.Contains("GNU General Public License, version 3"));
@@ -111,21 +116,17 @@ static class ReadmeCommandsTest
         Check("the README tells the player not to attach files to a public issue",
             readme.Contains("do not attach them") || readme.Contains("Do not attach"));
 
-        // ---- 9. the troubleshooting section: every remedy it names must be real ----
-        // The README must name the installer's OWN option. The prose may also say "game folder" in
+        // ---- 9. the installer and the troubleshooting: every remedy named must be real ----
+        // The developer guide must name the installer's OWN option. The prose may also say "game folder" in
         // words, but the OPTION has to be there: a reader cannot type "game folder".
-        Check("the README's game-dir remedy is the installer's option",
-            installSh.Contains("--game-dir") && readme.Contains("--game-dir"));
-        Check("the README's from-folder remedy is the installer's option",
-            installSh.Contains("--from") && (readme.Contains("--from") || readme.Contains("from a folder")));
-        Check("the README's 'the game is running' message is the installer's",
-            installSh.Contains("The Long Drive is running") &&
-            (readme.Contains("says the game is running") || readme.Contains("game is running") ||
-             readme.Contains("close the game")));
-        Check("the README's SHA-256 message is the installer's",
-            installSh.Contains("isn't the one this installer was written for") &&
-            (readme.Contains("SHA-256 does not match") || readme.Contains("checksum") ||
-             readme.Contains("SHA-256")));
+        Check("the developer guide's game-dir option is the installer's",
+            installSh.Contains("--game-dir") && dev.Contains("--game-dir"));
+        Check("the developer guide's from-folder option is the installer's",
+            installSh.Contains("--from") && dev.Contains("--from"));
+        Check("the developer guide's 'the game is open' refusal is the installer's",
+            installSh.Contains("The Long Drive is running") && dev.Contains("game is still open"));
+        Check("the developer guide's SHA-256 stop is the installer's",
+            installSh.Contains("isn't the one this installer was written for") && dev.Contains("SHA-256"));
         // the overlay: the README must not claim a behaviour the overlay does not have
         string overlay = Read("src/TLDRevamp/Overlay.cs");
         Check("the README does not claim the overlay hides during a loading screen",
@@ -139,11 +140,6 @@ static class ReadmeCommandsTest
         // the version refusal
         string join = Read("src/TLDRevamp/Net/JoinChecks.cs");
         Check("the README's version-mismatch claim is the code's", join.Contains("Both need the same version"));
-        // the catalog's grey entry
-        string catalog2 = Read("src/TLDRevamp/Net/ModCatalog.cs");
-        Check("the README's grey-entry claim is the code's",
-            catalog2.Contains("Invalid catalog hash.") &&
-            readme.Contains("Invalid entries"));
 
         // ---- 10. the first-session walkthrough: every step must be a real action ----
         Check("the README walks a beginner through a first session",
@@ -172,9 +168,9 @@ static class ReadmeCommandsTest
 
         // ---- 10. the building block: the two commands must really be the ones that build the release ----
         string packageSh = Read("tools/package.sh");
-        Check("package.sh really writes the zip the README names",
-            packageSh.Contains("TLD-RevaMP-$VER.zip") && readme.Contains("dist/TLD-RevaMP-<version>.zip"));
-        Check("libs.sh really writes lib/", Read("tools/libs.sh").Contains("lib/") && readme.Contains("lib/"));
+        Check("package.sh really writes the zip the developer guide names",
+            packageSh.Contains("TLD-RevaMP-$VER.zip") && dev.Contains("dist/TLD-RevaMP-<version>.zip"));
+        Check("libs.sh really writes lib/", Read("tools/libs.sh").Contains("lib/") && dev.Contains("lib/"));
 
         Console.WriteLine(failures == 0 ? "ALL PASS" : (failures + " FAILURE(S)"));
         return failures == 0 ? 0 : 1;

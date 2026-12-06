@@ -404,21 +404,7 @@ Source builds deploy two BepInEx plugins: `TLDRevamp.dll` runs the game features
 
 ## Credits and licensing
 
-Bundled unmodified in the release zip, each under its own licence (texts in [packaging/licenses](../packaging/licenses),
-shipped as `BepInEx/licenses`): BepInEx 5 (MIT) with HarmonyX, MonoMod and Mono.Cecil (MIT), and UnityDoorstop
-(`winhttp.dll`, LGPL-2.1, source at https://github.com/NeighTools/UnityDoorstop). The Long Drive is by Gab and Genesz;
-TLD RevaMP is an unofficial fan project, not endorsed by them. Also special thanks to Killenger for his TLDAutopilot mod used in testing.
-
-The parked-trailer creep fix, trailer brakes and the optional driving assists (trailer sway reduction, roll
-correction, traction control) follow ideas from Long Haul Overhaul by QuantumRage & Wisher; they are
-written anew for TLD RevaMP, no code from it is included.
-
-Copyright (c) 2026 Normal99. TLD RevaMP is free software under the **GNU General Public License, version 3**
-(GPL-3.0): see [COPYING](../COPYING). Anyone who shares TLD RevaMP, changed or not, shares its source under the same
-licence. That includes other mods: a mod that uses TLD RevaMP's code, such as the multiplayer mod API in
-`TLDRevamp.Multiplayer.dll`, must be released under GPL-3.0 or a GPL-3.0-compatible licence (see
-[MODDING-MULTIPLAYER.md](MODDING-MULTIPLAYER.md)). The Long Drive itself, BepInEx, HarmonyX and UnityDoorstop keep
-their own licences; none of their code is in this repository.
+See [LICENSING.md](LICENSING.md).
 
 ## After a game update
 

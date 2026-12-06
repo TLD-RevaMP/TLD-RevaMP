@@ -19,7 +19,8 @@ static class DocsAccuracyTest
         Check("join manifest and end marker avoid comparison ids", Read("src/TLDRevamp/Net/Protocol.cs").Contains("JoinLoading = 110;") &&
             Read("docs/MULTIPLAYER-ARCHITECTURE.md").Contains("Reliable message 110 sends phase 0"));
         string readme = Read("README.md"), sync = Read("docs/SYNC-CONTROLS.md");
-        Check("README limits panel renames to own notes", readme.Contains("rename your own notes in the panel") && !readme.Contains("Browse and rename notes in the panel"));
+        string developers = Read("docs/DEVELOPERS.md");
+        Check("the developer guide limits panel renames to own notes", developers.Contains("your own notes renamed in the panel") && !developers.Contains("Browse and rename notes in the panel") && !readme.Contains("Browse and rename notes in the panel"));
         Check("sync controls retains authenticated rename relays", sync.Contains("host-authenticated renamer index"));
         Check("sync controls describes uniform diagnostic claims", sync.Contains("every Claim is six bytes") && sync.Contains("producer byte to every Claim") && sync.Contains("held transitions use ordinary State flags") && !sync.Contains("pickup Claim epoch") && !sync.Contains("held-release flag"));
         Check("sync controls describes the retained lock address", sync.Contains("physlocks retain their mount address"));

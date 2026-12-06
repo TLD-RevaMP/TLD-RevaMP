@@ -302,7 +302,7 @@ static class ObjectPanelsTest
         string docs = System.IO.File.ReadAllText("docs/TELEMETRY.md");
         Check("transfer heading says where it began", docs.Contains("introduced in protocol 33)"));
         Check("panel wire documentation names its messages", docs.Contains("uses reliable request/cancel"));
-        Check("README has one debug tools paragraph", System.Text.RegularExpressions.Regex.Matches(System.IO.File.ReadAllText("README.md"), @"\*\*Debug tools:\*\*").Count == 1);
+        Check("README has at most one debug tools paragraph (docs/DEVELOPERS.md has them)", System.Text.RegularExpressions.Regex.Matches(System.IO.File.ReadAllText("README.md"), @"\*\*Debug tools:\*\*").Count <= 1);
         foreach (string path in System.IO.Directory.GetFiles("docs", "*.md").Concat(new[] { "README.md" }))
         {
             string text = System.IO.File.ReadAllText(path).Replace("**", "");

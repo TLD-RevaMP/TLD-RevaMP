@@ -346,7 +346,7 @@ public sealed class Builder(Store store, Action<string> log)
     static void NeedLib(string repo)
     {
         if (!Directory.Exists(Path.Combine(repo, "lib")) || !Directory.EnumerateFiles(Path.Combine(repo, "lib"), "*.dll").Any())
-            throw new UserError($"{Path.Combine(repo, "lib")} has no game DLLs to build against: run tools/libs.sh in the checkout first (README, Building from source)");
+            throw new UserError($"{Path.Combine(repo, "lib")} has no game DLLs to build against: run tools/libs.sh in the checkout first (docs/DEVELOPERS.md, Building from source)");
     }
 
     static string RevampCfg(string game) => Path.Combine(game, "BepInEx", "config", "tldrevamp.core.cfg");

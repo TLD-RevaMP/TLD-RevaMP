@@ -58,7 +58,7 @@ copy_tree() {
        "$ROOT/src/TLDRevamp/Net/JoinLoading.cs" "$ROOT/src/TLDRevamp/Net/JoinLoadingView.cs" "$ROOT/src/TLDRevamp/Net/JoinLoadingState.cs" "$ROOT/src/TLDRevamp/Net/JoinChecks.cs" "$ROOT/src/TLDRevamp/Net/MpScreen.cs" \
        "$WORK/src/TLDRevamp/Net/"
     cp "$ROOT/src/TLDLoaderShim/TLDLoader.cs" "$WORK/src/TLDLoaderShim/"
-    cp "$ROOT/docs/MODDING-MULTIPLAYER.md" "$ROOT/docs/NEXUS.md" "$ROOT/docs/CONTRIBUTING.md" "$WORK/docs/"
+    cp "$ROOT/docs/MODDING-MULTIPLAYER.md" "$ROOT/docs/NEXUS.md" "$ROOT/docs/CONTRIBUTING.md" "$ROOT/docs/DEVELOPERS.md" "$WORK/docs/"
     cp "$ROOT/README.md" "$WORK/"
     cp "$ROOT/packaging/mods.json" "$ROOT/packaging/INSTALL.txt" "$WORK/packaging/" 2>/dev/null || {
         mkdir -p "$WORK/packaging"; cp "$ROOT/packaging/mods.json" "$ROOT/packaging/INSTALL.txt" "$WORK/packaging/"; }
@@ -88,7 +88,7 @@ require_scratch_files() {
              src/TLDRevamp/Plugin.cs src/TLDRevamp/ModHost.cs \
              src/TLDRevamp/Net/Voice.cs src/TLDRevamp/Net/ModCatalog.cs src/TLDRevamp/Net/ModActivation.cs \
              src/TLDRevamp/Net/JoinLoading.cs src/TLDRevamp/Net/JoinLoadingView.cs src/TLDRevamp/Net/JoinLoadingState.cs src/TLDRevamp/Net/JoinChecks.cs src/TLDRevamp/Net/MpScreen.cs \
-             src/TLDLoaderShim/TLDLoader.cs docs/MODDING-MULTIPLAYER.md docs/NEXUS.md docs/CONTRIBUTING.md \
+             src/TLDLoaderShim/TLDLoader.cs docs/MODDING-MULTIPLAYER.md docs/NEXUS.md docs/CONTRIBUTING.md docs/DEVELOPERS.md \
              .github/workflows/checks.yml tools/modscan/Program.cs \
              tools/installer-test.sh tools/libs.sh tools/package.sh tools/pin-installer.sh tools/package_audit.py \
              src/TLDRevamp.Preloader/TLDRevamp.Preloader.csproj \
@@ -336,8 +336,8 @@ PY
 cat > "$WORK/m11.py" <<'PY'
 import sys
 work = sys.argv[1]
-# the README's troubleshooting names an installer option that does not exist
-p = work + "/README.md"
+# the developer guide's installer table names an installer option that does not exist
+p = work + "/docs/DEVELOPERS.md"
 s = open(p).read()
 anchor = "--game-dir"
 assert anchor in s, "anchor missing"
@@ -470,8 +470,8 @@ PY
 cat > "$WORK/m6.py" <<'PY'
 import sys
 work = sys.argv[1]
-# the beginner README names a command that does not exist
-p = work + "/README.md"
+# the developer guide names a build command that does not exist
+p = work + "/docs/DEVELOPERS.md"
 s = open(p).read()
 anchor = "tools/package.sh"
 assert anchor in s, "anchor missing"
@@ -567,9 +567,9 @@ mutate_other() {
 # judged by it.
 mutate_noop "a harmless HTML comment in the README" "$WORK/mnoop.py" ReadmeCommandsTest
 mutate_other "the release flow names a command that does not exist" "$WORK/m20.py" ReleaseDocTest
-mutate_other "the README names a command that does not exist" "$WORK/m6.py" ReadmeCommandsTest
+mutate_other "the developer guide names a command that does not exist" "$WORK/m6.py" ReadmeCommandsTest
 mutate_other "the Nexus copy claims a voice range the code does not have" "$WORK/m7.py" NexusDocTest
-mutate_other "the README's troubleshooting names an installer option that does not exist" "$WORK/m11.py" ReadmeCommandsTest
+mutate_other "the developer guide names an installer option that does not exist" "$WORK/m11.py" ReadmeCommandsTest
 mutate_other "the README claims the overlay hides during a loading screen" "$WORK/m12.py" ReadmeCommandsTest
 mutate_other "the overlay is not drawn in the top-left corner" "$WORK/m13.py" ReadmeCommandsTest
 mutate_other "the scanner stops reporting a section the docs promise" "$WORK/m14.py" LoaderScanDocTest
