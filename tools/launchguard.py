@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import pathlib
 import shlex
 import subprocess
@@ -126,6 +127,7 @@ def program(spec, action):
             + ''.join(f'm=types.ModuleType({name!r}); sys.modules[{name!r}]=m; m.__dict__["__file__"]=os.path.join(_dir,{name!r}+".py"); exec({src!r},m.__dict__)\n' for name,src in sources.items())
             + f'shim_src={shim.read_text()!r}\n'
             + f'os.environ["TLD_ADMIT_SEARCH_DIR"]={broker_dir!r}\n'
+            + _forwarded_size()
             + BROKER_STAGE_SCRIPT
             + 'import sys as _sys\n'
             + 'shim_path=os.path.join(_dir,"launchshim.py")\n'
@@ -134,6 +136,13 @@ def program(spec, action):
             + '_sys.modules["testlaunch"].__dict__["SHIM_PATH"]=shim_path\n'
             + f'try:\n    result=sys.modules["testlaunch"].operate({spec!r}, {action!r})\n    print(json.dumps(result))\n'
             + 'except Exception as exc:\n    print(json.dumps({"guard_error": str(exc) if isinstance(exc, RuntimeError) else "target identity/preflight unavailable: " + type(exc).__name__ + ": " + str(exc)[:200]}))\n    sys.exit(64)\n')
+
+
+def _forwarded_size():
+    """This run's TLD_TEST_SIZE (testdisplay.profile), for the target's guard program too: it writes the game's window
+    size and checks it, so both sides must agree. Only a plain WxH is forwarded."""
+    size = os.environ.get('TLD_TEST_SIZE', '').lower()
+    return f'os.environ["TLD_TEST_SIZE"]={size!r}\n' if re.fullmatch(r'\d{3,4}x\d{3,4}', size) else ''
 
 
 def command(spec, action):
