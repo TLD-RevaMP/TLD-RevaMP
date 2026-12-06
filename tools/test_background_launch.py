@@ -334,7 +334,7 @@ class SafetyTests(unittest.TestCase):
             self.assertEqual([c.args[0] for c in raw.call_args_list],['get UnityEngine.Application.dataPath'])
 
     def test_each_bridge_command_checks_identity_before_mutation(self):
-        b=bench.Bridge.__new__(bench.Bridge); b.spec=self.spec; b.remote=None
+        b=bench.Bridge.__new__(bench.Bridge); b.spec=self.spec; b.remote=None; b._lease_seen=float('-inf')
         b._raw=Mock(side_effect=[{'value':self.spec['game']+'/TheLongDrive_Data'},{'ok':True}])
         with patch.object(launchguard,'run') as check:
             b('set UnityEngine.AudioListener.volume 0')

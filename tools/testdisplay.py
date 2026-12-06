@@ -96,7 +96,12 @@ def profile(name=None):
     name = name or os.environ.get("TLD_TEST_PROFILE") or DEFAULT_PROFILE
     if name not in PROFILES:
         raise ValueError(f"unknown test profile {name!r} (known: {', '.join(sorted(PROFILES))})")
-    return dict(PROFILES[name])
+    pr = dict(PROFILES[name])
+    # TLD_TEST_SIZE=WxH sizes this run's window instead (the OptiPlex bench runs its games at 1280x720)
+    size = os.environ.get("TLD_TEST_SIZE", "").lower().split("x")
+    if len(size) == 2 and all(v.isdigit() and 320 <= int(v) <= 3840 for v in size):
+        pr["width"], pr["height"] = int(size[0]), int(size[1])
+    return pr
 
 
 def settings_for(profile_name=None, graphics=None):

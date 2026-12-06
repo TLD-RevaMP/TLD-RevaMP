@@ -143,7 +143,7 @@ def main():
         mock_live.mkdir(mode=0o700)
 
         systemctl_anchor = '"/usr/bin/systemctl"'
-        assert ADMIT_SOURCE.count(systemctl_anchor) == 5, 'systemctl replacement anchor changed'
+        assert ADMIT_SOURCE.count(systemctl_anchor) == 6, 'systemctl replacement anchor changed'
         live_anchor = "Path(f'/run/user/{os.getuid()}/tld-admission')"
         assert TEST_SOURCE.count(live_anchor) == 1, 'live-state replacement anchor changed'
 

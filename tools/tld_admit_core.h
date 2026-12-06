@@ -53,6 +53,11 @@ typedef struct {
 } AdmitProfileSpec;
 
 const AdmitProfileSpec *admit_profile(AdmitProfile p);
+/* The spec a launch on a machine with this much RAM gets (the small tier's game below 24 GiB; else admit_profile). */
+const AdmitProfileSpec *admit_profile_for(AdmitProfile p, long long mem_total);
+int admit_small_machine(long long mem_total);
+int admit_max_games(long long mem_total);
+long long admit_launch_swap_reserve(long long mem_total);
 AdmitProfile admit_profile_parse(const char *s);
 const char *admit_profile_name(AdmitProfile p);
 

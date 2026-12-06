@@ -28,9 +28,10 @@
 #define WATCHED_FMT "/sys/fs/cgroup/user.slice/user-%lu.slice/user@%lu.service/session.slice/wayland-wm@hyprland.desktop.service"
 #define STATE_MAX 32768
 #define COOLDOWN 60
-/* At most this many test games at once on the machine, every user's and every thread's together (each user may
- * hold as many admission slots). The owner's own game (an install named DevTest, or Steam's copy) is no test game. */
-#define MAX_GAMES 2
+/* At most admit_max_games() test games at once on the machine (two; three on a small-tier machine), every user's and
+ * every thread's together (each user may hold as many admission slots). The owner's own game (an install named
+ * DevTest, or Steam's copy) is no test game. */
+#define MAX_SLOTS 3
 static char runtime_dir[PATH_MAX], admission_lock[PATH_MAX], common_dir[PATH_MAX];
 static volatile sig_atomic_t stopping;
 static int watching;
@@ -205,6 +206,9 @@ static const char *watched(void) {
         snprintf(path, sizeof path, "%s", found);
     return path;
 }
+static void read_gauge(AdmitReading *r);
+/* This machine's RAM (MemTotal), which picks the policy tier; -1 when unreadable (the large tier). */
+static long long machine_mem_total(void) { AdmitReading r; read_gauge(&r); return r.mem_total; }
 static void read_gauge(AdmitReading *r) {
     *r = (AdmitReading){.mem_total=-1, .mem_available=-1, .swap_total=-1, .swap_used=-1,
         .session_anon=-1, .session_swap=-1, .oom_kills=-1, .session_file=-1, .session_shmem=-1,
@@ -464,17 +468,17 @@ static int status_cmd(int as_json, int resume) {
     char unit[192]; int count = find_active(unit, sizeof unit);
     if (count > 0 && strcmp(unit, j.unit)) { job_init(&j); st_copy(j.unit, sizeof j.unit, unit); }
     j.active = count < 0 ? -1 : count > 0;
-    if (count < 0 || count > 2) {
+    if (count < 0 || count > MAX_SLOTS) {
         p.paused = 1; p.kind = "unavailable";
         st_copy(p.reason, sizeof p.reason, count < 0 ? "systemd user manager unavailable; active job unknown" : "more than two active tld-job units; admission unavailable");
     }
     Buf json = {0}, text = {0};
     int ok = publish(&j, &r, &p, policy_state(&p, j.active, "healthy"), &json, &text);
     fputs(as_json ? json.data : text.data, stdout);
-    if (!as_json) printf("test games on this machine: %d (at most %d)\n", machine_games(), MAX_GAMES);
+    if (!as_json) printf("test games on this machine: %d (at most %d)\n", machine_games(), admit_max_games(machine_mem_total()));
     buf_free(&json); buf_free(&text); close(fd);
     if (!watching && (exists("auto-pause") || exists("psi-since"))) ensure_watch();
-    return !ok || count < 0 || count > 2 || (resume && p.paused) ? 75 : 0;
+    return !ok || count < 0 || count > MAX_SLOTS || (resume && p.paused) ? 75 : 0;
 }
 static int pause_cmd(const char *reason) {
     int fd = policy_lock(); if (fd < 0) return 75;
@@ -512,7 +516,7 @@ static int read_limits(Job *j) {
         !field(out,"MemorySwapMax",swap,sizeof swap) || !field(out,"TasksMax",tasks,sizeof tasks) ||
         !field(out,"CPUQuotaPerSecUSec",quota,sizeof quota) || !field(out,"CPUWeight",cpu,sizeof cpu) ||
         !field(out,"IOWeight",io,sizeof io) || !field(out,"Nice",nice,sizeof nice) || !field(out,"OOMPolicy",oom,sizeof oom)) return 0;
-    const AdmitProfileSpec *s = admit_profile(j->profile);
+    const AdmitProfileSpec *s = admit_profile_for(j->profile, machine_mem_total());
     char expected_high[64], expected_max[64], expected_swap[64], expected_nice[32];
     snprintf(expected_high,sizeof expected_high,"%lld",s->high_bytes);
     snprintf(expected_max,sizeof expected_max,"%lld",s->max_bytes);
@@ -589,7 +593,7 @@ static int supervisor(int argc, char **argv) {
     return (int)j.exit_status;
 }
 static void profile_limits(AdmitProfile profile, char *out, size_t n) {
-    const AdmitProfileSpec *s = admit_profile(profile);
+    const AdmitProfileSpec *s = admit_profile_for(profile, machine_mem_total());
     snprintf(out,n,"{\"memoryHigh\":\"%s\",\"memoryMax\":\"%s\",\"memorySwapMax\":\"%s\",\"tasksMax\":\"%s\","
         "\"cpuQuota\":\"%s\",\"cpuWeight\":\"%s\",\"ioWeight\":\"%s\",\"nice\":%u,\"memoryOOMGroup\":true,\"verified\":false}",
         s->memory_high ? s->memory_high : "infinity",s->memory_max,s->memory_swap_max,s->tasks_max,s->cpu_quota,s->cpu_weight,s->io_weight,s->nice);
@@ -669,12 +673,14 @@ static int machine_games(void) {
     }
     return games;
 }
-/* This user's second admission slot: its own lock and state directory beside the first. */
-static int second_slot(int explicit_dir) {
-    char dir[PATH_MAX];
-    if (!join(admission_lock, sizeof admission_lock, common_dir, "admission-2.lock")) return 0;
+/* This user's admission slot k (2 or 3): its own lock and state directory beside the first. A user has as many slots
+ * as the machine allows test games (admit_max_games). */
+static int extra_slot(int k, int explicit_dir) {
+    char dir[PATH_MAX], lock[32], sub[16];
+    snprintf(lock, sizeof lock, "admission-%d.lock", k); snprintf(sub, sizeof sub, "slot-%d", k);
+    if (!join(admission_lock, sizeof admission_lock, common_dir, lock)) return 0;
     if (explicit_dir) return 1;
-    if (!join(dir, sizeof dir, common_dir, "slot-2") || !secure_dir(dir)) return 0;
+    if (!join(dir, sizeof dir, common_dir, sub) || !secure_dir(dir)) return 0;
     strcpy(runtime_dir, dir);
     return 1;
 }
@@ -696,22 +702,28 @@ static int run_cmd(int argc, char **argv) {
     char launch_lock[PATH_MAX];
     int launchfd = join(launch_lock,sizeof launch_lock,common_dir,"launch.lock") ? open_lock(launch_lock,0) : -1;
     if (launchfd < 0) { fputs("tld-admit: another launch is deciding\n",stderr); return 75; }
+    int slots = admit_max_games(machine_mem_total());
+    if (slots > MAX_SLOTS) slots = MAX_SLOTS;
     int lockfd = open_lock(admission_lock,1);
-    if (lockfd < 0 && second_slot(explicit_dir && *explicit_dir)) lockfd = open_lock(admission_lock,1);
-    if (lockfd < 0) { close(launchfd); fputs("tld-admit: both admission slots are held\n",stderr); return 75; }
+    for (int k = 2; lockfd < 0 && k <= slots; k++)
+        if (extra_slot(k, explicit_dir && *explicit_dir)) lockfd = open_lock(admission_lock,1);
+    if (lockfd < 0) { close(launchfd); fputs("tld-admit: every admission slot is held\n",stderr); return 75; }
     int policyfd = policy_lock(); if (policyfd < 0) { close(lockfd); close(launchfd); return 75; }
     char active[192]; int count = find_active(active,sizeof active);
-    if (count < 0 || count >= 2) { close(policyfd); close(lockfd); close(launchfd); fputs("tld-admit: two active jobs or systemd unavailable\n",stderr); return 75; }
+    if (count < 0 || count >= slots) { close(policyfd); close(lockfd); close(launchfd); fputs("tld-admit: every slot has an active job, or systemd unavailable\n",stderr); return 75; }
     int games = p == ADMIT_PROFILE_GAME || p == ADMIT_PROFILE_VR ? machine_games() : 0;
-    if (games < 0 || games >= MAX_GAMES) {
+    AdmitReading r; read_gauge(&r);
+    int max_games = admit_max_games(r.mem_total);
+    if (games < 0 || games >= max_games) {
         close(policyfd); close(lockfd); close(launchfd);
-        fprintf(stderr,"tld-admit: %d test games already run on this machine (at most %d)\n",games,MAX_GAMES); return 75;
+        fprintf(stderr,"tld-admit: %d test games already run on this machine (at most %d)\n",games,max_games); return 75;
     }
-    AdmitReading r; read_gauge(&r); Policy policy = evaluate(&r);
+    Policy policy = evaluate(&r);
+    const AdmitProfileSpec *need = admit_profile_for(p, r.mem_total);
     if (!policy.paused && !admit_launch_ready(&r,p)) {
         policy.paused = 1; policy.kind = "capacity";
         snprintf(policy.reason,sizeof policy.reason,"%s needs %lld GiB MemAvailable and %lld GiB swap free",profile,
-            admit_profile(p)->launch_available / (1024LL*1024*1024), admit_profile(p)->swap_bytes / (1024LL*1024*1024) + 4);
+            need->launch_available / (1024LL*1024*1024), (need->swap_bytes + admit_launch_swap_reserve(r.mem_total)) / (1024LL*1024*1024));
     }
     Job j; job_init(&j); j.profile = p; st_copy(j.name,sizeof j.name,name); j.active = 0;
     Buf json = {0}, text = {0};
@@ -728,7 +740,7 @@ static int run_cmd(int argc, char **argv) {
     int ok = publish(&j,&r,&policy,"starting",&json,&text);
     buf_free(&json); buf_free(&text); close(policyfd);
     if (!ok) { close(lockfd); close(launchfd); return 75; }
-    const AdmitProfileSpec *s = admit_profile(p);
+    const AdmitProfileSpec *s = need;
     /* No shell, environment expansion or systemd specifiers in child arguments. */
     char *args[argc + 64]; int n = 0;
     char unitopt[224], high[96], max[96], swap[96], tasks[96], quota[96], cpu[96], io[96], nice[64], start[32];
@@ -850,7 +862,7 @@ int main(int argc, char **argv) {
     if (argc == 2 && (!strcmp(argv[1],"--help") || !strcmp(argv[1],"-h"))) { usage(stdout); return 0; }
     if (argc == 2 && !strcmp(argv[1],"limits")) {
         for (int p = ADMIT_PROFILE_AGENT; p <= ADMIT_PROFILE_VR; p++) {
-            const AdmitProfileSpec *s = admit_profile((AdmitProfile)p);
+            const AdmitProfileSpec *s = admit_profile_for((AdmitProfile)p, machine_mem_total());
             printf("%s: MemoryHigh=%s MemoryMax=%s MemorySwapMax=%s TasksMax=%s CPUQuota=%s MemoryOOMGroup=yes CPUWeight=%s IOWeight=%s Nice=%u\n",
                 s->name,s->memory_high ? s->memory_high : "infinity",s->memory_max,s->memory_swap_max,s->tasks_max,s->cpu_quota,s->cpu_weight,s->io_weight,s->nice);
         }

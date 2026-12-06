@@ -52,6 +52,29 @@ int main(void) {
         r.swap_used++;
         CHECK(!admit_launch_ready(&r,(AdmitProfile)profile), "one byte below swap launch boundary rejects");
     }
+    /* the small tier (below 24 GiB of RAM, the 16 GB bench): game-sized reservation, scaled thresholds, three games */
+    CHECK(admit_profile_for(ADMIT_PROFILE_GAME, 32*GIB) == g && admit_max_games(32*GIB) == 2 && admit_max_games(-1) == 2 &&
+        admit_launch_swap_reserve(32*GIB) == 4*GIB && !admit_small_machine(24*GIB), "large machines keep every number");
+    const AdmitProfileSpec *gs = admit_profile_for(ADMIT_PROFILE_GAME, 16*GIB);
+    CHECK(gs != g && gs->high_bytes == 5*GIB && gs->max_bytes == 6*GIB && gs->swap_bytes == GIB && gs->launch_available == 5*GIB &&
+        !strcmp(gs->name,"game") && admit_max_games(16*GIB) == 3 && admit_launch_swap_reserve(16*GIB) == 2*GIB &&
+        admit_profile_for(ADMIT_PROFILE_VR, 16*GIB) == v && admit_profile_for(ADMIT_PROFILE_TEST, 16*GIB) == t, "small tier game spec");
+    reading(&r, 5*GIB, 0, 0, 0); r.mem_total = 16*GIB; r.swap_total = 8*GIB; r.swap_used = 5*GIB;
+    CHECK(admit_launch_ready(&r,ADMIT_PROFILE_GAME), "small tier: a second game fits beside one (5 GiB free, 3 GiB swap)");
+    r.mem_available--;
+    CHECK(!admit_launch_ready(&r,ADMIT_PROFILE_GAME), "small tier: one byte below its RAM launch boundary rejects");
+    r.mem_available++; r.swap_used++;
+    CHECK(!admit_launch_ready(&r,ADMIT_PROFILE_GAME), "small tier: one byte below its swap launch boundary rejects");
+    reading(&r, 9*GIB, 0, 4*GIB, GIB); r.mem_total = 16*GIB; r.swap_total = 8*GIB; r.swap_used = GIB;
+    CHECK(!admit_evaluate(&r).threshold_paused && admit_evaluate(&r).recovery_ready, "small tier: one running game is no pressure");
+    r.mem_available = 2*GIB;
+    CHECK(!admit_evaluate(&r).threshold_paused, "small tier: 2 GiB reserve equality");
+    r.mem_available--;
+    CHECK(admit_evaluate(&r).threshold_paused, "small tier: below its RAM reserve pauses");
+    r.mem_available = 3*GIB - 1; r.swap_used = 5*GIB + 1;
+    CHECK(admit_evaluate(&r).threshold_paused, "small tier: anon dominance with little RAM and swap pauses");
+    r.swap_used = 7*GIB + 1;
+    CHECK(admit_evaluate(&r).threshold_paused, "small tier: below 1 GiB swap reserve pauses");
     CHECK(admit_profile_parse("other") == ADMIT_PROFILE_INVALID && !admit_launch_ready(&r,ADMIT_PROFILE_INVALID), "unknown profile rejects");
     reading(&r,6*GIB,0,28*GIB,30*GIB);
     CHECK(!admit_evaluate(&r).threshold_paused, "6 GiB reserve equality, large anon/swap alone do not pause");

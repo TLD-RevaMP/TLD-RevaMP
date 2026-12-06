@@ -29,6 +29,25 @@ static const AdmitProfileSpec VR = {
     10 * GIB, 12 * GIB, 4 * GIB, 26 * GIB, "3s"
 };
 
+/* A machine with less RAM than this (the 16 GB test bench, which runs nothing but test games and a GPU-leased LLM
+ * that stops while they run) gets the small tier: its pressure thresholds scale down, a game reserves what one test
+ * game really uses there (about 4.5 GB at 720p with low graphics) instead of a 10 GB cap, and up to three test games
+ * may run at once. Larger machines keep every number as it was. */
+#define SMALL_MACHINE (24 * GIB)
+static const AdmitProfileSpec GAME_SMALL = {
+    "game", "5G", "6G", "1G", "512", "300%", "100", "100", 0, 1,
+    5 * GIB, 6 * GIB, GIB, 5 * GIB, "3s"
+};
+
+int admit_small_machine(long long mem_total) { return mem_total > 0 && mem_total < SMALL_MACHINE; }
+int admit_max_games(long long mem_total) { return admit_small_machine(mem_total) ? 3 : 2; }
+long long admit_launch_swap_reserve(long long mem_total) { return admit_small_machine(mem_total) ? 2 * GIB : 4 * GIB; }
+
+const AdmitProfileSpec *admit_profile_for(AdmitProfile p, long long mem_total) {
+    if (p == ADMIT_PROFILE_GAME && admit_small_machine(mem_total)) return &GAME_SMALL;
+    return admit_profile(p);
+}
+
 const AdmitProfileSpec *admit_profile(AdmitProfile p) {
     if (p == ADMIT_PROFILE_AGENT) return &AGENT;
     if (p == ADMIT_PROFILE_TEST) return &TEST;
@@ -103,21 +122,23 @@ AdmitDecision admit_evaluate(const AdmitReading *r) {
         return d;
     }
     d.all_reading_ok = 1;
+    int small = admit_small_machine(r->mem_total);
     long long free_swap = r->swap_total - r->swap_used;
-    long long stop_swap = r->swap_total / 20; /* 5%, minimum 2 GiB */
+    long long stop_swap = r->swap_total / 20; /* 5%, minimum 2 GiB (small tier 1 GiB) */
     long long resume_swap = r->swap_total / 10;
-    if (stop_swap < 2 * GIB) stop_swap = 2 * GIB;
-    if (resume_swap < 4 * GIB) resume_swap = 4 * GIB;
+    if (stop_swap < (small ? GIB : 2 * GIB)) stop_swap = small ? GIB : 2 * GIB;
+    if (resume_swap < (small ? 2 * GIB : 4 * GIB)) resume_swap = small ? 2 * GIB : 4 * GIB;
     long long some = r->psi_some > r->session_psi_some ? r->psi_some : r->session_psi_some;
     long long full = r->psi_full > r->session_psi_full ? r->psi_full : r->session_psi_full;
     /* file includes shmem: never treat shared anonymous pages as reclaimable cache.
      * This corroborating signal alone cannot pause on a large resident session. */
     int working_set_risk = r->session_anon >= r->session_file - r->session_shmem &&
-        r->session_swap > 0 && r->mem_available < 10 * GIB && free_swap < 8 * GIB;
-    if (r->mem_available < 6 * GIB)
-        snprintf(d.reason, sizeof d.reason, "MemAvailable below 6 GiB reserve");
+        r->session_swap > 0 &&
+        (small ? r->mem_available < 3 * GIB && free_swap < 3 * GIB : r->mem_available < 10 * GIB && free_swap < 8 * GIB);
+    if (small ? r->mem_available < 2 * GIB : r->mem_available < 6 * GIB)
+        snprintf(d.reason, sizeof d.reason, small ? "MemAvailable below 2 GiB reserve" : "MemAvailable below 6 GiB reserve");
     else if (free_swap < stop_swap)
-        snprintf(d.reason, sizeof d.reason, "remaining swap below 2 GiB / 5%% reserve");
+        snprintf(d.reason, sizeof d.reason, small ? "remaining swap below 1 GiB / 5%% reserve" : "remaining swap below 2 GiB / 5%% reserve");
     else if (working_set_risk)
         snprintf(d.reason, sizeof d.reason, "session anon dominates cache with low memory and remaining swap");
     else if (some >= 2500 || full >= 1000)
@@ -125,19 +146,19 @@ AdmitDecision admit_evaluate(const AdmitReading *r) {
     d.threshold_paused = d.reason[0] != 0;
     d.psi_pending = !d.threshold_paused && (some >= 1000 || full >= 200);
     if (d.psi_pending) snprintf(d.reason, sizeof d.reason, "memory PSI elevated; 5 second debounce (admission held)");
-    d.recovery_ready = !d.threshold_paused && !d.psi_pending && r->mem_available >= 8 * GIB &&
+    d.recovery_ready = !d.threshold_paused && !d.psi_pending && (small ? r->mem_available >= 3 * GIB : r->mem_available >= 8 * GIB) &&
         free_swap >= resume_swap && some < 500 && full < 100;
     return d;
 }
 
 int admit_launch_ready(const AdmitReading *r, AdmitProfile profile) {
-    const AdmitProfileSpec *s = admit_profile(profile);
+    const AdmitProfileSpec *s = r ? admit_profile_for(profile, r->mem_total) : NULL;
     AdmitDecision d = admit_evaluate(r);
     /* Reserve RAM cap plus swap cap up front: zram may compress poorly.
      * VR additionally leaves 10 GiB for compositor/encoder and other processes. */
     return s && d.all_reading_ok && !d.threshold_paused && !d.psi_pending &&
         r->mem_available >= s->launch_available &&
-        r->swap_total - r->swap_used >= s->swap_bytes + 4 * GIB;
+        r->swap_total - r->swap_used >= s->swap_bytes + admit_launch_swap_reserve(r->mem_total);
 }
 
 int admit_auto_resume_ready(const AdmitReading *r, long long healthy_since_epoch, long long now_epoch,
