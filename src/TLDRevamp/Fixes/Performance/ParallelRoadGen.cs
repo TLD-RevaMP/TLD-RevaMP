@@ -312,8 +312,9 @@ namespace TLDRevamp.Fixes
             throw new NotImplementedException("a reverse patch: replaced at runtime");
         }
 
-        // Height(p) is Height(p, null, null)
-        public static double Height(terrainGenSettings ts, Vector3d p) => AsyncTerrain.Height(ts, p, null, null);
+        // Height(p) is Height(p, null, null); with an add-on landscape it is the road's own layer (WorldGen.AddonTerrain)
+        public static double Height(terrainGenSettings ts, Vector3d p) =>
+            WorldGen.AddonTerrain.Active && WorldGen.AddonTerrain.TryRoadHeight(ts, p, out double road) ? road : AsyncTerrain.Height(ts, p, null, null);
 
         public static string Stats =>
             "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"batches\":" + Batches + ",\"roadsBatched\":" + RoadsBatched +
