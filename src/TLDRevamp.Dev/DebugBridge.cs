@@ -763,6 +763,53 @@ namespace TLDRevamp
                            ",\"grassObjects\":" + gos + ",\"grassObjectsOn\":" + gosOn + ",\"grassMats\":" + mats + ",\"grassMatsOn\":" + matsOn +
                            ",\"grassNamedRenderers\":" + named + ",\"grassNamedOn\":" + namedOn + ",\"grassCam\":" + (cam ? "true" : "false") + ",\"layers\":[" + string.Join(",", gens) + "],\"sets\":[" + string.Join(",", gsets.OrderByDescending(kv => kv.Value).Take(12).Select(kv => Json.Str(kv.Value + "x " + kv.Key))) + "],\"names\":[" + string.Join(",", gnames.OrderByDescending(kv => kv.Value).Take(15).Select(kv => Json.Str(kv.Value + "x " + kv.Key))) + "]}";
                 }
+                case "grassfind": {
+                    // the nearest place (200 m rings, out to 30 km) whose biome is pure grass there and 150 m around, where
+                    // the terrain draws the grass material: its Unity position on the ground, for `teleport`
+                    var gmap = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+                    var gpl = mainscript.s != null ? mainscript.s.player : null;
+                    if (gmap == null || gmap.terrainGen == null || gmap.terrainGen.Count == 0 || gpl == null) return "{\"error\":\"not in game\"}";
+                    var gset = gmap.terrainGen[0].setting;
+                    var g0 = mainscript.GlobalFromUnityPos(gpl.transform.position);
+                    System.Func<double, double, bool> green = (x, z) => { var c = gset.Biome(new Vector3d(x, 0, z)); return c.r == 0f && c.g == 1f && c.b == 0f && c.a == 1f; };
+                    for (int ring = 1; ring <= 150; ring++)
+                    {
+                        int steps = 8 * ring;
+                        for (int k = 0; k < steps; k++)
+                        {
+                            double ang = 2 * Math.PI * k / steps, fx = g0.x + ring * 200.0 * Math.Cos(ang), fz = g0.z + ring * 200.0 * Math.Sin(ang);
+                            if (!green(fx, fz) || !green(fx + 150, fz) || !green(fx - 150, fz) || !green(fx, fz + 150) || !green(fx, fz - 150)) continue;
+                            var fy = gset.Height(new Vector3d(fx, 0, fz));
+                            var u = mainscript.UnityPosFromGlobal(new Vector3d(fx, fy, fz));
+                            return "{\"distance\":" + (ring * 200) + ",\"unity\":[" + u.x.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "," +
+                                   (u.y + 2f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "," + u.z.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "]}";
+                        }
+                    }
+                    return "{\"error\":\"no pure grass within 30 km\"}";
+                }
+                case "gfxtoggles": {
+                    // the Graphics tab's toggles as a player sees them: index (what settingsscript reads), the label next to
+                    // it, on/off, clickable, and which other toggles it greys out (childToggles)
+                    var st2 = settingsscript.s;
+                    if (st2 == null || st2.tabGraphics == null || st2.tabGraphics.toggles == null) return "{\"error\":\"no graphics tab\"}";
+                    var tg = st2.tabGraphics.toggles; var rows = new System.Collections.Generic.List<string>();
+                    for (int i = 0; i < tg.Length; i++)
+                    {
+                        var t = tg[i]; if (t == null) { rows.Add("{\"i\":" + i + ",\"missing\":true}"); continue; }
+                        var root = t.transform.parent != null ? t.transform.parent : t.transform;
+                        var texts = new System.Collections.Generic.List<string>();
+                        foreach (var c in root.GetComponentsInChildren<UnityEngine.UI.Text>(true))
+                            if (c != null && !string.IsNullOrEmpty(c.text) && texts.Count < 4 && !texts.Contains(c.text)) texts.Add(c.text);
+                        foreach (var c in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                            if (c != null && !string.IsNullOrEmpty(c.text) && texts.Count < 4 && !texts.Contains(c.text)) texts.Add(c.text);
+                        var kids = new System.Collections.Generic.List<int>();
+                        if (t.childToggles != null) foreach (var k in t.childToggles) kids.Add(System.Array.IndexOf(tg, k));
+                        rows.Add("{\"i\":" + i + ",\"go\":" + Json.Str(t.name) + ",\"parent\":" + Json.Str(root.name) + ",\"label\":" + Json.Str(string.Join(" | ", texts)) +
+                                 ",\"on\":" + (t.toggle != null && t.toggle.isOn ? "true" : "false") + ",\"clickable\":" + (t.toggle != null && t.toggle.interactable && t.toggle.IsActive() ? "true" : "false") +
+                                 ",\"children\":[" + string.Join(",", kids) + "]}");
+                    }
+                    return "{\"bgrass\":" + (st2.S.BGrass ? "true" : "false") + ",\"toggles\":[" + string.Join(",", rows) + "]}";
+                }
                 case "odometer": {
                     // the nearest car's counters (odometer "kilometerszamlalo", trip "napiszamlalo"): `odometer` lists them,
                     // `odometer set <km>` sets the odometer (Fixes.OdometerSave: the game saved them empty)

@@ -114,6 +114,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.MirrorThrottle.Enabled", Kind.Config, "false: car mirrors refresh every frame."),
             ("TLDRevamp.Fixes.MirrorThrottle.EveryN", Kind.Config, "Other values tune every n for MirrorThrottle."),
             ("TLDRevamp.Fixes.MirrorThrottle.NoShadows", Kind.Config, "true: enables no shadows in MirrorThrottle."),
+            ("TLDRevamp.Fixes.TerrainGrassOff.Enabled", Kind.Test, "false: with the Grass setting off, grassland terrain still draws its grass (before 2026-12-06)."),
             ("TLDRevamp.Fixes.OdometerSave.Enabled", Kind.Test, "false: a car's odometer and trip meter are saved empty and come back at 0 after every load (before 2026-12-06)."),
             ("TLDRevamp.Fixes.ObjGenFast.Enabled", Kind.Config, "false: scenery generation uses the game's original grid/random work."),
             ("TLDRevamp.Fixes.ObjGenFast.Verify", Kind.OptIn, "true: runs the ObjGenFast verification/comparison path in addition to normal work."),
