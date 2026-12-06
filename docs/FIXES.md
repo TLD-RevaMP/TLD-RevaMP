@@ -37,6 +37,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads (hitched trailers blew apart) |
 | [LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs) | The player fell through ground that was still being made on load |
 | [MissingTrailerSlot](../src/TLDRevamp/Fixes/GameBugs/MissingTrailerSlot.cs) | A trailer saved on a removed mod's hitch was welded to the car |
+| [OdometerSave](../src/TLDRevamp/Fixes/GameBugs/OdometerSave.cs) | A car's odometer and trip meter were saved empty and read 0 after every load |
 | [PendingBuildings](../src/TLDRevamp/Fixes/GameBugs/PendingBuildings.cs) | Is a building still to come here (for UnfreezeOnGround) |
 | [PlaceWithParts](../src/TLDRevamp/Fixes/GameBugs/PlaceWithParts.cs) | A car placed from the far store came back without parts stored elsewhere |
 | [PoiItemsStore](../src/TLDRevamp/Fixes/GameBugs/PoiItemsStore.cs) | Items in a building's sockets were destroyed unsaved when the building streamed out |

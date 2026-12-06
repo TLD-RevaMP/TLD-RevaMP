@@ -699,6 +699,104 @@ namespace TLDRevamp
                         default: if (TryRegistered("net " + na[0], arg, out var contributed)) return contributed; return "{\"error\":\"net pair <count> <size> [loopback] | status | stats | meter [reset|show|hide|panel] | items [show|hide|labels] | log [n] | stop\"}";
                     }
                 }
+                case "grass": {
+                    // the game's Grass setting and what it reaches: `grass` reports, `grass on|off` flips the Graphics tab's
+                    // Grass toggle and saves the settings, as a player does
+                    var st = settingsscript.s;
+                    if (st == null) return "{\"error\":\"no settings\"}";
+                    var ga = arg.Trim();
+                    if (ga == "on" || ga == "off") { st.tabGraphics.toggles[8].toggle.isOn = ga == "on"; st.SaveSettings(); }
+                    var gnames = new System.Collections.Generic.Dictionary<string, int>();
+                    int tiles = 0, grassTiles = 0, gos = 0, gosOn = 0, mats = 0, matsOn = 0, named = 0, namedOn = 0;
+                    foreach (var tile in UnityEngine.Object.FindObjectsOfType<newTerrainTileScript>())
+                    {
+                        tiles++;
+                        var mr = tile.mr;
+                        if (mr != null && tile.grassMaterial != null && System.Array.IndexOf(mr.sharedMaterials, tile.grassMaterial) >= 0) grassTiles++;
+                    }
+                    var ms = mainscript.s;
+                    if (ms != null && ms.Grasss != null) foreach (var g in ms.Grasss) if (g != null) { gos++; if (g.activeInHierarchy) gosOn++; }
+                    if (ms != null && ms.GrassMaterialRemoveList != null)
+                        foreach (var gm in ms.GrassMaterialRemoveList)
+                            if (gm != null && gm.R != null) { mats++; if (ms.MsGrassOn != null && ms.MsGrassOn.Length > 0 && System.Array.IndexOf(gm.R.sharedMaterials, ms.MsGrassOn[ms.MsGrassOn.Length - 1]) >= 0) matsOn++; }
+                    foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                        if (r.name.IndexOf("grass", System.StringComparison.OrdinalIgnoreCase) >= 0 || (r.sharedMaterial != null && r.sharedMaterial.name.IndexOf("grass", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            named++; if (r.enabled && r.gameObject.activeInHierarchy) namedOn++;
+                            var key = r.name + " [" + (r.sharedMaterial != null ? r.sharedMaterial.name : "") + "|" + (r.transform.parent != null ? r.transform.parent.name : "") + "]";
+                            gnames[key] = gnames.TryGetValue(key, out var gn) ? gn + 1 : 1;
+                        }
+                    // every material set that has a grass material anywhere in it (once each): submeshes, material:shader
+                    var gsets = new System.Collections.Generic.Dictionary<string, int>();
+                    foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                    {
+                        var sm = r.sharedMaterials; bool any = false;
+                        foreach (var m in sm) if (m != null && m.name.IndexOf("grass", System.StringComparison.OrdinalIgnoreCase) >= 0) any = true;
+                        if (!any || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                        var mf = r.GetComponent<MeshFilter>(); var smr0 = r as SkinnedMeshRenderer;
+                        var mesh = mf != null ? mf.sharedMesh : smr0 != null ? smr0.sharedMesh : null;
+                        var key = r.GetType().Name + " sub" + (mesh != null ? mesh.subMeshCount : -1) + " layer" + r.gameObject.layer + ": " +
+                                  string.Join(", ", sm.Select(m => m == null ? "null" : m.name + ":" + (m.shader != null ? m.shader.name : "")));
+                        gsets[key] = gsets.TryGetValue(key, out var gc) ? gc + 1 : 1;
+                    }
+                    // each terrain layer: its own material or none, a grass material, and its tiles drawn with grass alone
+                    var gens = new System.Collections.Generic.List<string>();
+                    var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+                    if (map != null && map.terrainGen != null)
+                        foreach (var tg in map.terrainGen)
+                        {
+                            if (tg == null) continue;
+                            int tt = 0, onlyGrass = 0, withGrass = 0;
+                            if (tg.terrains != null)
+                                foreach (var tkv in tg.terrains)
+                                {
+                                    var tl = tkv.Value; if (tl == null || tl.mr == null) continue; tt++;
+                                    var sm = tl.mr.sharedMaterials;
+                                    if (tl.grassMaterial != null && System.Array.IndexOf(sm, tl.grassMaterial) >= 0) { withGrass++; if (sm.Length == 1) onlyGrass++; }
+                                }
+                            gens.Add("{\"name\":" + Json.Str(tg.terrainName) + ",\"material\":" + Json.Str(tg.material != null ? tg.material.name : "") +
+                                     ",\"grassMaterial\":" + Json.Str(tg.useGrassMaterial && tg.grassMaterial != null ? tg.grassMaterial.name : "") +
+                                     ",\"tiles\":" + tt + ",\"withGrass\":" + withGrass + ",\"grassOnly\":" + onlyGrass + "}");
+                        }
+                    bool cam = ms != null && ms.grassCam != null && ms.grassCam.gameObject.activeInHierarchy;
+                    return "{\"setting\":" + (st.S.BGrass ? "true" : "false") + ",\"tiles\":" + tiles + ",\"grassTiles\":" + grassTiles +
+                           ",\"grassObjects\":" + gos + ",\"grassObjectsOn\":" + gosOn + ",\"grassMats\":" + mats + ",\"grassMatsOn\":" + matsOn +
+                           ",\"grassNamedRenderers\":" + named + ",\"grassNamedOn\":" + namedOn + ",\"grassCam\":" + (cam ? "true" : "false") + ",\"layers\":[" + string.Join(",", gens) + "],\"sets\":[" + string.Join(",", gsets.OrderByDescending(kv => kv.Value).Take(12).Select(kv => Json.Str(kv.Value + "x " + kv.Key))) + "],\"names\":[" + string.Join(",", gnames.OrderByDescending(kv => kv.Value).Take(15).Select(kv => Json.Str(kv.Value + "x " + kv.Key))) + "]}";
+                }
+                case "odometer": {
+                    // the nearest car's counters (odometer "kilometerszamlalo", trip "napiszamlalo"): `odometer` lists them,
+                    // `odometer set <km>` sets the odometer (Fixes.OdometerSave: the game saved them empty)
+                    // the nearest car that has a counter (a bike has none)
+                    tosaveitemscript oc = null; float obd = float.MaxValue;
+                    var opp = mainscript.s != null && mainscript.s.player != null ? mainscript.s.player.transform.position : Vector3.zero;
+                    if (savedatascript.s != null)
+                        foreach (var it in savedatascript.s.items.Values)
+                        {
+                            if (it == null || it.car == null || it.transform.parent != null) continue;
+                            bool has = false;
+                            foreach (var m in it.GetComponentsInChildren<meterscript>(true)) if (m.szamlapok != null && m.szamlapok.Count > 0) { has = true; break; }
+                            float od = (it.transform.position - opp).sqrMagnitude;
+                            if (has && od < obd) { obd = od; oc = it; }
+                        }
+                    if (oc == null) return "{\"error\":\"no car with an odometer\"}";
+                    var oa = arg.Trim().Split(' ');
+                    bool oset = oa.Length > 1 && oa[0] == "set";
+                    float okm = oset ? float.Parse(oa[1], System.Globalization.CultureInfo.InvariantCulture) : 0f;
+                    var orows = new System.Collections.Generic.List<string>();
+                    foreach (var m in oc.GetComponentsInChildren<meterscript>(true))
+                    {
+                        var ow = m.GetComponentInParent<tosaveitemscript>();
+                        orows.Add("{\"meterOn\":" + Json.Str(ow != null ? ow.name : "") + ",\"ownerId\":" + (ow != null ? ow.idInSave : 0) + ",\"ownersMeter\":" + (ow != null && ow.meter == m ? "true" : "false") + "}");
+                        if (m.szamlapok == null) continue;
+                        foreach (var c in m.szamlapok)
+                        {
+                            if (c == null) continue;
+                            if (oset && c.tipus == "kilometerszamlalo") { c.value = okm; if (c.forgo != null) c.forgo.Upd(c.value); }
+                            orows.Add("{\"tipus\":" + Json.Str(c.tipus) + ",\"value\":" + c.value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + "}");
+                        }
+                    }
+                    return "{\"car\":" + Json.Str(oc.name) + ",\"id\":" + oc.idInSave + ",\"counters\":[" + string.Join(",", orows) + "]}";
+                }
                 case "handbrake": {
                     var pl = mainscript.s != null ? mainscript.s.player : null;
                     var car = pl != null ? pl.Car : null;
