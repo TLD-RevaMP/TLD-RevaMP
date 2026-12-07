@@ -32,6 +32,9 @@ change, before this rule.
   LoaderModsMustMatch count, and only those and the catalog's plugins are sent). The joiner's prompt downloads only
   from the stated sources, never from the host; a file with no source is named (path, version, size, hash) for the
   joiner to get from the host
+- Welcome ends with the host's add-on landscape after the terrain mode byte: str, the id of `TerrainApi.Current` (""
+  for none). A joiner takes it before the host's world loads here (`TerrainApi.HostSource`), so an add-on terrain's world
+  is the host's
 
 ## 64
 

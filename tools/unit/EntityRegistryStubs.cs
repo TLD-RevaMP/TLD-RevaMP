@@ -202,6 +202,7 @@ namespace TLDRevamp
     static class TelemetryHooks { public static void DrainSaves() => RegistryFakes.Trace.Add("drain-saves"); }
     static class TestSafety { public static bool InHostWorld; }
     namespace WorldGen { static class TerrainHooks { public static void ClearHost() => RegistryFakes.Trace.Add("terrain-clear-host"); } }
+    namespace Multiplayer { static class TerrainApi { public static void ClearHost() => RegistryFakes.Trace.Add("terrainapi-clear-host"); } }
     namespace Fixes { static class VrContractBridge { public static void SanitizeReconnect() => RegistryFakes.Trace.Add("vr-reset"); } static class TerrainHorizon { public static void RestoreFarMeshes() => RegistryFakes.Trace.Add("horizon-restore"); } }
 }
 namespace TLDRevamp.Net

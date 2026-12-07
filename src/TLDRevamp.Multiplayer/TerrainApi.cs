@@ -44,8 +44,8 @@ namespace TLDRevamp.Multiplayer
     /// Landscapes from add-on mods (TerrainSource). Register at startup; the new-game Terrain dropdown then offers it.
     /// The add-on decides which world uses it: call Use before the map starts generating (a prefix on
     /// mapSettingScript.FStart with HarmonyPriority.First, so it runs before TLD Revamp's), with the source for a new
-    /// game picked on the dropdown (ChosenForNewGame), a loaded save of such a world, or a host's world of it; Use(null)
-    /// otherwise. TLD Revamp then routes the game's terrain to it for that world.
+    /// game picked on the dropdown (ChosenForNewGame), a loaded save of such a world, or a host's world of it
+    /// (HostSource, which comes first); Use(null) otherwise. TLD Revamp then routes the game's terrain to it for that world.
     public static class TerrainApi
     {
         static readonly List<TerrainSource> _sources = new List<TerrainSource>();
@@ -70,6 +70,14 @@ namespace TLDRevamp.Multiplayer
             if (source != null && !_sources.Contains(source)) throw new ArgumentException("register the terrain source first");
             Current = source;
         }
+
+        /// Joining someone: the landscape of the host's world, from the join handshake, set before the host's world
+        /// starts loading here (the session's mod settings only come once it stands). Its source's Id; "" = the game's
+        /// own terrain or a TLD Revamp mode; null = not joining anyone, or a host that sends none (an older TLD Revamp).
+        public static string HostSource { get; private set; }
+
+        internal static void TakeHost(string id) => HostSource = id;
+        internal static void ClearHost() => HostSource = null;
 
         /// TLD Revamp's dropdown: which source (if any) is picked for the next new game.
         public static void Choose(TerrainSource source)
