@@ -175,6 +175,9 @@ namespace TLDRevamp.Net
             bool wasHost = Server != null;
             DevHooks.SessionStopped?.Invoke();
             if (Client != null) { TestSafety.InHostWorld = false; GameMode.RestoreOwn(); }   // leaving the host's world: the player's own saving rules and game mode again (a test's block stays)
+            // and the player's own terrain for the next world: the host's mode was only for its world
+            // (ClearHost was documented as called here but never was: a later own new game kept the host's mode)
+            if (Client != null) WorldGen.TerrainHooks.ClearHost();
             if (Client != null) { try { if (!fromSceneLoad) PlayerSave.ClientLeaving(); Client.Leave(); } catch (Exception e) { Plugin.Log.LogWarning("player save on leave: " + e.Message); } }
             if (Server != null) { try { var ps = new List<Session.Player>(); Server.Players(ps); PlayerSave.ServerStopping(ps); } catch (Exception e) { Plugin.Log.LogWarning("player save on stop: " + e.Message); } }
             Client?.Dispose(); Client = null;
