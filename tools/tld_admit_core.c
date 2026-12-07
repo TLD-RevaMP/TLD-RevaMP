@@ -30,13 +30,15 @@ static const AdmitProfileSpec VR = {
 };
 
 /* A machine with less RAM than this (the 16 GB test bench, which runs nothing but test games and a GPU-leased LLM
- * that stops while they run) gets the small tier: its pressure thresholds scale down, a game reserves what one test
- * game really uses there (about 4.5 GB at 720p with low graphics) instead of a 10 GB cap, and up to three test games
- * may run at once. Larger machines keep every number as it was. */
+ * that stops while they run) gets the small tier: its pressure thresholds scale down, a game is capped at 7 GiB (8 GiB
+ * hard) instead of 8/10 GiB, and up to three test games may run at once. A launch still needs 5 GiB free, what one
+ * light test game uses there (about 4.5 GB at 720p with low graphics), so a game that has grown keeps the next one
+ * out. Larger machines keep every number as it was. 2026-12-07: the first caps, 5/6 GiB with 1 GiB swap, throttled
+ * a lone 1440p highest-settings game (5.6 GB anon + 1.35 GB swap, memory PSI full ~18 %). */
 #define SMALL_MACHINE (24 * GIB)
 static const AdmitProfileSpec GAME_SMALL = {
-    "game", "5G", "6G", "1G", "512", "300%", "100", "100", 0, 1,
-    5 * GIB, 6 * GIB, GIB, 5 * GIB, "3s"
+    "game", "7G", "8G", "2G", "512", "300%", "100", "100", 0, 1,
+    7 * GIB, 8 * GIB, 2 * GIB, 5 * GIB, "3s"
 };
 
 int admit_small_machine(long long mem_total) { return mem_total > 0 && mem_total < SMALL_MACHINE; }

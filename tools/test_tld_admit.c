@@ -56,11 +56,11 @@ int main(void) {
     CHECK(admit_profile_for(ADMIT_PROFILE_GAME, 32*GIB) == g && admit_max_games(32*GIB) == 2 && admit_max_games(-1) == 2 &&
         admit_launch_swap_reserve(32*GIB) == 4*GIB && !admit_small_machine(24*GIB), "large machines keep every number");
     const AdmitProfileSpec *gs = admit_profile_for(ADMIT_PROFILE_GAME, 16*GIB);
-    CHECK(gs != g && gs->high_bytes == 5*GIB && gs->max_bytes == 6*GIB && gs->swap_bytes == GIB && gs->launch_available == 5*GIB &&
+    CHECK(gs != g && gs->high_bytes == 7*GIB && gs->max_bytes == 8*GIB && gs->swap_bytes == 2*GIB && gs->launch_available == 5*GIB &&
         !strcmp(gs->name,"game") && admit_max_games(16*GIB) == 3 && admit_launch_swap_reserve(16*GIB) == 2*GIB &&
         admit_profile_for(ADMIT_PROFILE_VR, 16*GIB) == v && admit_profile_for(ADMIT_PROFILE_TEST, 16*GIB) == t, "small tier game spec");
-    reading(&r, 5*GIB, 0, 0, 0); r.mem_total = 16*GIB; r.swap_total = 8*GIB; r.swap_used = 5*GIB;
-    CHECK(admit_launch_ready(&r,ADMIT_PROFILE_GAME), "small tier: a second game fits beside one (5 GiB free, 3 GiB swap)");
+    reading(&r, 5*GIB, 0, 0, 0); r.mem_total = 16*GIB; r.swap_total = 8*GIB; r.swap_used = 4*GIB;
+    CHECK(admit_launch_ready(&r,ADMIT_PROFILE_GAME), "small tier: a second game fits beside one (5 GiB free, 4 GiB swap)");
     r.mem_available--;
     CHECK(!admit_launch_ready(&r,ADMIT_PROFILE_GAME), "small tier: one byte below its RAM launch boundary rejects");
     r.mem_available++; r.swap_used++;
