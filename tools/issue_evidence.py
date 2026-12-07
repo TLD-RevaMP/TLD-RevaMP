@@ -163,7 +163,7 @@ GATES = {
         {"id": "overlay", "kind": "file", "path": "src/TLDRevamp/Overlay.cs", "state": "either",
          "note": "the mark is drawn independently of the performance overlay"},
         {"id": "setting", "kind": "file", "path": "src/TLDRevamp/RevampSettings.cs", "state": "either",
-         "note": "the toggle under Settings -> Revamp -> Branding"},
+         "note": "the toggle under Settings -> Revamp -> Filmmaking"},
         {"id": "screenshot", "kind": "manual", "note": "a screenshot with the mark on and one with it off"},
     ],
     41: [

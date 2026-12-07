@@ -340,12 +340,13 @@ zip, writes `INSTALL.txt` with the version, ships the third-party licence texts,
 contains configs, logs, third-party mods, or personal strings in the DLLs.
 
 Releases for players are the **player edition** (`-p:RevampEdition=player`, `src/TLDRevamp/PlayerEdition.cs`): the same
-code with the developer things off. Settings → Revamp has no Debugging or Branding section, the developer keys are
-hidden and ignored (their bindings stay in the cfg; the game's own F1 developer menu stays), every debug overlay and
-the WIP mark are off (the performance overlay starts hidden; Page Up shows it), marks and reports are never shared
+code with the developer things off. Settings → Revamp has no Debugging section, the developer keys are
+hidden and ignored (their bindings stay in the cfg; the game's own F1 developer menu stays), every debug overlay is
+off (the performance overlay starts hidden; Page Up shows it), marks and reports are never shared
 with other players, the background health, item and part watches don't run, and the config's debug bridge is ignored
 (only an explicit `-tldbridge` on the command line starts it, for the test tools). `tools/package.sh` and
-`tools/previewrelease.py` build it; `tools/build.sh` and `tools/devrelease.py` build the full dev edition.
+`tools/previewrelease.py` build it. The "TLD RevaMP <version> · WIP" mark stays on in it, as in a dev build, so shared
+footage shows the game runs RevaMP (Settings → Revamp → Filmmaking turns it off); `tools/build.sh` and `tools/devrelease.py` build the full dev edition.
 
 Other build and release steps:
 

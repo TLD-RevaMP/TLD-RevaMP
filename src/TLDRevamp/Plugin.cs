@@ -134,6 +134,11 @@ namespace TLDRevamp
             Telemetry = new Telemetry();
             SessionLog.Install();
             Overlay = new Overlay(Telemetry);
+            // The "TLD RevaMP <version> · WIP" mark, on in every build (Volkan 2026-12-07: footage must show it is RevaMP)
+            ShowWipMark = Config.Bind("Branding", "ShowWipMark", true,
+                "Draw the TLD RevaMP <version> · WIP mark in the bottom-right corner. Also Settings → Revamp → Filmmaking.");
+            Overlay.ShowWip = ShowWipMark.Value;
+            ShowWipMark.SettingChanged += (_, __) => { if (Plugin.Instance?.Overlay != null) Plugin.Instance.Overlay.ShowWip = ShowWipMark.Value; };
             // The cinematic camera (issue #36): a separate camera for filming. Unbound by default, so it never
             // steals a key the game or the player uses; set it in BepInEx/config/tldrevamp.core.cfg.
             KeyCinematic = Config.Bind("Keys", "CinematicCamera", new BepInEx.Configuration.KeyboardShortcut(KeyCode.None),
@@ -372,6 +377,7 @@ namespace TLDRevamp
             if (!_loggedGui) { _loggedGui = true; Plugin.Log.LogInfo("Runner: first OnGUI"); }
             if (Net.JoinLoading.Showing) { Net.JoinLoading.Draw(); return; }
             Plugin.Instance.Overlay.Draw();
+            if (Plugin.Instance.Overlay.ShowWip && Event.current.type == EventType.Repaint) WipMark.Draw();
             // The cinematic camera's status and help: its own pass, so they stay visible when the performance
             // overlay is hidden (a filmmaker turns the overlay off to get a clean frame). GUI calls belong here, in
             // OnGUI: from Update they threw every frame the camera was on and cut short the rest of Update (the

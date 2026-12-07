@@ -58,10 +58,6 @@ namespace TLDRevamp
             DevHooks.BridgeStopped = () => _bridge?.Stop();
             DevHooks.TestToolsActive = () => BridgeEnabled;
 
-            ShowWipMark = Config.Bind("Branding", "ShowWipMark", true,
-                "Draw the TLD RevaMP <version> · WIP mark in the bottom-right corner. It is also configurable under Settings → Revamp → Branding.");
-            Plugin.Instance.Overlay.ShowWip = ShowWipMark.Value;
-            ShowWipMark.SettingChanged += (_, __) => { if (Plugin.Instance.Overlay != null) Plugin.Instance.Overlay.ShowWip = ShowWipMark.Value; };
             KeyItemTraffic = Config.Bind("Keys", "ItemTraffic", new BepInEx.Configuration.KeyboardShortcut(KeyCode.Insert),
                 "Shows or hides each object's network traffic (an arrow and a rate over it; also Settings → Revamp → Debugging).");
             KeyDebugLayout = Config.Bind("Keys", "DebugLayout", new BepInEx.Configuration.KeyboardShortcut(KeyCode.RightShift),

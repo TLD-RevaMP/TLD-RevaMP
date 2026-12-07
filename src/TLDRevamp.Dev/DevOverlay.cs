@@ -43,7 +43,6 @@ namespace TLDRevamp
         {
             Notice.Draw(DebugLayout.Notice, OverlayKind.Muted);
             WorldOverlays.Draw(); ItemTrafficLabels.Draw(); AttachBoxes.Draw(); Packets.Draw(DebugLayout.Packets);
-            if (Plugin.Instance.Overlay.ShowWip) WipMark.Draw();
         }
     }
 }

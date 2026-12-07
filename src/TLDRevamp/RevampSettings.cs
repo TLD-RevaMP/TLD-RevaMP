@@ -381,6 +381,14 @@ namespace TLDRevamp
                 "A small banner in the top-right corner while a replay is recording. Turn it off for clean footage.",
                 () => Replay.ReplayRecorder.ShowBanner ? 1 : 0,
                 v => Replay.ReplayRecorder.ShowBanner = v == 1);
+            Toggle("showWipMark", "Show the TLD RevaMP mark", 1,
+                "A small \"TLD RevaMP <version> · WIP\" label in the bottom-right corner. It is in every screenshot and recording, so " +
+                "whoever watches knows the game runs TLD RevaMP, which version, and that it is a work in progress.",
+                () => Plugin.WipMarkEnabled ? 1 : 0,
+                v => Plugin.SetWipMark(v == 1));
+            // one stored copy: the BepInEx config (Branding.ShowWipMark). Saved here too, loading it put an old 1 over
+            // a ShowWipMark=false set in the config file at every start (scan).
+            Entries[Entries.Count - 1].RuntimeOnly = true;
             Header("Mods",
                 "The Mods button on the main menu and in the pause menu opens RevaMP's mod list.");
             Toggle("modUpdateCheck", "Check for mod updates at start", 1,

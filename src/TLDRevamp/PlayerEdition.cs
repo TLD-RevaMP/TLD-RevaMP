@@ -7,7 +7,8 @@ namespace TLDRevamp
     /// The player edition: the same code, built with -p:RevampEdition=player (tools/package.sh, previewrelease.py), set
     /// up for players instead of testers and developers (asked for 2026-11-11). It hides and switches off what only
     /// developers use and keeps everything players do (multiplayer, the mod browser, the fixes, VR, filmmaking):
-    ///  - Settings > Revamp: no Debugging and no Branding section; the WIP mark off;
+    ///  - Settings > Revamp: no Debugging section. The WIP mark stays on, as in a dev build (Volkan 2026-12-07: shared
+    ///    footage must show that the game runs RevaMP);
     ///  - Keys: the developer keys hidden and ignored (debug report, item health, debug layout, item traffic, the legacy
     ///    debug views, object comparison and events), their bindings left as they are in the cfg so a dev build later
     ///    still has them; the game's own F1 developer menu (players have it with Dev Mode on), the bug report, marks,
@@ -21,7 +22,7 @@ namespace TLDRevamp
         public static bool On => Plugin.IsPlayerEdition;
 
         /// Settings > Revamp sections a player edition leaves out.
-        internal static readonly HashSet<string> HiddenSections = new HashSet<string> { "Debugging", "Branding" };
+        internal static readonly HashSet<string> HiddenSections = new HashSet<string> { "Debugging" };
 
         /// Keys (KeyBindings names, Plugin.Awake) that are only for developers and testers.
         internal static readonly HashSet<string> DeveloperKeys = new HashSet<string>
@@ -49,7 +50,6 @@ namespace TLDRevamp
         {
             if (!On) return;
             DevHooks.PlayerEditionApplied?.Invoke();
-            Plugin.SetWipMark(false);
             var entries = RevampSettings.Entries;
             foreach (var e in entries)
                 if (e.Key != null && System.Array.IndexOf(DebugSettingsOff, e.Key) >= 0 && e.Set != null && e.Get != null && e.Get() != 0) e.Set(0);

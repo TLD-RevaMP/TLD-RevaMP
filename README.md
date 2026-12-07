@@ -1,48 +1,39 @@
 # TLD RevaMP
 
-TLD RevaMP makes **The Long Drive** run better and lets you play it **with your friends, in the same world**.
+TLD RevaMP is a BepInEx mod for The Long Drive that features performance optimizations, a multiplayer rewrite and a modding API.
 
-It is a mod for the PC (Steam) version of the game.
-
-> **This is a work in progress.** Expect bugs. Back up your saves before you play.
+> **This mod is Work In Progress.** Please expect bugs under gameplay and give feedback to further development.
 
 ## Before you start: what you need
 
-| | |
-| --- | --- |
-| **The game** | You need your own copy of **The Long Drive** on Steam. RevaMP is only the mod — it never contains game files, so it cannot work without the game installed. |
-| **The beta branch** | RevaMP only works on the game's **beta** branch. In Steam: right-click *The Long Drive* → **Properties** → **Betas** → choose **beta**. Let Steam finish updating. |
-| **Your own saves** | Your saves are yours. RevaMP never touches them during install, update or uninstall. Still, back them up before playing a test build. |
-| **No other mod loader** | There must be **no other mod loader** in the game folder. If an old TLDLoader or ModLoader is installed there, remove it first: two loaders fight over the same plugins and the game will not start. |
+- The Long Drive on Steam and on the Beta Branch
+- Zip file from the releases page.
+- No other mod loader installed in the game.
 
-You also need the **same RevaMP version** as everyone else in a session. If two of you run different versions, the
-game will say so and refuse the join. That is on purpose: two different builds would each see a slightly different
-world.
+If you are playing multiplayer be mindful that your game and RevaMP versions have to match to be able to play together.
 
 ## Installing it
 
 The **Releases** page has the zip: <https://github.com/TLD-RevaMP/TLD-RevaMP/releases>
 
 Download the **`TLD-RevaMP-<version>.zip`** and unpack it into your game folder (Steam → right-click
-*The Long Drive* → **Manage** → **Browse local files** shows you where that is). `winhttp.dll` has to end up next to
-`TheLongDrive.exe`. On Linux and the Steam Deck you also need this launch option:
+*The Long Drive* → **Manage** → **Browse local files** shows you where that is).
+
+To verify you have extracted correctly the winhttp.dll file should be in the game folder next to the exe.
+ 
+On Linux and by extension SteamOS you also need this launch option:
 
 ```
 WINEDLLOVERRIDES="winhttp=n,b" %command%
 ```
 
-Steam → *The Long Drive* → **Properties** → **General** → **Launch options**. The zip also contains `INSTALL.txt`
-with the same steps.
-
 ### Is it installed?
 
-Start the game. Its main menu has a **Mods** button between Settings and Exit: that is your proof it loaded.
-**Page Up** shows a small overlay in the top-left corner with the RevaMP version and the frame rate.
+If the game is installed you will notice immediately the mods menu entry and the RevaMP watermark on the bottom-right (It is disableable.)
 
 ### Updating later
 
-Close the game and copy the new release zip's files over the old ones. Your saves and settings stay where they
-are. **Tell everyone in your session to update too** — you cannot join each other across versions.
+Follow the same steps as in the install but replace all files when asked to.
 
 ### Removing it
 
@@ -50,61 +41,37 @@ Close the game and delete `BepInEx/plugins/TLDRevamp`, `BepInEx/patchers/TLDReva
 from the game folder. If no other mod uses BepInEx, delete `winhttp.dll`, `doorstop_config.ini`, `.doorstop_version`,
 `changelog.txt` and the `BepInEx` folder too, and on Linux remove the launch option.
 
-## Your first multiplayer session
+## How to Join/Host
+**Host**:
+Load a save first then press the Host button in the multiplayer menu your friends can join following the instruction below.
 
-Multiplayer uses Steam's own networking, so there is **no port forwarding** to set up and no server to rent. If you
-are friends on Steam, you can play.
+**Client**:
+Join your friends through the multiplayer menu their name should be there and you click on them then click on "Join".
 
-### Hosting
+### While you play some things that may be handy.
 
-1. Start or load your world, then press **F11** (or use the game's own **Multiplayer** button in the pause menu or
-   the main menu).
-2. Press **Host**. A password is optional — if you set one, your friends have to type it.
-3. Your friends now see your game in their multiplayer menu.
+- **Text chat** can be opened using **Enter**
+- **Voice** By default you can hold the **K** key for proximity voice chat and **O** for global voice chat. More settings are available under RevaMP Settings.
+- **Teleport** You can do /tpa name (Replace name with a players name.). This can be disabled by the host or configured to have a cooldown.
+- **Hardcore** Is a harder game mode that brings features that give more difficulty to the game. 
+- **Starting Fuel** The gas and diesel barrels in the start house, added in the beta by Genesz, have a toggle now, so that the game has a little bit more difficulty starting out.
+- **Performance Overlay** Can be enabled by pressing **Page Up** and shows avg fps and other metrics.
 
-### Joining
 
-1. Press **F11** (or the game's **Multiplayer** button).
-2. Pick the friend who is hosting and press **Join**. If they set a password, type it.
-3. Your game loads **their** world. Your own saves are not touched. The host's machine owns the world and the save.
+## Terrain Generation
+Alongside optimizations we have also added legacy terrain generation from before the beta.
+We also added the ability to remove the crossroads and only have one main road.
 
-While the join loads, the screen is covered by a muted loading panel that shows each stage and how many objects have
-arrived. It waits until the ground under you and the objects around you are really there, so you do not fall through
-the world or land next to a car that is not there yet. **Escape** cancels the join. If it has not moved for 60
-seconds, you get a **Continue anyway** button as well.
+The legacy terrain needs the 2023 version of the game, downloaded once through Steam: see
+[docs/OLD2023-FROM-STEAM.md](docs/OLD2023-FROM-STEAM.md). Without it that option is greyed out.
 
-You do **not** have to be near each other. Every machine simulates the cars, items and animals near *its own* player,
-so you can drive off in opposite directions and still both be in the same world.
-
-### While you play
-
-| | |
-| --- | --- |
-| **Text chat** | Press **Enter**. |
-| **Voice** | Hold the game's **Voice chat** key (**K** if you never set one). Only players within about 60 m hear you. Hold **O** (Settings → Revamp → *Talk to everyone key*) to talk to every player, wherever they are. A host can make every voice reach everyone: Session settings → *Voice chat: Everyone hears everyone*. The microphone is the one Steam has chosen. |
-| **The player list** | Shows who is in the game and their ping. The host can **mute** and **kick**. |
-| **Teleport** | Type `/tpa <name>` in the chat to ask another player to teleport to you; they answer `/y` or `/n`. The host can turn this off. |
-| **Hardcore** | Settings → Revamp → World → *Hardcore*: a harder game (no F1 developer menu, empty faucets, crashes break parts for good). The setting lists every rule. In multiplayer the host's setting counts. |
-| **Starting fuel** | Settings → Revamp → World → *Starting fuel* off: a new world's start house has no barrels of petrol or diesel (its jerry cans and bottle stay). It counts only when a world is made; in multiplayer the host makes the world. |
-| **Performance overlay** | **Page Up** shows and hides the overlay with the frame graph. It starts hidden. |
-| **Bug report** | **Ctrl+Insert**, or `/bug` and a short note in the chat: see *Reporting a problem* below. |
-
-## The world's shape
-
-A new game can be **Crossroads** (the shape the game ships with), **Main road only**, or the **Old terrain (2023)**.
-Pick it in the new-game screen's **Terrain** dropdown. See [docs/TERRAIN-MODES.md](docs/TERRAIN-MODES.md).
-
-## When something goes wrong
+## Troubleshooting
 
 These are the ones people hit most often.
 
 **"The host plays TLD RevaMP X, you Y. Both need the same version."**
 You are on different versions. Update to the newest release on both machines: download the newest one from the
 Releases page.
-
-**"… different builds of the same version. Both need the same build."**
-Same version number, different code — usually one of you has a test build and the other has a normal release. Get the
-same release on both machines.
 
 **"This game has a password." / "Wrong password."**
 Type the host's password. If you did not know there was one, ask the host.
@@ -119,9 +86,9 @@ If the ground never arrives, ask the host to save and reload, or leave and rejoi
 **The game starts but RevaMP does not load (no Mods button on the main menu).**
 Most often the game is on the wrong branch, or another mod loader is installed. Check that Steam is on the **beta**
 branch, and remove any old TLDLoader or ModLoader install from the game folder. On Linux, check that the launch
-option is set.
+option is set. A reinstall could help also.
 
-**Everything looks wrong — cars in the wrong place, doors on the wrong car, an item where it should not be.**
+**Desync during multiplayer gameplay.**
 That is a bug. Press **Ctrl+Insert** right away (see below) and report it.
 
 ## Reporting a problem
@@ -144,6 +111,8 @@ long report. There is no shame in asking.
 
 ## Filming
 
+This is heavily work in progress however is available to use for content creation.
+
 - **Cinematic camera:** a free and an orbit camera for filming, unbound by default (Settings → Revamp → Keys). See
   [docs/CINEMATIC-CAMERA.md](docs/CINEMATIC-CAMERA.md).
 - **Replays:** **Ctrl+F9** starts and stops recording, **Ctrl+F10** plays the latest recording. See
@@ -151,16 +120,15 @@ long report. There is no shame in asking.
 
 ## Add-ons
 
-RevaMP has optional mods. They are not in the RevaMP zip: the **Mods** button on the game's main menu, between
-Settings and Exit (also in the pause menu), lists them and installs them. Changes take effect at the next start, so
-restart the game. What each one does, with its source and releases: [TLD-Mods](https://github.com/TLD-RevaMP/TLD-Mods).
+RevaMP has many mods that can be downloaded and installed separately, these mods can be installed in the mods menu.
+They only take effect after a restart of the game.
 
 When joining with missing or different mods, a screen lists what you need and what to remove. Install individual
 mods or **Install all** from the catalog, then restart the game and join again.
 
 ## Other things you may want
 
-- **The mod's own settings**: **Settings → Revamp**, a tab in the game's own settings menu. Everything is explained
+- **RevaMP's own settings**: **Settings → Revamp**, a tab in the game's own settings menu. Everything is explained
   where you change it, and there is a **Reset** button.
 - **For developers**: how it works, the debug tools and how to build it: [docs/DEVELOPERS.md](docs/DEVELOPERS.md).
 - **Modding**: the multiplayer API other mods are built on: [docs/MODDING-MULTIPLAYER.md](docs/MODDING-MULTIPLAYER.md).

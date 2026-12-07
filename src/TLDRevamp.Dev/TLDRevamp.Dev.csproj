@@ -16,7 +16,5 @@
   </ItemGroup>
   <ItemGroup>
     <!-- the corner mark's font atlas (tools/wipfont.py) -->
-    <EmbeddedResource Include="../TLDRevamp/Assets/WipFont.png" LogicalName="TLDRevamp.WipFont.png" />
-    <EmbeddedResource Include="../TLDRevamp/Assets/WipFont.txt" LogicalName="TLDRevamp.WipFont.txt" />
   </ItemGroup>
 </Project>

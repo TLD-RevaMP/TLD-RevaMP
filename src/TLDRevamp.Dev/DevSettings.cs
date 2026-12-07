@@ -10,15 +10,6 @@ namespace TLDRevamp
             int at = Entries.FindIndex(e => e.Kind == Kind.Header && e.Label == "Debugging");
             Entries.RemoveAll(e => e.Key == "overlay" || e.Kind == Kind.Header && e.Label == "Debugging");
             int first = Entries.Count;
-            Header("Branding",
-                "Controls the small development-state mark drawn over the game view.");
-            Toggle("showWipMark", "Show WIP mark", 1,
-                "Draw a small \"TLD RevaMP <version> · WIP\" label in the bottom-right corner. It appears in screenshots and recordings, so shared footage shows that this build is still work in progress and which version it is.",
-                () => Plugin.WipMarkEnabled ? 1 : 0,
-                v => Plugin.SetWipMark(v == 1));
-            // one stored copy: the BepInEx config (Branding.ShowWipMark). Saved here too, loading it put an old 1 over
-            // a ShowWipMark=false set in the config file at every start (scan).
-            Entries[Entries.Count - 1].RuntimeOnly = true;
             Header("Debugging",
                 "Page Down saves a debug report with recent game state, performance/network measurements, numeric settings " +
                 "and hardware models. Scroll Lock opens session marks: Enter saves a note, Escape cancels. Browse and rename " +
