@@ -75,7 +75,7 @@ static class NexusDocTest
         Check("the copy no longer names the old repository address", !nexus.Contains("github.com/Normal99/TLD-RevaMP"));
 
         // ---- 8. the copy must not contradict the README on the basics ----
-        foreach (string phrase in new[] { "F11", "beta" })
+        foreach (string phrase in new[] { "beta" })   // F11: the README names the multiplayer menu instead (2026-12-07)
         {
             Check("the copy and the README agree about '" + phrase + "'",
                 readme.Contains(phrase) && nexus.Contains(phrase));
