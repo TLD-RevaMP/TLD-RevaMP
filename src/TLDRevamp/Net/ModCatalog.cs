@@ -55,6 +55,9 @@ namespace TLDRevamp.Net
             [DataMember(Name = "sha256")] public string Hash;
             [DataMember(Name = "size")] public long Size;
             [DataMember(Name = "revamp")] public string Revamp;
+            /// Not from the catalog: a newer GitHub release of the mod nobody has checked (ModUnverified). Never read
+            /// from a catalog file.
+            [IgnoreDataMember] public bool Unverified;
         }
 
         public static bool ReleaseUrl(string url)

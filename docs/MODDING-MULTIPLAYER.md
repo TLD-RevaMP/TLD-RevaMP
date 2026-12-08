@@ -520,9 +520,11 @@ Bridge commands: bare `mods` retains the Loader-mod status command; `mods list` 
 registration used by Hello), and a readable state. `mods enable <id>` / `mods disable <id>` queue changes;
 `mods remove <id>` queues removal using the same file path as the screen. Existing `mp mods` is unchanged.
 For the list itself: `mods open` / `mods close`; `mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2]
-[scroll=<0..1>] [ask=<question>] [press=<id>:<button label>] [pick=<version>|close]` sets what a player would and
-returns the rows as shown, and the open Versions card's rows (`+` stands for a space; `pick` presses a version's button
-on that card); `mods ui` dumps the menu's layout and `mods sprite <name>` saves a UI sprite's texture.
+[scroll=<0..1>] [ask=<question>] [press=<id>:<button label>] [pick=<version>|close|unverified] [answer=yes|no]` sets
+what a player would and returns the rows as shown, and the open Versions card's rows (`+` stands for a space; `pick`
+presses a version's button on that card, `pick=unverified` its Unverified switch; `answer` clicks the open question's
+Yes or No); `mods settings <plugin id>` opens a mod's settings card; `mods ui` dumps the menu's layout and
+`mods sprite <name>` saves a UI sprite's texture.
 The external `modtogglecheck.py --selftest` is offline; its live mode works only on one hidden, isolated test copy of
 the game and verifies loading, disabling, enabling and removal while disabled across restarts. It must be run
 separately.

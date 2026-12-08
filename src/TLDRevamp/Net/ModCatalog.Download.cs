@@ -9,6 +9,9 @@ namespace TLDRevamp.Net
     public static partial class ModCatalog
     {
         internal static BepInEx.Configuration.ConfigEntry<string> Url;
+        /// The Versions list's Unverified switch (Mods.ShowUnverified): newer GitHub releases nobody has checked.
+        internal static BepInEx.Configuration.ConfigEntry<bool> ShowUnverified;
+        internal static bool Unverified => ShowUnverified != null && ShowUnverified.Value;
         internal static Catalog Current;
         internal static bool CatalogUnavailable;
         internal static string Message = "";
@@ -77,7 +80,18 @@ namespace TLDRevamp.Net
         internal static void Download(Mod m, Release v, bool keep = false)
         {
             if (Busy) return;
-            if (Current == null || !Current.Mods.Contains(m) || !m.Versions.Contains(v)) { Message = "Release is not in the mod list."; return; }
+            if (Current == null || !Current.Mods.Contains(m)) { Message = "Release is not in the mod list."; return; }
+            if (v != null && v.Unverified)
+            {
+                // a newer GitHub release of a listed mod, offered only with the Unverified switch on (ModUnverified)
+                if (!Unverified) { Message = "Unverified versions are switched off."; return; }
+                if (!MpApi.ValidId(m.Id) || !ModFiles.SafeVersion(v.Version) || !ReleaseUrl(v.Url) || v.Size <= 0 || v.Size > ModInstall.MaxBytes)
+                { Message = "Unverified release refused."; return; }
+                Start(v.Url, (int)v.Size, m, v);
+                _keep = false;
+                return;
+            }
+            if (!m.Versions.Contains(v)) { Message = "Release is not in the mod list."; return; }
             string reason = Reason(m, v);
             if (reason != null) { Message = reason; return; }
             Start(v.Url, (int)Math.Min(v.Size, ModInstall.MaxBytes), m, v);
@@ -117,12 +131,15 @@ namespace TLDRevamp.Net
                 if (_mod == null) { Current = Parse(bytes); Message = Current.Mods.Count == 0 ? "No mods in this catalog." : ""; }
                 else
                 {
-                    var dll = Verify(_mod, _release, bytes, ModInstall.MaxBytes, MpApi.ValidId);
-                    string error = ModInstall.Install(_mod.Id, _mod.Name, _release.Version, _release.Hash, dll);
+                    var dll = _release.Unverified ? ModUnverified.Extract(_release, bytes, ModInstall.MaxBytes)
+                        : Verify(_mod, _release, bytes, ModInstall.MaxBytes, MpApi.ValidId);
+                    string hash = _release.Unverified ? Sha256(dll) : _release.Hash;
+                    if (_release.Unverified) Plugin.Log.LogInfo("Mods: unverified " + _mod.Id + " " + _release.Version + " from " + _release.Url + ", DLL sha256 " + hash);
+                    string error = ModInstall.Install(_mod.Id, _mod.Name, _release.Version, hash, dll);
                     // Install can report that the DLL was saved but an older copy could not be moved.
                     RestartRequired |= ModInstall.ManagedFiles(_mod.Id).Count > 0;
                     if (error == null) ModInstall.Keep(_mod.Id, _keep ? _release.Version : null);
-                    Message = error ?? "Installed " + _mod.Name + " " + _release.Version + (_keep ? " (kept: no update offered at start)" : "") + ".";
+                    Message = error ?? "Installed " + _mod.Name + " " + _release.Version + (_release.Unverified ? " (unverified)" : "") + (_keep ? " (kept: no update offered at start)" : "") + ".";
                     if (_updating) { if (error == null) Updated.Add(_mod.Name + " " + _release.Version); else NotUpdated.Add(_mod.Name + " (" + error + ")"); }
                 }
             }

@@ -22,6 +22,8 @@ namespace TLDRevamp.Net
         private static RectTransform _versionRows;
         private static TextMeshProUGUI _versionsTitle;
         private static ModCatalog.Mod _versionsFor;
+        private static Button _unverifiedSwitch;
+        private static TextMeshProUGUI _versionsHint;
         private static menuhandler _listFor;
         private static RectTransform _rows;
         private static ScrollRect _scroll;
@@ -214,9 +216,17 @@ namespace TLDRevamp.Net
             var cImg = card.GetComponent<Image>(); cImg.sprite = _paper; cImg.type = Image.Type.Sliced; cImg.color = Paper;
             _versionsTitle = NewText(card, _paperStyle, 46f, Ink, TextAlignmentOptions.MidlineLeft, "Title");
             Band(_versionsTitle.rectTransform, 50f, 50f, 28f, 64f); _versionsTitle.fontStyle = FontStyles.Bold;
-            var hint = NewText(card, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Hint");
-            Band(hint.rectTransform, 50f, 50f, 92f, 40f);
+            var hint = _versionsHint = NewText(card, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Hint");
+            Band(hint.rectTransform, 50f, 400f, 92f, 40f);
             hint.text = "An older version is kept: no update is offered at start until you install a newer one.";
+            // the Unverified switch (asked 2026-12-08): also the mod's newer GitHub releases the mod list hasn't checked
+            _unverifiedSwitch = NewButton(card, "Unverified: off", ButtonGrey, 32f, () =>
+            {
+                if (ModCatalog.ShowUnverified == null) return;
+                ModCatalog.ShowUnverified.Value = !ModCatalog.ShowUnverified.Value;
+                FillVersions();
+            });
+            TopRight((RectTransform)_unverifiedSwitch.transform, 50f, 24f, 330f, 76f);
 
             var listRt = (RectTransform)new GameObject("List", typeof(RectTransform)).transform;
             listRt.SetParent(card, false); listRt.anchorMin = Vector2.zero; listRt.anchorMax = Vector2.one;
@@ -259,9 +269,25 @@ namespace TLDRevamp.Net
             try { installed = Installed(m, out _); } catch (Exception e) { Diagnostics.QuietErrors.Once("ModsScreen.FillVersions", e); }
             var newest = ModCatalog.Offered(m);
             string kept = ModInstall.Kept(m.Id);
-            foreach (var v in m.Versions)
+            bool unverified = ModCatalog.Unverified;
+            SetButton(_unverifiedSwitch, unverified ? "Unverified: on" : "Unverified: off", unverified ? ButtonOrange : ButtonGrey, true);
+            var extra = new Dictionary<ModCatalog.Release, ModUnverified.Candidate>();
+            var all = new List<ModCatalog.Release>(m.Versions);
+            if (unverified)
             {
-                string reason = ModCatalog.Reason(m, v);
+                string repo = ModList.Repo(m.Versions[0].Url);
+                if (repo != null && ModStatsFetch.Releases.TryGetValue(repo, out var json))
+                    foreach (var c in ModUnverified.Candidates(m, json, ModInstall.MaxBytes)) { extra[c.Release] = c; all.Add(c.Release); }
+                // newest first, the unverified ones among the checked ones by their version
+                all.Sort((a, b) => System.Version.TryParse(a.Version, out var x) && System.Version.TryParse(b.Version, out var y) ? y.CompareTo(x) : 0);
+                _versionsHint.text = extra.Count == 0 ? "No unverified versions: every GitHub release of this mod is in the mod list."
+                    : "Unverified: from the mod's GitHub, not checked by RevaMP. Your own risk.";
+            }
+            else _versionsHint.text = "An older version is kept: no update is offered at start until you install a newer one.";
+            foreach (var v in all)
+            {
+                extra.TryGetValue(v, out var cand);
+                string reason = cand != null ? null : ModCatalog.Reason(m, v);
                 var row = new GameObject("Version " + v.Version, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 row.transform.SetParent(_versionRows, false);
                 // a darker band with a brown edge, so each version stands apart from the card's paper (asked 2026-11-26)
@@ -272,14 +298,22 @@ namespace TLDRevamp.Net
 
                 var head = new StringBuilder("<b>v").Append(Esc(v.Version)).Append("</b>");
                 var tags = new List<string>();
-                if (v == newest && reason == null) tags.Add("newest");
+                if (v == newest && reason == null) tags.Add(extra.Count > 0 ? "newest checked" : "newest");
                 if (installed == v.Version) tags.Add(kept == installed ? "installed, kept" : "installed");
                 if (tags.Count > 0) head.Append("    <size=26><color=#").Append(ColorUtility.ToHtmlStringRGB(OnPaper(On))).Append(">").Append(string.Join(" · ", tags)).Append("</color></size>");
+                // unverified in the update colour, apart from the checked versions' green
+                if (cand != null) head.Append("    <size=26><b><color=#").Append(ColorUtility.ToHtmlStringRGB(OnPaper(Update))).Append(">")
+                    .Append(cand.Prerelease ? "unverified · pre-release" : "unverified").Append("</color></b></size>");
                 var name = NewText(rt, _paperStyle, 38f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
                 Band(name.rectTransform, 24f, 300f, 6f, 52f); name.text = head.ToString();
 
                 var meta = new List<string>();
-                if (ModStatsFetch.Stats.TryGetValue(ModList.AssetKey(v.Url) ?? "", out var st))
+                if (cand != null)
+                {
+                    if (cand.Published != default) meta.Add(cand.Published.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+                    meta.Add("from github.com/" + Esc(cand.Repo));
+                }
+                else if (ModStatsFetch.Stats.TryGetValue(ModList.AssetKey(v.Url) ?? "", out var st))
                 {
                     if (st.Published != default) meta.Add(st.Published.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
                     if (st.Downloads > 0) meta.Add(ModList.Short(st.Downloads) + " downloads");
@@ -292,7 +326,7 @@ namespace TLDRevamp.Net
 
                 bool here = installed == v.Version, older = installed != null && Newer(installed, v.Version);
                 string label = here ? "Installed" : reason != null ? "Unavailable" : installed == null ? "Install" : older ? "Go back" : "Update";
-                Color colour = here || reason != null ? ButtonGrey : older ? ButtonOrange : ButtonGreen;
+                Color colour = here || reason != null ? ButtonGrey : older || cand != null ? ButtonOrange : ButtonGreen;
                 var chosen = v;
                 var b = NewButton(rt, label, colour, 40f, () => PickVersion(m, chosen));
                 TopRight((RectTransform)b.transform, 16f, 12f, 260f, 80f);
@@ -306,6 +340,17 @@ namespace TLDRevamp.Net
             if (ModCatalog.Busy || m == null || v == null) return;
             string installed = Installed(m, out bool manual);
             if (ModActivation.Core(m.Id) || manual && ModInstall.HandFiles(m.Id) == null || installed == v.Version) return;
+            if (v.Unverified)
+            {
+                AskList((m.Name ?? m.Id) + " " + v.Version + " is unverified: nobody has checked it for the RevaMP mod list. It comes straight from github.com/" +
+                    ModList.Repo(v.Url) + ". Install it anyway?", () =>
+                    {
+                        _dialog.SetActive(false); _versions.SetActive(false);
+                        ModCatalog.Download(m, v);
+                        _shown = null; RefreshList();
+                    }, () => _dialog.SetActive(false));
+                return;
+            }
             _versions.SetActive(false);
             ModCatalog.Download(m, v, ModCatalog.KeepsOlder(m, v, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion));
             _shown = null; RefreshList();
@@ -430,8 +475,9 @@ namespace TLDRevamp.Net
             bool update = installed != null && v != null && Newer(v.Version, installed);
             bool removed = status.StartsWith("Removed", StringComparison.Ordinal);
             bool disabled = !core && ModActivation.Desired(ModInstall.InstallDir, m.Id) == "disabled";
-            // the Versions button: only for catalog mods with more than one release to choose from
-            bool versions = ModCatalog.Current != null && ModCatalog.Current.Mods.Contains(m) && m.Versions.Count > 1;
+            // the Versions button: every catalog mod (its Unverified switch can show newer GitHub releases even when the
+            // mod list has only one version of it)
+            bool versions = ModCatalog.Current != null && ModCatalog.Current.Mods.Contains(m);
 
             var head = new StringBuilder();
             head.Append("<b>").Append(Esc(m.Name ?? m.Id)).Append("</b>");
@@ -492,6 +538,7 @@ namespace TLDRevamp.Net
             }
             r.Remove = ModInstall.ManagedFiles(m.Id).Count > 0;
             r.Versions = versions;
+            if (!m.Versions.Exists(x => x.Version == installed)) r.Note = "Unverified version " + Esc(installed) + ": not checked by the RevaMP mod list.";
             return r;
         }
 
@@ -704,13 +751,25 @@ namespace TLDRevamp.Net
 
         /// For the bridge (mods view ...): set the search, tab and sort as a player would, and read back the rows.
         /// pick: on the open Versions card, that version's button, clicked as a player would (pick=close closes the card).
-        internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null, string pick = null)
+        internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null, string pick = null,
+            string answer = null)
         {
             if (!ListOpen) return null;
+            if (answer != null)
+            {
+                // the open question's Yes or No, as a player would click it
+                if (!_dialog.activeSelf) return "no question open";
+                var b = _dialog.transform.GetComponentsInChildren<Button>(true);
+                Button hit = null;
+                foreach (var x in b) if (string.Equals(x.GetComponentInChildren<TextMeshProUGUI>(true)?.text, answer, StringComparison.OrdinalIgnoreCase)) hit = x;
+                if (hit == null) return "no answer " + answer;
+                hit.onClick.Invoke();
+            }
             if (pick != null)
             {
                 if (!_versions.activeSelf) return "no versions card open";
                 if (pick == "close") _versions.SetActive(false);
+                else if (pick == "unverified") _unverifiedSwitch.onClick.Invoke();
                 else
                 {
                     var vrow = _versionRows.Find("Version " + pick);
@@ -760,6 +819,8 @@ namespace TLDRevamp.Net
                     rows.Add("  " + r.name + " :: " + string.Join(" | ", parts) + (vb != null && vb.interactable ? " [on]" : " [off]"));
                 }
             }
+            if (_versions.activeSelf) rows.Add("versions hint: " + _versionsHint.text + " | switch: " + _unverifiedSwitch.GetComponentInChildren<TextMeshProUGUI>(true).text);
+            if (_dialog.activeSelf) rows.Add("question: " + _dialogText.text);
             return _listCount.text + "\n" + string.Join("\n", rows) + "\nmessage: " + _listMessage.text + "\nnumbers: " + ModStatsFetch.Stats.Count + " assets";
         }
 
@@ -771,6 +832,8 @@ namespace TLDRevamp.Net
         internal static class ModStatsFetch
         {
             internal static readonly Dictionary<string, ModList.Stat> Stats = new Dictionary<string, ModList.Stat>(StringComparer.Ordinal);
+            /// Each repository's release list as GitHub sent it: the Versions card finds a mod's unverified versions in it.
+            internal static readonly Dictionary<string, byte[]> Releases = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             internal static int Version;
             private static readonly Queue<string> Pending = new Queue<string>();
             private static UnityWebRequest _req;
@@ -795,7 +858,7 @@ namespace TLDRevamp.Net
                     {
                         if (File.Exists(file))
                         {
-                            Merge(File.ReadAllBytes(file));
+                            Merge(repo, File.ReadAllBytes(file));
                             fresh = DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < Keep;
                         }
                     }
@@ -823,7 +886,7 @@ namespace TLDRevamp.Net
                     var data = _req.downloadHandler?.data;
                     if (_req.result == UnityWebRequest.Result.Success && data != null && data.Length <= MaxBytes)
                     {
-                        Merge(data);
+                        Merge(_repo, data);
                         string file = CacheFile(_repo);
                         Directory.CreateDirectory(Path.GetDirectoryName(file));
                         File.WriteAllBytes(file, data);
@@ -834,9 +897,10 @@ namespace TLDRevamp.Net
                 finally { _req.Dispose(); _req = null; }
             }
 
-            private static void Merge(byte[] json)
+            private static void Merge(string repo, byte[] json)
             {
                 foreach (var kv in ModList.Parse(json)) Stats[kv.Key] = kv.Value;
+                Releases[repo] = json;
                 Version++;
             }
         }

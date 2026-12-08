@@ -271,6 +271,15 @@ on the `dev` branch (`ModCatalog.DefaultUrl`); override it with `[Mods] CatalogU
 **The catalog is the only approval.** A downloaded DLL must match its catalog SHA-256. Only GitHub release assets are
 accepted (`ModCatalog.ReleaseUrl`), with bounded downloads and single-DLL ZIP validation. The newest valid catalog
 version is offered. New releases become available when the catalog changes, without a RevaMP release.
+
+**Unverified versions** are the one way past that, and only by the player's choice: the **Unverified** switch on a
+mod's Versions card (`[Mods] ShowUnverified`, off by default, remembered) also lists that mod's newer GitHub releases the
+catalog doesn't have yet (`ModUnverified`). They come only from the repository the catalog already takes the mod from,
+and only releases named like its catalog ones (the newest catalog version's tag and asset name with the version swapped,
+so one mod of a shared repository such as TLD-Mods is never offered as another); drafts never. They are marked
+*unverified* (and *pre-release*), installing one asks first, and its zip must be a safe archive with only the mod's DLL
+at the catalog's path; there is no hash to match. Its row then says *Unverified version x*. The start-up check offers
+nothing older than what is installed, so an unverified version stays until a newer one is installed.
 When API mods differ at join, `ModsNeeded` lists the host's required files and every problem before Reject. The
 required-mods screen (`src/TLDRevamp/Net/ModsScreen.Needed.cs`: **Install**, **Install all**, **Enable**, **Copy list**)
 installs identical hashes from the catalog; the host never sends mod files.

@@ -131,8 +131,9 @@ namespace TLDRevamp.Net
             }
             if (arg.StartsWith("view", StringComparison.Ordinal))
             {
-                // mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2] [press=<id>:<label>] [pick=<version>|close]
-                string search = null, tab = null, ask = null, press = null, pick = null; int sort = -1; float scroll = -1f;
+                // mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2] [press=<id>:<label>] [pick=<version>|close|unverified]
+                //           [answer=yes|no]   (pick=unverified flips the Versions card's Unverified switch; answer: the open question)
+                string search = null, tab = null, ask = null, press = null, pick = null, answer = null; int sort = -1; float scroll = -1f;
                 foreach (var p in arg.Substring(4).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (p.StartsWith("search=", StringComparison.Ordinal)) search = p.Substring(7).Replace('+', ' ');
@@ -142,8 +143,9 @@ namespace TLDRevamp.Net
                     else if (p.StartsWith("ask=", StringComparison.Ordinal)) ask = p.Substring(4).Replace('+', ' ');
                     else if (p.StartsWith("press=", StringComparison.Ordinal)) press = p.Substring(6).Replace('+', ' ');
                     else if (p.StartsWith("pick=", StringComparison.Ordinal)) pick = p.Substring(5);
+                    else if (p.StartsWith("answer=", StringComparison.Ordinal)) answer = p.Substring(7);
                 }
-                var v = ModsScreen.ListView(search, tab, sort, scroll, ask, press, pick);
+                var v = ModsScreen.ListView(search, tab, sort, scroll, ask, press, pick, answer);
                 return v == null ? "{\"open\":false}" : "{\"view\":" + Json.Str(v) + "}";
             }
             if (arg.StartsWith("settings", StringComparison.Ordinal))

@@ -69,7 +69,9 @@ DLL inside a ZIP; omit it for a bare DLL. `size` is the download size; `sha256` 
 newest one that fits, or shows `Needs RevaMP <version>`). Optional `tags` (at most six, up to 24 characters each)
 show in the list and are searched.
 The catalog is the list of installable releases: the downloaded DLL must match its catalog SHA-256. Publishing a
-new catalog entry makes that release available without a RevaMP update. Joiners install matching releases from the
+new catalog entry makes that release available without a RevaMP update (players read the catalog live from `dev`).
+Players may also take a listed mod's newer GitHub releases before they are in the catalog, with the Unverified switch on
+its Versions card (docs/DEVELOPERS.md); those are unchecked, so the catalog stays the approved list. Joiners install matching releases from the
 catalog; the host never sends files. Hand-installed mods load as usual. Keep third-party DLLs out of the repository. Run `dotnet run --project tools/unit/ModCatalogTest.csproj` for the offline browser tests.
 To try an unpublished catalog in game, set `[Mods] CatalogUrl` to a `file:///absolute/path/to/packaging/mods.json`
 URI in `BepInEx/config/tldrevamp.core.cfg`, then open Mods. Downloads still have to be GitHub release assets, and

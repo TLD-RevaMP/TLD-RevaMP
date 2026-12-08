@@ -154,6 +154,8 @@ namespace TLDRevamp
             Feedback = new FeedbackReporter(Telemetry);
             Net.ModCatalog.Url = Config.Bind("Mods", "CatalogUrl", Net.ModCatalog.DefaultUrl,
                 "Catalog URL (HTTPS, or file URI for local testing), fetched when opening Mods or pressing Refresh, and at start for the update check (Settings → Revamp → Mods section). Downloads must match the catalog DLL hash. The host never sends mod files.");
+            Net.ModCatalog.ShowUnverified = Config.Bind("Mods", "ShowUnverified", false,
+                "Also list a mod's newer GitHub releases that the RevaMP mod list hasn't checked yet, in its Versions list (the Unverified switch there). They come only from the repository the mod list already takes that mod from; nobody has checked them.");
             // an older RevaMP's default (the address before the move to the TLD-RevaMP organisation) becomes today's, in the cfg too
             if (Net.ModCatalog.CatalogAddress(Net.ModCatalog.Url.Value) != Net.ModCatalog.Url.Value) Net.ModCatalog.Url.Value = Net.ModCatalog.DefaultUrl;
             Net.DedicatedServer.Awake(Config);
