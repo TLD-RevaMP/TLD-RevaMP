@@ -217,8 +217,8 @@ namespace TLDRevamp.Net
             _versionsTitle = NewText(card, _paperStyle, 46f, Ink, TextAlignmentOptions.MidlineLeft, "Title");
             Band(_versionsTitle.rectTransform, 50f, 50f, 28f, 64f); _versionsTitle.fontStyle = FontStyles.Bold;
             var hint = _versionsHint = NewText(card, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Hint");
-            Band(hint.rectTransform, 50f, 400f, 92f, 40f);
-            hint.text = "An older version is kept: no update is offered at start until you install a newer one.";
+            Band(hint.rectTransform, 50f, 50f, 102f, 40f);   // below the Unverified switch (24..100), the card's full width
+            hint.text = "Restart to update to the desired version.";
             // the Unverified switch (asked 2026-12-08): also the mod's newer GitHub releases the mod list hasn't checked
             _unverifiedSwitch = NewButton(card, "Unverified: off", ButtonGrey, 32f, () =>
             {
@@ -280,10 +280,10 @@ namespace TLDRevamp.Net
                     foreach (var c in ModUnverified.Candidates(m, json, ModInstall.MaxBytes)) { extra[c.Release] = c; all.Add(c.Release); }
                 // newest first, the unverified ones among the checked ones by their version
                 all.Sort((a, b) => System.Version.TryParse(a.Version, out var x) && System.Version.TryParse(b.Version, out var y) ? y.CompareTo(x) : 0);
-                _versionsHint.text = extra.Count == 0 ? "No unverified versions: every GitHub release of this mod is in the mod list."
-                    : "Unverified: from the mod's GitHub, not checked by RevaMP. Your own risk.";
+                _versionsHint.text = extra.Count == 0 ? "No unverified versions to install."
+                    : "Mods that have not been checked by RevaMP maintainers. Use at your own risk.";
             }
-            else _versionsHint.text = "An older version is kept: no update is offered at start until you install a newer one.";
+            else _versionsHint.text = "Restart to update to the desired version.";
             foreach (var v in all)
             {
                 extra.TryGetValue(v, out var cand);
