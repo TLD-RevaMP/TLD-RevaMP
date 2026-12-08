@@ -52,7 +52,7 @@ Join your friends through the multiplayer menu their name should be there and yo
 
 - **Text chat** can be opened using **Enter**
 - **Voice** By default you can hold the **K** key for proximity voice chat and **O** for global voice chat. More settings are available under RevaMP Settings.
-- **Teleport** You can do /tpa name (Replace name with a players name.). This can be disabled by the host or configured to have a cooldown.
+- **Teleport** You can do **/tpa name** (Replace name with a players name.). This can be disabled by the host or configured to have a cooldown.
 - **Hardcore** Is a harder game mode that brings features that give more difficulty to the game. 
 - **Starting Fuel** The gas and diesel barrels in the start house, added in the beta by Genesz, have a toggle now, so that the game has a little bit more difficulty starting out.
 - **Performance Overlay** Can be enabled by pressing **Page Up** and shows avg fps and other metrics.
