@@ -326,9 +326,16 @@
       "id": "keijqk.streetlightcolor",
       "name": "Streetlight Color",
       "author": "Kei-JQK",
-      "description": "Pick the colour of every street lamp with three 0-255 RGB numbers: the light on the road and the bulb's glow both follow it. The default is the game's own warm white.",
+      "description": "Pick the colour of every street lamp with three 0-255 RGB sliders and a live preview in its settings: the light on the road and the bulb's glow both follow it. The default is the game's own warm white.",
       "source": "https://github.com/Kei-JQK/StreetlightColor",
       "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.2.0/StreetlightColor-0.2.0.zip",
+          "file": "BepInEx/plugins/StreetlightColor/StreetlightColor.dll",
+          "sha256": "eea32cadf3f363ebb75c09f17df05af1d2855240df7e05767a544eb81a1187d2",
+          "size": 14112
+        },
         {
           "version": "0.1.1",
           "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.1.1/StreetlightColor-0.1.1.zip",
