@@ -211,6 +211,45 @@ namespace TLDRevamp
                                                                                 "session" };
         /// `findgo <name part> [radius m]`: root objects whose name contains the text (any case) within the radius of the
         /// player (default 50 m): where, held by physics or frozen, colliders on, save id, and their components.
+        /// `objcount <Type> [name part]`: how many loaded objects of that type there are (Resources.FindObjectsOfTypeAll,
+        /// so inactive ones and assets such as materials count), how many of them have the name part, and for
+        /// components the first 20 of those with their global position, whether they are active and their path.
+        /// A name part starting with ^ matches a parent's name instead (`objcount UnityEngine.Light ^villanyoszlop`:
+        /// the lights under the street lamp poles, lit or not).
+        private static string ObjCount(string arg)
+        {
+            var a = (arg ?? "").Trim().Split(new[] { ' ' }, 2);
+            var type = Reflect.FindType(a[0]);
+            if (type == null || !typeof(UnityEngine.Object).IsAssignableFrom(type)) return "{\"error\":\"objcount <UnityEngine.Object type> [name part]\"}";
+            string part = a.Length > 1 ? a[1].Trim().ToLowerInvariant() : "";
+            bool byParent = part.StartsWith("^");
+            if (byParent) part = part.Substring(1);
+            var all = Resources.FindObjectsOfTypeAll(type);
+            int named = 0;
+            var rows = new System.Collections.Generic.List<string>();
+            foreach (var o in all)
+            {
+                if (o == null) continue;
+                if (byParent)
+                {
+                    bool under = false;
+                    if (o is Component pc) for (var t = pc.transform.parent; t != null && !under; t = t.parent) under = t.name.ToLowerInvariant().Contains(part);
+                    if (!under) continue;
+                }
+                else if (part.Length > 0 && !o.name.ToLowerInvariant().Contains(part)) continue;
+                named++;
+                if (rows.Count >= 20 || !(o is Component c) || !c.gameObject.scene.IsValid()) continue;
+                string path = c.name;
+                for (var t = c.transform.parent; t != null && path.Length < 160; t = t.parent) path = t.name + "/" + path;
+                var u = c.transform.position;
+                var g = mainscript.GlobalFromUnityPos(u);
+                rows.Add("{\"name\":" + Json.Str(o.name) + ",\"active\":" + (c.gameObject.activeInHierarchy ? "true" : "false") +
+                         ",\"pos\":[" + Json.Num((float)g.x) + "," + Json.Num((float)g.y) + "," + Json.Num((float)g.z) + "]" +
+                         ",\"unity\":[" + Json.Num(u.x) + "," + Json.Num(u.y) + "," + Json.Num(u.z) + "],\"path\":" + Json.Str(path) + "}");
+            }
+            return "{\"type\":" + Json.Str(type.FullName) + ",\"all\":" + all.Length + ",\"named\":" + named + ",\"first\":[" + string.Join(",", rows.ToArray()) + "]}";
+        }
+
         private static string FindGo(string arg)
         {
             var a = (arg ?? "").Trim().Split(' ');
@@ -382,6 +421,8 @@ namespace TLDRevamp
                 case "scenecount": return SceneCounts.Scan(SessionLog.St);
                 // Objects in the scene by part of their name, near the player: what a mod made and whether it lives (issue 44)
                 case "findgo": return FindGo(arg);
+                // Every loaded object of a type (assets too: materials, meshes), by part of its name: a mod's leaked copies
+                case "objcount": return ObjCount(arg);
                 case "mark": return Net.TelemetryMarks.Local(arg);
                 case "markpanel": return TLDRevamp.MarkPanelTools.Bridge(arg);
                 case "markrename": return TLDRevamp.MarkPanelTools.Bridge(arg, true);
