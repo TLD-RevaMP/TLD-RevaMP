@@ -89,6 +89,15 @@ namespace TLDRevamp.Net
             if (arg.Trim() == "check") { ModsScreen.CheckNow(); return "{\"ok\":true}"; }
             if (arg.Trim() == "open") { ModsScreen.Open(null); return "{\"open\":" + (ModsScreen.IsOpen ? "true" : "false") + "}"; }
             if (arg.Trim() == "close") { ModsScreen.Close(); return "{\"open\":false}"; }
+            if (parts.Length == 2 && parts[0] == "settings")
+            {
+                // mods settings <plugin id>: the Mods list, then that mod's settings card, as its Settings button opens it
+                // (a catalog mod's settings UI drawn into the card is checked this way)
+                if (!BepInEx.Bootstrap.Chainloader.PluginInfos.TryGetValue(parts[1], out var info) || info == null) return "{\"error\":\"no plugin " + parts[1] + "\"}";
+                if (!ModsScreen.ListOpen) ModsScreen.Open(null);
+                ModsScreen.OpenModSettings(new ModCatalog.Mod { Id = parts[1], Name = info.Metadata.Name });
+                return "{\"open\":" + (ModsScreen.ModSettingsOpen ? "true" : "false") + "}";
+            }
             if (arg.Trim() == "ui") return UiDump();
             if (arg.Trim() == "menu")
             {
