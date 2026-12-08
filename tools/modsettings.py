@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """A mod's own settings in the mods list (ModsScreen.Settings.cs), and the session settings' explanations (MpScreen):
 the installed Head Unit and World Map rows have Settings; Head Unit's card lists its config (Volume, Resolution,
-PhosphorPicture...), its toggle and its - / + change the config file (press=<key>:<label>, _ for a space); World Map's key rows show their key and wait
+PhosphorPicture...), its toggle and its Volume slider change the config file (press=<key>:<label>, _ for a space;
+slide=<key>:<value>[:held] and slide=<key>:end, the file written once at a drag's end); World Map's key rows show their key and wait
 for one when pressed; the session-settings note explains a row while the pointer is on it (Hardcore included).
 Pictures of each go to the game copy's evidence folder.
   TLD_TEST_MODS=HeadUnit WORLDMAP_DLL=<WorldMap.dll> tools/modsettings.py [--no-build]
@@ -53,13 +54,14 @@ with game.ProtectedSession():
     verdict("a toggle changes the config file", ("PhosphorPicture = " + ("false" if on else "true")) in text, f"{before} -> {after}")
     view(b, "press=PhosphorPicture:" + ("Off" if on else "On"))
 
-    num = lambda r: float(re.search(r"\| ([\d.]+) \|", r).group(1)) if re.search(r"\| ([\d.]+) \|", r) else None
-    vol0 = row(s, "Volume")
-    s = view(b, "press=Volume:+"); vol1 = row(s, "Volume")
-    time.sleep(0.5); m = re.search(r"Volume = ([\d.]+)", cfg.read_text())
-    ok = num(vol0) is not None and num(vol1) is not None and num(vol1) > num(vol0) and m is not None and abs(float(m.group(1)) - num(vol1)) < 0.01
-    verdict("+ raises a number within its range, and saves it", ok, f"{vol0} -> {vol1}, file {m and m.group(1)}")
-    view(b, "press=Volume:−")
+    num = lambda r: float(re.search(r"\| ([\d.]+)$", r).group(1)) if re.search(r"\| ([\d.]+)$", r) else None
+    saved = lambda: (re.search(r"Volume = ([\d.]+)", cfg.read_text()) or [None, None])[1]
+    vol0 = row(s, "Volume"); file0 = saved(); to = 0.25 if (num(vol0) or 0) > 0.5 else 0.75
+    view(b, f"slide=Volume:{to - 0.1:.2f}:held"); s = view(b, f"slide=Volume:{to:.2f}:held"); during = saved()
+    s = view(b, "slide=Volume:end"); vol1 = row(s, "Volume"); time.sleep(0.5); after = saved()
+    ok = num(vol1) is not None and abs(num(vol1) - to) < 0.001 and during == file0 and after is not None and abs(float(after) - to) < 0.01
+    verdict("the slider sets a number within its range, the file written once at the drag's end", ok, f"{vol0} -> {vol1}, file {file0} / {during} / {after}")
+    if num(vol0) is not None: view(b, f"slide=Volume:{num(vol0)}")
     view(b, "close")
 
     s = view(b, "open=tldrevamp.worldmap"); print(" World Map card:\n  " + s.replace("\n", "\n  ")[:900])

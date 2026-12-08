@@ -500,6 +500,16 @@ version older than the one **Install** would take is *kept*: `BepInEx/disabled-m
 *· kept (newest v…)*, and the start-up check offers no update for it. Any other install of the mod (**Update**, a newer
 version from **Versions**, the start-up updates, the required-mods screen) clears the keep.
 
+An installed mod with a BepInEx config (`Config.Bind`) has **Settings**: a card with one row per setting, in the order
+the mod binds them (sections in the order they first appear), with the setting's description under it. A `bool` is an
+**On / Off** button, an enum or an `AcceptableValueList` cycles its values, an `int`, `float` or `double` with an
+`AcceptableValueRange` is a slider over the range (whole numbers for an `int`), a `UnityEngine.Color` gets R, G and B
+sliders (0-255) with a swatch and its hex (its alpha is kept), a `KeyCode` or `KeyboardShortcut` waits for a key, and
+a `string` or a number without a range is typed. Any other type shows its value and points at the file. Changes go
+straight to the config, so the mod's `SettingChanged` fires at once; a slider's file write waits for the end of the
+drag. A value the mod changes while the card is open shows on the card. A mod doesn't need to patch the card for
+any of this.
+
 `TLDRevamp.Preloader.dll` is installed under `BepInEx/patchers/TLDRevamp/`. Its initializer replays durable intent
 before the chainloader scans plugins. BepInEx 5.4.23's `TypeLoader.FindPluginTypes` uses
 `Directory.GetFiles(..., "*.dll", SearchOption.AllDirectories)`; naming a subfolder "disabled" does not disable it.

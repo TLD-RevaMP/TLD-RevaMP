@@ -6,6 +6,7 @@ using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
 namespace TLDRevamp.Net
@@ -13,17 +14,23 @@ namespace TLDRevamp.Net
     /// A mod's own settings in the mods list (playtest 2026-11-27: "mods need their own settings using a settings button
     /// on each mod"). They are the ones the mod keeps in its BepInEx config (Config.Bind, BepInEx/config/<id>.cfg), so
     /// every BepInEx mod has them without doing anything for it: the list's Settings button opens them on a paper card,
-    /// one row per setting, with the mod's own description under it. On/off, choices (an enum, a list of values), a
-    /// number in its range (- and +), a key (pressed to set), text. A change is the config's own (saved at once);
-    /// whether the mod takes it at once or at its next start is the mod's, so the card says so. A setting of a kind
-    /// the card can't change shows its value and points at the file.
+    /// one row per setting in the mod's own order, with the mod's own description under it. On/off, choices (an enum, a
+    /// list of values), a number in its range (a slider), a colour (R, G, B sliders and a swatch), a key (pressed to
+    /// set), text. A change is the config's own (saved at once; a slider's when it is let go); whether the mod takes it at
+    /// once or at its next start is the mod's, so the card says so. A setting of a kind the card can't change shows its
+    /// value and points at the file. Names add-ons patch or read stay as they are: Control(rt, e, w), OpenModSettings,
+    /// _modSettingsRows, _modSettingsTitle, rows "Section <name>" / "Setting <key>" with "Label" and "Value" children
+    /// (Streetlight Color 0.2.0 draws its own sliders through them).
     public static partial class ModsScreen
     {
         private static GameObject _modSettings;
         private static RectTransform _modSettingsRows;
         private static ScrollRect _modSettingsScroll;
         private static TextMeshProUGUI _modSettingsTitle;
+        /// The open card's rows shown again: after a key is pressed, and whenever the config changes (the mod, a file
+        /// reload, another row).
         private static readonly List<Action> ModSettingsRefresh = new List<Action>();
+        private static ConfigFile _modSettingsCfg;
         /// The key row waiting for a key (KeyCapture), and its button.
         private static ConfigEntryBase _capturing;
         private static Button _captureButton;
@@ -91,13 +98,11 @@ namespace TLDRevamp.Net
             foreach (Transform c in _modSettingsRows) UnityEngine.Object.Destroy(c.gameObject);
             ModSettingsRefresh.Clear();
             _modSettingsTitle.text = Esc(m.Name ?? m.Id) + "  <size=30><color=#" + ColorUtility.ToHtmlStringRGB(Faded) + ">settings</color></size>";
-            var entries = new List<ConfigEntryBase>();
-            foreach (var kv in cfg) if (kv.Value != null) entries.Add(kv.Value);
-            entries.Sort((a, b) =>
-            {
-                int s = string.CompareOrdinal(a.Definition.Section, b.Definition.Section);
-                return s != 0 ? s : string.CompareOrdinal(a.Definition.Key, b.Definition.Key);
-            });
+            var bound = new List<ConfigEntryBase>();
+            foreach (var kv in cfg) if (kv.Value != null) bound.Add(kv.Value);
+            // the mod's order, not the alphabet's (Red, Green, Blue; not Blue, Green, Red)
+            var entries = ModSettingsRules.Ordered(bound, x => x.Definition.Section);
+            Watch(cfg);
             string section = null;
             foreach (var e in entries)
             {
@@ -112,7 +117,23 @@ namespace TLDRevamp.Net
         internal static void CloseModSettings()
         {
             _capturing = null; _captureButton = null;
-            if (_modSettings != null) _modSettings.SetActive(false);
+            Watch(null);
+            if (_modSettings != null) _modSettings.SetActive(false);   // a slider held now saves as it goes (SliderHold)
+        }
+
+        /// The open card follows its config: a value changed elsewhere moves its slider, button or text.
+        private static void Watch(ConfigFile cfg)
+        {
+            if (_modSettingsCfg != null) _modSettingsCfg.SettingChanged -= ConfigChanged;
+            _modSettingsCfg = cfg;
+            if (cfg != null) cfg.SettingChanged += ConfigChanged;
+        }
+
+        private static void ConfigChanged(object sender, SettingChangedEventArgs a)
+        {
+            if (!ModSettingsOpen) return;
+            try { foreach (var r in ModSettingsRefresh.ToArray()) r(); }
+            catch (Exception ex) { Plugin.Log.LogWarning("mod settings: card not refreshed (" + ex.Message + ")"); }
         }
 
         private static void SectionRow(string section)
@@ -131,7 +152,8 @@ namespace TLDRevamp.Net
             var row = new GameObject("Setting " + e.Definition.Key, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.transform.SetParent(_modSettingsRows, false);
             var img = row.GetComponent<Image>(); img.color = new Color(0f, 0f, 0f, .05f); img.raycastTarget = false;
-            row.GetComponent<LayoutElement>().preferredHeight = string.IsNullOrEmpty(help) ? 86f : help.Length > 95 ? 150f : 118f;
+            float h = string.IsNullOrEmpty(help) ? 86f : help.Length > 95 ? 150f : 118f;
+            row.GetComponent<LayoutElement>().preferredHeight = e.SettingType == typeof(Color) ? Math.Max(h, 156f) : h;   // three sliders
             var rt = (RectTransform)row.transform;
             const float controlW = 420f;
 
@@ -181,27 +203,64 @@ namespace TLDRevamp.Net
             }
             if ((type == typeof(int) || type == typeof(float) || type == typeof(double)) && range != null && Range(range, out double min, out double max))
             {
-                Button minus = null, plus = null;
-                double step = type == typeof(int) ? Math.Max(1.0, Math.Round((max - min) / 20.0)) : (max - min) / 20.0;
-                var value = NewText(rt, _paperStyle, 36f, Ink, TextAlignmentOptions.Center, "Value");
-                TopRight(value.rectTransform, 16f + 96f, 14f, w - 192f, 64f); value.fontStyle = FontStyles.Bold;
-                void Set(double v)
-                {
-                    v = Math.Max(min, Math.Min(max, v));
-                    e.BoxedValue = type == typeof(int) ? (object)(int)Math.Round(v) : type == typeof(float) ? (object)(float)v : v;
-                    Show();
-                }
+                // a slider over the range, the value next to it (whole numbers for an int)
+                bool whole = type == typeof(int);
+                var value = NewText(rt, _paperStyle, 34f, Ink, TextAlignmentOptions.MidlineRight, "Value");
+                TopRight(value.rectTransform, 16f, 14f, 104f, 64f); value.fontStyle = FontStyles.Bold;
+                var save = Saver(e);
+                var slider = NewSlider(rt, "Slider", (float)min, (float)max, whole, Faded, save);
+                TopRight((RectTransform)slider.transform, 16f + 116f, 14f, w - 116f, 64f);
                 double Now() => Convert.ToDouble(e.BoxedValue, CultureInfo.InvariantCulture);
-                minus = NewButton(rt, "−", ButtonGrey, 44f, () => Set(Now() - step));
-                TopRight((RectTransform)minus.transform, 16f + w - 90f, 14f, 90f, 64f);
-                plus = NewButton(rt, "+", ButtonGrey, 44f, () => Set(Now() + step));
-                TopRight((RectTransform)plus.transform, 16f, 14f, 90f, 64f);
+                slider.onValueChanged.AddListener(v =>
+                {
+                    double d = ModSettingsRules.Snap(v, min, max, whole);
+                    object boxed = whole ? (object)(int)d : type == typeof(float) ? (object)(float)d : d;
+                    if (!Equals(boxed, e.BoxedValue)) save.Write(() => e.BoxedValue = boxed, Input.GetMouseButton(0));
+                    value.text = ModSettingsRules.Readout(Now(), min, max, whole);
+                });
+                void Show() { double v = Now(); slider.SetValueWithoutNotify((float)v); value.text = ModSettingsRules.Readout(v, min, max, whole); }
+                Show(); ModSettingsRefresh.Add(Show); return;
+            }
+            if (type == typeof(Color))
+            {
+                // R, G, B sliders (0-255), a swatch and its hex; the stored alpha is kept
+                var save = Saver(e);
+                var frame = new GameObject("Swatch", typeof(RectTransform), typeof(Image));
+                frame.transform.SetParent(rt, false); frame.GetComponent<Image>().color = Ink; frame.GetComponent<Image>().raycastTarget = false;
+                TopRight((RectTransform)frame.transform, 16f + w - 76f, 16f, 76f, 76f);
+                var fill = new GameObject("Fill", typeof(RectTransform), typeof(Image)).GetComponent<Image>();
+                fill.transform.SetParent(frame.transform, false); Stretch(fill.transform); fill.raycastTarget = false;
+                ((RectTransform)fill.transform).offsetMin = new Vector2(3f, 3f); ((RectTransform)fill.transform).offsetMax = new Vector2(-3f, -3f);
+                var hex = NewText(rt, _paperStyle, 22f, Faded, TextAlignmentOptions.Center, "Value");
+                TopRight(hex.rectTransform, 16f + w - 90f, 96f, 104f, 32f);
+                var sliders = new Slider[3]; var numbers = new TextMeshProUGUI[3];
+                string[] names = { "R", "G", "B" };
+                Color[] tints = { ButtonRed, ButtonGreen, new Color32(0x4F, 0x7F, 0xC8, 0xFF) };
+                for (int i = 0; i < 3; i++)
+                {
+                    int ch = i; float top = 8f + i * 46f;
+                    var n = NewText(rt, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Label " + names[i]);
+                    TopRight(n.rectTransform, 16f + w - 128f, top, 30f, 42f); n.fontStyle = FontStyles.Bold; n.text = names[i];
+                    sliders[i] = NewSlider(rt, "Slider " + names[i], 0f, 255f, true, tints[i], save);
+                    TopRight((RectTransform)sliders[i].transform, 16f + 64f, top, w - 64f - 136f, 42f);
+                    numbers[i] = NewText(rt, _paperStyle, 26f, Ink, TextAlignmentOptions.MidlineRight, "Number " + names[i]);
+                    TopRight(numbers[i].rectTransform, 16f, top, 56f, 42f);
+                    sliders[i].onValueChanged.AddListener(v =>
+                    {
+                        var c = (Color)e.BoxedValue; int now = ModSettingsRules.Channel(c[ch]), to = (int)Math.Round(v);
+                        if (now != to) { c[ch] = to / 255f; save.Write(() => e.BoxedValue = c, Input.GetMouseButton(0)); }
+                        Show();
+                    });
+                }
                 void Show()
                 {
-                    double v = Now();
-                    value.text = type == typeof(int) ? ((int)v).ToString(CultureInfo.InvariantCulture)
-                        : max - min <= 2.0 ? v.ToString("0.00", CultureInfo.InvariantCulture) : v.ToString("0.#", CultureInfo.InvariantCulture);
-                    SetButton(minus, "−", ButtonGrey, v > min + 1e-9); SetButton(plus, "+", ButtonGrey, v < max - 1e-9);
+                    var c = (Color)e.BoxedValue; var rgb = new int[3];
+                    for (int i = 0; i < 3; i++)
+                    {
+                        rgb[i] = ModSettingsRules.Channel(c[i]);
+                        sliders[i].SetValueWithoutNotify(rgb[i]); numbers[i].text = rgb[i].ToString(CultureInfo.InvariantCulture);
+                    }
+                    fill.color = new Color(c.r, c.g, c.b, 1f); hex.text = ModSettingsRules.Hex(rgb[0], rgb[1], rgb[2]);
                 }
                 Show(); ModSettingsRefresh.Add(Show); return;
             }
@@ -215,26 +274,45 @@ namespace TLDRevamp.Net
                 field.characterLimit = 300;
                 if (field.placeholder is TMP_Text ph) ph.text = "";
                 TopRight((RectTransform)field.transform, 16f, 14f, w, 64f);
-                void Show() => field.SetTextWithoutNotify(e.GetSerializedValue());
+                void Put() => field.SetTextWithoutNotify(e.GetSerializedValue());
                 field.onEndEdit.AddListener(text =>
                 {
                     try { e.SetSerializedValue(text); }
                     catch (Exception ex) { Plugin.Log.LogWarning($"mod settings: {e.Definition}: '{text}' not taken ({ex.Message})"); }
-                    Show();
+                    Put();
                 });
-                Show(); ModSettingsRefresh.Add(Show); return;
+                Put(); ModSettingsRefresh.Add(() => { if (!field.isFocused) Put(); });   // a change elsewhere, not under the typing
+                return;
             }
-            // a kind the card can't change (a colour, a vector, a mod's own type): its value, and where to change it
+            // a kind the card can't change (a vector, a mod's own type): its value, and where to change it
             var shown = NewText(rt, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineRight, "Value");
             TopRight(shown.rectTransform, 16f, 14f, w, 64f);
             shown.text = Esc(e.GetSerializedValue()) + "\n<size=20>change it in BepInEx/config</size>";
         }
 
-        /// Test (bridge `mods settings [press=<key>:<label>]`): the open card's rows (label = control's text), after pressing
-        /// a row's button as a player would. Null when the card is closed.
-        internal static string SettingsView(string press)
+        /// Test (bridge `mods settings [press=<key>:<label>] [slide=<key>[.R|.G|.B]:<value>[:held]]`): the open card's rows
+        /// (label = control's text), after pressing a row's button or moving its slider as a player would (held: a drag
+        /// still going on, ended by a later slide=<key>:end). Null when the card is closed.
+        internal static string SettingsView(string press, string slide = null)
         {
             if (!ModSettingsOpen) return null;
+            if (slide != null)
+            {
+                var p = slide.Split(':');
+                string key = p[0], which = "Slider";
+                int dot = key.LastIndexOf('.');
+                if (dot > 0) { which = "Slider " + key.Substring(dot + 1); key = key.Substring(0, dot); }
+                var s = p.Length >= 2 ? _modSettingsRows.Find("Setting " + key + "/" + which)?.GetComponent<Slider>() : null;
+                if (s == null) return "no slider " + slide;
+                var hold = s.GetComponent<SliderHold>();
+                if (p[1] == "end") hold.OnPointerUp(null);
+                else if (float.TryParse(p[1], NumberStyles.Float, CultureInfo.InvariantCulture, out float to))
+                {
+                    if (p.Length > 2 && p[2] == "held") hold.OnPointerDown(null);
+                    s.value = to;
+                }
+                else return "not a number " + slide;
+            }
             if (press != null)
             {
                 int at = press.LastIndexOf(':');
@@ -273,6 +351,60 @@ namespace TLDRevamp.Net
                 var l = new List<object>(); foreach (var v in Enum.GetValues(e.SettingType)) if (!l.Contains(v)) l.Add(v); return l;
             }
             return null;
+        }
+
+        /// A slider on the paper: a track, its filled part in `tint`, an ink handle. Its writes go through `save`.
+        private static Slider NewSlider(Transform parent, string name, float min, float max, bool whole, Color tint, HeldSave save)
+        {
+            var go = new GameObject(name, typeof(RectTransform));
+            go.transform.SetParent(parent, false);
+            go.AddComponent<SliderHold>().Save = save;
+            RectTransform Part(Transform under, string n, Color c, bool hits)
+            {
+                var p = new GameObject(n, typeof(RectTransform), typeof(Image));
+                p.transform.SetParent(under, false);
+                var img = p.GetComponent<Image>(); img.color = c; img.raycastTarget = hits;
+                return (RectTransform)p.transform;
+            }
+            RectTransform Area(string n, float inset)
+            {
+                var a = (RectTransform)new GameObject(n, typeof(RectTransform)).transform;
+                a.SetParent(go.transform, false); a.anchorMin = new Vector2(0f, .5f); a.anchorMax = new Vector2(1f, .5f);
+                a.offsetMin = new Vector2(10f, -inset); a.offsetMax = new Vector2(-10f, inset); return a;
+            }
+            Stretch(Part(go.transform, "Track", new Color(0f, 0f, 0f, 0.001f), true));   // the whole height takes the click
+            var groove = Part(go.transform, "Groove", new Color(0f, 0f, 0f, .16f), false);
+            groove.anchorMin = new Vector2(0f, .5f); groove.anchorMax = new Vector2(1f, .5f); groove.offsetMin = new Vector2(0f, -6f); groove.offsetMax = new Vector2(0f, 6f);
+            var fill = Part(Area("Fill Area", 6f), "Fill", tint, false);
+            fill.anchorMin = Vector2.zero; fill.anchorMax = new Vector2(0f, 1f); fill.offsetMin = new Vector2(-10f, 0f); fill.offsetMax = Vector2.zero;
+            var handle = Part(Area("Handle Slide Area", 18f), "Handle", Ink, true);
+            handle.anchorMin = Vector2.zero; handle.anchorMax = new Vector2(0f, 1f); handle.sizeDelta = new Vector2(16f, 0f);
+            var s = go.AddComponent<Slider>();
+            s.fillRect = fill; s.handleRect = handle; s.targetGraphic = handle.GetComponent<Image>();
+            s.direction = Slider.Direction.LeftToRight; s.navigation = new Navigation { mode = Navigation.Mode.None };
+            s.minValue = min; s.maxValue = max; s.wholeNumbers = whole;
+            return s;
+        }
+
+        /// One row's slider saving: BepInEx's save-on-set off during a drag, the file saved once at its end.
+        private static HeldSave Saver(ConfigEntryBase e)
+        {
+            var cfg = e.ConfigFile;
+            return new HeldSave(() => cfg.SaveOnConfigSet, on => cfg.SaveOnConfigSet = on, () =>
+            {
+                try { cfg.Save(); } catch (Exception ex) { Plugin.Log.LogWarning($"mod settings: {e.Definition}: not saved ({ex.Message})"); }
+            });
+        }
+
+        /// A slider's drag: the pointer down holds its writes, up saves them; a card closed (or made again) in the middle
+        /// of a drag saves too, and so does anything written with no pointer down.
+        private sealed class SliderHold : MonoBehaviour, IPointerDownHandler, IPointerUpHandler
+        {
+            internal HeldSave Save;
+            public void OnPointerDown(PointerEventData _) { if (Save != null) Save.Held = true; }
+            public void OnPointerUp(PointerEventData _) => Save?.End();
+            private void LateUpdate() { if (Save != null && Save.Dirty && !Save.Held && !Input.GetMouseButton(0)) Save.End(); }
+            private void OnDisable() => Save?.End();
         }
 
         /// A setting's range (AcceptableValueRange<T>: MinValue and MaxValue).

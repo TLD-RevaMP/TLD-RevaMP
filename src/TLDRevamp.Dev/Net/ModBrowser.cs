@@ -150,20 +150,24 @@ namespace TLDRevamp.Net
             }
             if (arg.StartsWith("settings", StringComparison.Ordinal))
             {
-                // mods settings [open=<mod id>] [press=<key>:<label>] [close]: a mod's settings card (ModsScreen.Settings.cs)
-                string press = null;
+                // mods settings [open=<mod id>] [press=<key>:<label>] [slide=<key>[.R|.G|.B]:<value>[:held]|<key>:end] [close]:
+                // a mod's settings card (ModsScreen.Settings.cs); open= also takes a loaded plugin the catalog doesn't list
+                string press = null, slide = null;
                 foreach (var p in arg.Substring(8).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (p.StartsWith("open=", StringComparison.Ordinal))
                     {
-                        var m = ModCatalog.Current?.Mods?.Find(x => x.Id == p.Substring(5));
+                        string id = p.Substring(5);
+                        var m = ModCatalog.Current?.Mods?.Find(x => x.Id == id)
+                            ?? (ModsScreen.ModConfig(id) != null ? new ModCatalog.Mod { Id = id, Name = id } : null);
                         if (m == null) return "{\"error\":\"not in the catalog\"}";
                         ModsScreen.OpenModSettings(m);
                     }
                     else if (p.StartsWith("press=", StringComparison.Ordinal)) press = p.Substring(6).Replace('_', ' ');   // + is a label here (-/+)
+                    else if (p.StartsWith("slide=", StringComparison.Ordinal)) slide = p.Substring(6);
                     else if (p == "close") ModsScreen.CloseModSettings();
                 }
-                var v = ModsScreen.SettingsView(press);
+                var v = ModsScreen.SettingsView(press, slide);
                 return v == null ? "{\"open\":false}" : "{\"view\":" + Json.Str(v) + "}";
             }
             if (arg.Trim() == "updates")
