@@ -44,6 +44,20 @@ static class ModSettingsCardTest
             ModSettingsRules.Readout(42, 0, 100, true) == "42" && ModSettingsRules.Readout(0.5, 0, 1, false) == "0.50" && ModSettingsRules.Readout(12.3, 0, 50, false) == "12.3" && ModSettingsRules.Readout(12, 0, 50, false) == "12",
             ModSettingsRules.Readout(0.5, 0, 1, false) + " " + ModSettingsRules.Readout(12.3, 0, 50, false));
 
+        Check("readouts show a typed value's extra digits (0.123, 12.345), none added", ModSettingsRules.Readout(0.123, 0, 1, false) == "0.123" && ModSettingsRules.Readout(12.345, 0, 50, false) == "12.345" && ModSettingsRules.Readout(0.1f, 0, 1, false) == "0.10",
+            ModSettingsRules.Readout(0.123, 0, 1, false) + " " + ModSettingsRules.Readout(12.345, 0, 50, false) + " " + ModSettingsRules.Readout(0.1f, 0, 1, false));
+
+        // ---- a typed value (the slider's number clicked)
+        double Typed(string t, double lo, double hi, bool whole) => ModSettingsRules.Typed(t, lo, hi, whole, out double v) ? v : double.NaN;
+        Check("typed float: taken as typed, not snapped to the slider's 0.01", Typed("0.123", 0, 1, false) == 0.123 && Typed(" 0.5 ", 0, 1, false) == 0.5);
+        Check("typed float on a wide range: not snapped to 0.1 (1234.567 of 0-10000)", Typed("1234.567", 0, 10000, false) == 1234.567);
+        Check("typed int: a whole number (7.6 -> 8, 7.4 -> 7)", Typed("7.6", 0, 10, true) == 8 && Typed("7.4", 0, 10, true) == 7 && Typed("7", 0, 10, true) == 7);
+        Check("typed values are clamped to the range", Typed("12", 0, 10, true) == 10 && Typed("-3", 0, 10, true) == 0 && Typed("2.5", 0, 1, false) == 1 && Typed("-0.5", -1, 1, false) == -0.5);
+        Check("a comma decimal is taken (0,25)", Typed("0,25", 0, 1, false) == 0.25);
+        Check("exponents are numbers too (1e3 of 0-10000)", Typed("1e3", 0, 10000, false) == 1000);
+        Check("not a number: refused (text, empty, NaN, infinity, 1,000.5)", new[] { "abc", "", "   ", null, "NaN", "Infinity", "1,000.5", "1.2.3" }.All(t => double.IsNaN(Typed(t, 0, 10000, false))));
+        Check("RGB numbers: 0-255 whole, clamped", Typed("300", 0, 255, true) == 255 && Typed("127.5", 0, 255, true) == 128 && Typed("-1", 0, 255, true) == 0);
+
         // ---- colours
         Check("channel: 0..1 as 0..255, clamped", ModSettingsRules.Channel(231 / 255f) == 231 && ModSettingsRules.Channel(0f) == 0 && ModSettingsRules.Channel(1f) == 255 && ModSettingsRules.Channel(1.5f) == 255 && ModSettingsRules.Channel(-1f) == 0);
         Check("every 0-255 value comes back the same through a float", Enumerable.Range(0, 256).All(i => ModSettingsRules.Channel(i / 255f) == i));
@@ -123,7 +137,18 @@ static class ModSettingsCardTest
         Check("a value changed elsewhere moves the slider (Show in the refresh list, no notify)",
             ranged.Contains("ModSettingsRefresh.Add(Show)") && ranged.Contains("slider.SetValueWithoutNotify("));
 
+        Check("a ranged number's value can be clicked and typed exactly (ModSettingsRules.Typed, saved once with a plain set)",
+            ranged.Contains("TypeOver(rt, value, whole,") && ranged.Contains("ModSettingsRules.Typed(text, min, max, whole, out double d)") && ranged.Contains("e.BoxedValue = boxed;"));
+        string typeOver = Block("private static void TypeOver(", "private sealed class NumberClick");
+        Check("the typed field is a new \"Edit\" child; the number keeps its \"Value\" name and comes back after",
+            typeOver.Contains("field.name = \"Edit\"") && typeOver.Contains("shown.enabled = false") && typeOver.Contains("shown.enabled = true; show();") && !typeOver.Contains(".name = \"Value\""));
+        Check("text that is not a number: the text rows' \"not taken\" warning, the number as it was",
+            typeOver.Contains("not taken (not a number)") && typeOver.Contains("Plugin.Log.LogWarning"));
+        Check("the game takes no keys while a card field is typed in", src.Contains("internal static bool SettingsTyping") &&
+            File.ReadAllText(Path.Combine(root, "src", "TLDRevamp", "Net", "ModsScreen.List.cs")).Contains("|| SettingsTyping) __result = true;"));
+
         // colours
+        Check("R, G, B numbers can be typed too (0-255)", colour.Contains("TypeOver(rt, numbers[i], true,") && colour.Contains("ModSettingsRules.Typed(text, 0, 255, true, out double d)"));
         Check("a Color setting gets R, G, B sliders 0-255, a swatch and its hex",
             colour.Contains("\"R\", \"G\", \"B\"") && colour.Contains("NewSlider(rt, \"Slider \" + names[i], 0f, 255f, true,") &&
             colour.Contains("\"Swatch\"") && colour.Contains("ModSettingsRules.Hex(") && colour.Contains("ModSettingsRefresh.Add(Show)"));
@@ -141,7 +166,7 @@ static class ModSettingsCardTest
 
         // the bridge can move a slider as a player would
         string bridge = File.ReadAllText(Path.Combine(root, "src", "TLDRevamp.Dev", "Net", "ModBrowser.cs"));
-        Check("bridge `mods settings slide=` reaches SettingsView", bridge.Contains("slide = p.Substring(6)") && bridge.Contains("ModsScreen.SettingsView(press, slide)"));
+        Check("bridge `mods settings slide=` and `type=` reach SettingsView", bridge.Contains("slide = p.Substring(6)") && bridge.Contains("typed = p.Substring(5)") && bridge.Contains("ModsScreen.SettingsView(press, slide, typed)"));
 
         Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
         return fails == 0 ? 0 : 1;

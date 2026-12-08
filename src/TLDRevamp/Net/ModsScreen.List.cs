@@ -44,7 +44,7 @@ namespace TLDRevamp.Net
         /// copied Save-screen field is not one the game knows, so its T (the Multiplayer screen) closed the list and
         /// cancelled a download in the middle of typing "mount", and the voice key talked.
         [HarmonyPatch(typeof(mainscript), nameof(mainscript.SomeInputSelected)), HarmonyPostfix]
-        private static void SearchTyping(ref bool __result) { if (_search != null && ListOpen && _search.isFocused) __result = true; }
+        private static void SearchTyping(ref bool __result) { if (_search != null && ListOpen && _search.isFocused || SettingsTyping) __result = true; }
 
         static readonly Color Paper = new Color32(0xFF, 0xF3, 0xD0, 0xFF), Ink = new Color32(0x28, 0x28, 0x28, 0xFF),
             Faded = new Color32(0x6E, 0x66, 0x50, 0xFF), Body = new Color32(0x3C, 0x3C, 0x3C, 0xFF),

@@ -29,10 +29,23 @@ namespace TLDRevamp.Net
             return whole ? Math.Round(v, MidpointRounding.AwayFromZero) : Math.Round(v, max - min <= 2.0 ? 2 : 1, MidpointRounding.AwayFromZero);
         }
 
-        /// The number next to a slider.
+        /// The number next to a slider: the slider's digits, more when a typed value has them (0.123, 12.345).
         internal static string Readout(double v, double min, double max, bool whole) =>
             whole ? ((long)Math.Round(v, MidpointRounding.AwayFromZero)).ToString(CultureInfo.InvariantCulture)
-            : max - min <= 2.0 ? v.ToString("0.00", CultureInfo.InvariantCulture) : v.ToString("0.#", CultureInfo.InvariantCulture);
+            : max - min <= 2.0 ? v.ToString("0.00##", CultureInfo.InvariantCulture) : v.ToString("0.###", CultureInfo.InvariantCulture);
+
+        /// A typed value for a ranged number: clamped to the range, whole for an int, else as typed (not to the slider's
+        /// steps). "0,5" is 0.5 too. False for anything that is not a finite number.
+        internal static bool Typed(string text, double min, double max, bool whole, out double v)
+        {
+            v = 0;
+            string t = (text ?? "").Trim();
+            if (t.IndexOf('.') < 0) t = t.Replace(',', '.');
+            if (!double.TryParse(t, NumberStyles.Float, CultureInfo.InvariantCulture, out v) || double.IsNaN(v) || double.IsInfinity(v)) return false;
+            v = Math.Max(min, Math.Min(max, v));
+            if (whole) v = Math.Max(min, Math.Min(max, Math.Round(v, MidpointRounding.AwayFromZero)));
+            return true;
+        }
 
         /// A colour channel (0..1) as 0..255.
         internal static int Channel(float c) => (int)Math.Round(Math.Max(0f, Math.Min(1f, c)) * 255.0, MidpointRounding.AwayFromZero);

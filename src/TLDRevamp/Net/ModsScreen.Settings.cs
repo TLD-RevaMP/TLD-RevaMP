@@ -219,6 +219,14 @@ namespace TLDRevamp.Net
                     value.text = ModSettingsRules.Readout(Now(), min, max, whole);
                 });
                 void Show() { double v = Now(); slider.SetValueWithoutNotify((float)v); value.text = ModSettingsRules.Readout(v, min, max, whole); }
+                // the number clicked: typed exactly (clamped; not to the slider's steps), saved once
+                TypeOver(rt, value, whole, () => e.GetSerializedValue(), text =>
+                {
+                    if (!ModSettingsRules.Typed(text, min, max, whole, out double d)) return false;
+                    object boxed = whole ? (object)(int)d : type == typeof(float) ? (object)(float)d : d;
+                    if (!Equals(boxed, e.BoxedValue)) e.BoxedValue = boxed;
+                    return true;
+                }, e, Show);
                 Show(); ModSettingsRefresh.Add(Show); return;
             }
             if (type == typeof(Color))
@@ -251,6 +259,13 @@ namespace TLDRevamp.Net
                         if (now != to) { c[ch] = to / 255f; save.Write(() => e.BoxedValue = c, Input.GetMouseButton(0)); }
                         Show();
                     });
+                    TypeOver(rt, numbers[i], true, () => numbers[ch].text, text =>
+                    {
+                        if (!ModSettingsRules.Typed(text, 0, 255, true, out double d)) return false;
+                        var c = (Color)e.BoxedValue;
+                        if (ModSettingsRules.Channel(c[ch]) != (int)d) { c[ch] = (float)d / 255f; e.BoxedValue = c; }
+                        return true;
+                    }, e, () => Show());
                 }
                 void Show()
                 {
@@ -290,12 +305,28 @@ namespace TLDRevamp.Net
             shown.text = Esc(e.GetSerializedValue()) + "\n<size=20>change it in BepInEx/config</size>";
         }
 
-        /// Test (bridge `mods settings [press=<key>:<label>] [slide=<key>[.R|.G|.B]:<value>[:held]]`): the open card's rows
-        /// (label = control's text), after pressing a row's button or moving its slider as a player would (held: a drag
-        /// still going on, ended by a later slide=<key>:end). Null when the card is closed.
-        internal static string SettingsView(string press, string slide = null)
+        /// Test (bridge `mods settings [press=<key>:<label>] [slide=<key>[.R|.G|.B]:<value>[:held]] [type=<key>[.R|.G|.B]:<text>[:open]]`):
+        /// the open card's rows (label = control's text), after pressing a row's button, moving its slider (held: a drag
+        /// still going on, ended by a later slide=<key>:end) or clicking a slider's number and typing into it (Enter; open:
+        /// left being typed in) as a player would. Null when the card is closed.
+        internal static string SettingsView(string press, string slide = null, string typed = null)
         {
             if (!ModSettingsOpen) return null;
+            if (typed != null)
+            {
+                var p = typed.Split(':');
+                string key = p[0], which = "Value";
+                int dot = key.LastIndexOf('.');
+                if (dot > 0) { which = "Number " + key.Substring(dot + 1); key = key.Substring(0, dot); }
+                var row = p.Length >= 2 ? _modSettingsRows.Find("Setting " + key) : null;
+                var click = row != null ? row.Find(which)?.GetComponent<NumberClick>() : null;
+                if (click == null) return "no number to type into " + typed;
+                click.OnPointerClick(null);
+                var field = row.Find("Edit")?.GetComponent<TMP_InputField>();
+                if (field == null) return "no field after the click " + typed;
+                field.text = p[1];
+                if (!(p.Length > 2 && p[2] == "open")) field.onEndEdit.Invoke(field.text);
+            }
             if (slide != null)
             {
                 var p = slide.Split(':');
@@ -331,8 +362,8 @@ namespace TLDRevamp.Net
                 var r = _modSettingsRows.GetChild(i);
                 var parts = new List<string>();
                 foreach (var t in r.GetComponentsInChildren<TextMeshProUGUI>(true))
-                    if (t.gameObject.activeInHierarchy && !string.IsNullOrEmpty(t.text) && t.name != "Help") parts.Add(t.text);
-                foreach (var f in r.GetComponentsInChildren<TMP_InputField>(true)) parts.Add("[" + f.text + "]");
+                    if (t.gameObject.activeInHierarchy && t.enabled && !string.IsNullOrEmpty(t.text) && t.name != "Help") parts.Add(t.text);
+                foreach (var f in r.GetComponentsInChildren<TMP_InputField>(true)) if (f.gameObject.activeInHierarchy) parts.Add("[" + f.text + "]");
                 rows.Add(r.name + " :: " + string.Join(" | ", parts));
             }
             return string.Join("\n", rows);
@@ -384,6 +415,64 @@ namespace TLDRevamp.Net
             s.direction = Slider.Direction.LeftToRight; s.navigation = new Navigation { mode = Navigation.Mode.None };
             s.minValue = min; s.maxValue = max; s.wholeNumbers = whole;
             return s;
+        }
+
+        /// A slider's number that can be typed: a click puts a field over it ("Edit"; the number keeps its name), Enter or a
+        /// click elsewhere hands the text to `take` (false: not a number, a warning, the number as it was). Underlined
+        /// under the pointer, so it shows it can be clicked.
+        private static void TypeOver(RectTransform rt, TextMeshProUGUI shown, bool whole, Func<string> start, Func<string, bool> take, ConfigEntryBase e, Action show)
+        {
+            shown.raycastTarget = true;
+            var click = shown.gameObject.AddComponent<NumberClick>();
+            click.Hover = on => shown.fontStyle = on ? shown.fontStyle | FontStyles.Underline : shown.fontStyle & ~FontStyles.Underline;
+            click.Do = () =>
+            {
+                if (rt.Find("Edit") != null) return;
+                var field = UnityEngine.Object.Instantiate(_search.gameObject, rt, false).GetComponent<TMP_InputField>();
+                field.name = "Edit"; Quiet(field.gameObject);
+                field.onValueChanged = new TMP_InputField.OnChangeEvent(); field.onEndEdit = new TMP_InputField.SubmitEvent();
+                field.onSubmit = new TMP_InputField.SubmitEvent(); field.onSelect = new TMP_InputField.SelectionEvent();
+                field.onDeselect = new TMP_InputField.SelectionEvent();
+                field.characterLimit = 24; field.contentType = whole ? TMP_InputField.ContentType.IntegerNumber : TMP_InputField.ContentType.DecimalNumber;
+                if (field.placeholder is TMP_Text ph) ph.text = "";
+                var r = (RectTransform)field.transform; var s = shown.rectTransform;
+                r.anchorMin = s.anchorMin; r.anchorMax = s.anchorMax; r.pivot = s.pivot; r.anchoredPosition = s.anchoredPosition; r.sizeDelta = s.sizeDelta + new Vector2(16f, 0f);
+                if (field.textComponent != null) { field.textComponent.enableAutoSizing = false; field.textComponent.fontSize = Math.Min(shown.fontSize, s.sizeDelta.y * .55f); field.textComponent.alignment = TextAlignmentOptions.MidlineRight; }
+                field.SetTextWithoutNotify(start());
+                shown.enabled = false;
+                bool done = false;
+                field.onEndEdit.AddListener(text =>
+                {
+                    if (done) return; done = true;
+                    try { if (!take(text)) Plugin.Log.LogWarning($"mod settings: {e.Definition}: '{text}' not taken (not a number)"); }
+                    catch (Exception ex) { Plugin.Log.LogWarning($"mod settings: {e.Definition}: '{text}' not taken ({ex.Message})"); }
+                    shown.enabled = true; show();
+                    field.name = "Edit (closed)";   // gone at the frame's end; a click before then opens a new one
+                    field.gameObject.SetActive(false); UnityEngine.Object.Destroy(field.gameObject);
+                });
+                field.Select(); field.ActivateInputField();
+            };
+        }
+
+        /// A click on a slider's number (TypeOver), and the pointer over it.
+        private sealed class NumberClick : MonoBehaviour, IPointerClickHandler, IPointerEnterHandler, IPointerExitHandler
+        {
+            internal Action Do; internal Action<bool> Hover;
+            public void OnPointerClick(PointerEventData _) => Do?.Invoke();
+            public void OnPointerEnter(PointerEventData _) => Hover?.Invoke(true);
+            public void OnPointerExit(PointerEventData _) => Hover?.Invoke(false);
+        }
+
+        /// A field on the open card being typed in: the game takes no keys then (ModsScreen.List.cs SearchTyping).
+        internal static bool SettingsTyping
+        {
+            get
+            {
+                if (!ModSettingsOpen || EventSystem.current == null) return false;
+                var go = EventSystem.current.currentSelectedGameObject;
+                var f = go != null ? go.GetComponent<TMP_InputField>() : null;
+                return f != null && f.isFocused && f.transform.IsChildOf(_modSettings.transform);
+            }
         }
 
         /// One row's slider saving: BepInEx's save-on-set off during a drag, the file saved once at its end.

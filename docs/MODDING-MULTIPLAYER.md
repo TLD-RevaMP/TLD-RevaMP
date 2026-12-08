@@ -505,7 +505,8 @@ the mod binds them (sections in the order they first appear), with the setting's
 **On / Off** button, an enum or an `AcceptableValueList` cycles its values, an `int`, `float` or `double` with an
 `AcceptableValueRange` is a slider over the range (whole numbers for an `int`), a `UnityEngine.Color` gets R, G and B
 sliders (0-255) with a swatch and its hex (its alpha is kept), a `KeyCode` or `KeyboardShortcut` waits for a key, and
-a `string` or a number without a range is typed. Any other type shows its value and points at the file. Changes go
+a `string` or a number without a range is typed. A slider's number can be clicked and typed exactly (clamped to the
+range, whole for an `int`; not rounded to the slider's steps). Any other type shows its value and points at the file. Changes go
 straight to the config, so the mod's `SettingChanged` fires at once; a slider's file write waits for the end of the
 drag. A value the mod changes while the card is open shows on the card. A mod doesn't need to patch the card for
 any of this.

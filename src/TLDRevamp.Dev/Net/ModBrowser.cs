@@ -150,9 +150,10 @@ namespace TLDRevamp.Net
             }
             if (arg.StartsWith("settings", StringComparison.Ordinal))
             {
-                // mods settings [open=<mod id>] [press=<key>:<label>] [slide=<key>[.R|.G|.B]:<value>[:held]|<key>:end] [close]:
+                // mods settings [open=<mod id>] [press=<key>:<label>] [slide=<key>[.R|.G|.B]:<value>[:held]|<key>:end]
+                // [type=<key>[.R|.G|.B]:<text>[:open]] [close]:
                 // a mod's settings card (ModsScreen.Settings.cs); open= also takes a loaded plugin the catalog doesn't list
-                string press = null, slide = null;
+                string press = null, slide = null, typed = null;
                 foreach (var p in arg.Substring(8).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (p.StartsWith("open=", StringComparison.Ordinal))
@@ -165,9 +166,10 @@ namespace TLDRevamp.Net
                     }
                     else if (p.StartsWith("press=", StringComparison.Ordinal)) press = p.Substring(6).Replace('_', ' ');   // + is a label here (-/+)
                     else if (p.StartsWith("slide=", StringComparison.Ordinal)) slide = p.Substring(6);
+                    else if (p.StartsWith("type=", StringComparison.Ordinal)) typed = p.Substring(5);   // a slider's number typed
                     else if (p == "close") ModsScreen.CloseModSettings();
                 }
-                var v = ModsScreen.SettingsView(press, slide);
+                var v = ModsScreen.SettingsView(press, slide, typed);
                 return v == null ? "{\"open\":false}" : "{\"view\":" + Json.Str(v) + "}";
             }
             if (arg.Trim() == "updates")

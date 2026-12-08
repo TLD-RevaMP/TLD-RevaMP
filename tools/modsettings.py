@@ -2,7 +2,7 @@
 """A mod's own settings in the mods list (ModsScreen.Settings.cs), and the session settings' explanations (MpScreen):
 the installed Head Unit and World Map rows have Settings; Head Unit's card lists its config (Volume, Resolution,
 PhosphorPicture...), its toggle and its Volume slider change the config file (press=<key>:<label>, _ for a space;
-slide=<key>:<value>[:held] and slide=<key>:end, the file written once at a drag's end); World Map's key rows show their key and wait
+slide=<key>:<value>[:held] and slide=<key>:end, the file written once at a drag's end; type=<key>:<text> types its number); World Map's key rows show their key and wait
 for one when pressed; the session-settings note explains a row while the pointer is on it (Hardcore included).
 Pictures of each go to the game copy's evidence folder.
   TLD_TEST_MODS=HeadUnit WORLDMAP_DLL=<WorldMap.dll> tools/modsettings.py [--no-build]
@@ -61,6 +61,10 @@ with game.ProtectedSession():
     s = view(b, "slide=Volume:end"); vol1 = row(s, "Volume"); time.sleep(0.5); after = saved()
     ok = num(vol1) is not None and abs(num(vol1) - to) < 0.001 and during == file0 and after is not None and abs(float(after) - to) < 0.01
     verdict("the slider sets a number within its range, the file written once at the drag's end", ok, f"{vol0} -> {vol1}, file {file0} / {during} / {after}")
+    s = view(b, "type=Volume:0.123"); time.sleep(0.5); typed = row(s, "Volume")
+    verdict("the number typed exactly (0.123, not the slider's 0.12), and saved", num(typed) == 0.123 and saved() == "0.123", f"{typed}, file {saved()}")
+    s = view(b, "type=Volume:abc"); time.sleep(0.5)
+    verdict("text that is not a number is refused, the number stays", num(row(s, "Volume")) == 0.123 and saved() == "0.123", f"{row(s, 'Volume')}, file {saved()}")
     if num(vol0) is not None: view(b, f"slide=Volume:{num(vol0)}")
     view(b, "close")
 
