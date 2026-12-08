@@ -166,6 +166,8 @@ static class ModSettingsCardTest
 
         // the bridge can move a slider as a player would
         string bridge = File.ReadAllText(Path.Combine(root, "src", "TLDRevamp.Dev", "Net", "ModBrowser.cs"));
+        Check("bridge `mods settings <plugin id>` doesn't take the card's one-word commands (press=, slide=, type=, open=, close)",
+            bridge.Contains("parts[0] == \"settings\" && parts[1].IndexOf('=') < 0 && parts[1] != \"close\""));
         Check("bridge `mods settings slide=` and `type=` reach SettingsView", bridge.Contains("slide = p.Substring(6)") && bridge.Contains("typed = p.Substring(5)") && bridge.Contains("ModsScreen.SettingsView(press, slide, typed)"));
 
         Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
