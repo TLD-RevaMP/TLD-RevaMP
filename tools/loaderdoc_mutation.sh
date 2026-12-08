@@ -350,10 +350,10 @@ work = sys.argv[1]
 # the README claims the overlay is off during a loading screen, which it is not
 p = work + "/README.md"
 s = open(p).read()
-# this tree's README words the Page Up key in a table row; the CLAIM is the same
-anchor = "**Page Up** shows and hides the overlay with the frame graph."
+# the README's feature list names the Page Up overlay; the false claim is added after it
+anchor = "Can be enabled by pressing **Page Up** and shows avg fps and other metrics."
 assert anchor in s, "anchor missing"
-open(p, "w").write(s.replace(anchor, "**Page Up** shows and hides the overlay with the frame graph. The overlay is off during a loading screen."))
+open(p, "w").write(s.replace(anchor, anchor + " The overlay is off during a loading screen."))
 PY
 
 cat > "$WORK/m13.py" <<'PY'
