@@ -32,7 +32,11 @@ namespace TLDRevamp.Fixes
         private sealed class Table { public readonly Dictionary<(Vector3d, Vector3d, Vector3d), Entry> Map = new Dictionary<(Vector3d, Vector3d, Vector3d), Entry>(); }
         private static readonly ConditionalWeakTable<roadGenScript, Table> Tables = new ConditionalWeakTable<roadGenScript, Table>();
 
-        private static List<Call> _recording;
+        // one recording per thread: an add-on's own copy of a road generator (Biomes' road line) links chunks on worker
+        // threads while the game's links on the main thread; a shared recording took the other's ConnectWithRoad calls
+        // into the wrong memo entry, and the replays then threw (index out of range in ConnectDots, ~1600 times in a
+        // crossroads Biomes world, 2026-12-09)
+        [ThreadStatic] private static List<Call> _recording;
 
         private sealed class State { public roadGenScript Gen; public (Vector3d, Vector3d, Vector3d) Key; public ulong Fp; }
 
