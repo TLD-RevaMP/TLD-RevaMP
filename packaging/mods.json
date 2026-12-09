@@ -330,6 +330,13 @@
       "source": "https://github.com/Kei-JQK/StreetlightColor",
       "versions": [
         {
+          "version": "0.3.1",
+          "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.3.1/StreetlightColor-0.3.1.zip",
+          "file": "BepInEx/plugins/StreetlightColor/StreetlightColor.dll",
+          "sha256": "21adf75a0fe285d51ebb0e2120c154655a20014a6a5b03c19b8302f2d9399bf7",
+          "size": 17267
+        },
+        {
           "version": "0.2.0",
           "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.2.0/StreetlightColor-0.2.0.zip",
           "file": "BepInEx/plugins/StreetlightColor/StreetlightColor.dll",
