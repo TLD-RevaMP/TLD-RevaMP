@@ -114,6 +114,11 @@ def program(spec, action):
     shim = folder / 'launchshim.py'
     if not shim.is_file():
         raise RuntimeError('the launch shim is missing; the target cannot compose a contained launch')
+    # testdisplay seeds a fresh prefix from settings-template.tldc next to its own __file__, which on the target is
+    # the temporary folder below: the template has to travel with it (without it a new copy's first launch refused)
+    template = folder / 'settings-template.tldc'
+    if not template.is_file():
+        raise RuntimeError('the settings template is missing; a fresh prefix could not be seeded')
     # The broker may live in another checkout on the target; the guard looks for it there.
     broker_dir = str(folder)
     return ('import sys, types, pathlib, json, os, tempfile\n'
@@ -121,6 +126,7 @@ def program(spec, action):
             '_dir=_tf.mkdtemp(prefix="tld-launch-")\n'
             'os.chmod(_dir,0o700)\n'
             '__file__=os.path.join(_dir,"tld-guard-program.py")\n'
+            f'open(os.path.join(_dir,"settings-template.tldc"),"w",encoding="utf-8").write({template.read_text(encoding="utf-8")!r})\n'
             't=types.ModuleType("tldenv"); t.APP_ID="1017180"; '
             f't.STEAM=pathlib.Path(os.path.expanduser(os.path.expandvars({spec["steam"]!r}))); sys.modules["tldenv"]=t\n'
             f't=types.ModuleType("testprefix"); t.LOW_GFX={LOW_GFX!r}; sys.modules["testprefix"]=t\n'
