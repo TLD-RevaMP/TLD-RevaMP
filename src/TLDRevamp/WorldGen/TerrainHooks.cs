@@ -108,7 +108,13 @@ namespace TLDRevamp.WorldGen
                     _runningMode = TerrainModes.Default;
                     TerrainChoice.Active = TerrainChoice.ModeOf(__instance);
                     TerrainChoice.ActiveSource = "TerrainChoice mod";
-                    Plugin.Log.LogInfo("terrain: the TerrainChoice mod picks the terrain; RevaMP leaves it alone");
+                    // An add-on landscape still runs under it: TerrainChoice's dropdown offers them (it shows our
+                    // TerrainApi sources, 2026-12-08) and sets its road mode to the landscape's layout; the add-on
+                    // chose the source for this world in its own FStart prefix, as without TerrainChoice
+                    bool onMenu = DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu;
+                    var picked = onMenu ? null : TLDRevamp.Multiplayer.TerrainApi.Current;
+                    AddonTerrain.Set(__instance, picked);
+                    Plugin.Log.LogInfo("terrain: the TerrainChoice mod picks the terrain; RevaMP leaves it alone" + (picked != null ? ", landscape " + picked.Id : ""));
                     return;
                 }
                 TerrainMode mode = ModeForThisWorld(out string source);
