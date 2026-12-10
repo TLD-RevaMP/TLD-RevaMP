@@ -229,9 +229,17 @@
       "id": "tldrevamp.tvbrowser",
       "name": "TV Browser",
       "author": "Normal99",
-      "description": "A web browser on the in-game TV, used with the keyboard and mouse; everyone in a session sees the same page.",
+      "description": "A web browser on the in-game TV, used with the keyboard and mouse; everyone in a session sees the same page. A page's sound plays from the TV.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TvBrowser",
       "versions": [
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.3.0/TvBrowser-0.3.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "ab0bcdc4c464c008cb4aa5e2144e3e0358f6c4002232db48002b380d8815ad92",
+          "size": 873358,
+          "revamp": "0.69.5"
+        },
         {
           "version": "0.2.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.2.0/TvBrowser-0.2.0.zip",
