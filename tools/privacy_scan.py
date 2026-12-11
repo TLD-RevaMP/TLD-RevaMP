@@ -2,6 +2,11 @@
 """Scan the tracked files for things that must not be in this repository: personal paths, LAN addresses, Steam IDs,
 keys and tokens, binaries, and decompiled game code. CI runs it on every pull request; run it before you push.
 
+Names that must never be published but can't be listed in git (your machine, host and user names, other people's
+names) go in a local deny file outside the repository: one regular expression per line, matched case-insensitively,
+blank lines and lines starting with # ignored. The scan reads $TLD_PRIVACY_DENY, else $TLD_PUBLISH_DENY, else
+~/.config/tld-revamp/publish-deny. CI has no such file, so there the scan runs without it.
+
   tools/privacy_scan.py [files...]     default: every file git tracks (and untracked new ones)
   tools/privacy_scan.py --capture <feedback-folder-or-zip> [--forbid "player/persona name" ...]
 """
@@ -82,6 +87,30 @@ def is_systemd_unit(text):
     if local == "user" and re.match(r"^\d+\.service$", domain):
         return True
     return local in SYSTEMD_UNIT_NAMES
+
+
+def local_deny_path():
+    """The local deny file: names that must not be published, kept outside git (see the module doc)."""
+    return pathlib.Path(os.environ.get("TLD_PRIVACY_DENY") or os.environ.get("TLD_PUBLISH_DENY")
+                        or os.path.expanduser("~/.config/tld-revamp/publish-deny"))
+
+
+def local_deny(path=None):
+    """The local deny file's patterns, compiled (case-insensitive). No file: none. A pattern that doesn't compile is
+    reported by its line number only (printing it would put the private name in the output)."""
+    path = path or local_deny_path()
+    try: lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError): return []
+    patterns = []
+    for number, line in enumerate(lines, 1):
+        text = line.strip()
+        if not text or text.startswith("#"): continue
+        try: patterns.append(re.compile(text, re.I))
+        except re.error: print(f"privacy scan: {path} line {number} is not a valid pattern; skipped", file=sys.stderr)
+    return patterns
+
+
+DENIED = "a name on the local deny list"
 
 
 def tracked():
@@ -178,7 +207,9 @@ def bare_png(p):
     return i == len(data) and kinds <= {b"IHDR", b"IDAT", b"IEND"}
 
 
-def scan(paths):
+def scan(paths, deny=None):
+    """Every check on the given repository paths; deny: the local deny patterns (default: the local deny file's)."""
+    deny = local_deny() if deny is None else deny
     found = []
     for rel in paths:
         if rel in SKIP: continue
@@ -187,12 +218,12 @@ def scan(paths):
         if rel in BUNDLES:
             data = bundle_bytes(p.read_bytes())
             if data is None: found.append((rel, 0, "not a readable Unity asset bundle", ""))
-            else: found.extend(scan_text(rel, "\n".join(m.decode("ascii") for m in re.findall(rb"[\x20-\x7e]{4,}", data))))
+            else: found.extend(scan_text(rel, deny=deny, text="\n".join(m.decode("ascii") for m in re.findall(rb"[\x20-\x7e]{4,}", data))))
             continue
         if rel in PROGRAMS:
             text = program_strings(p)
             if text is None: found.append((rel, 0, "not an ELF or PE program", ""))
-            else: found.extend(scan_text(rel, text))
+            else: found.extend(scan_text(rel, deny=deny, text=text))
             continue
         if BINARY.search(rel):
             found.append((rel, 0, "a binary file", "")); continue
@@ -204,13 +235,17 @@ def scan(paths):
         try: text = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             found.append((rel, 0, "a non-text file", "")); continue
-        found.extend(scan_text(rel, text))
+        found.extend(scan_text(rel, deny=deny, text=text))
     return found
 
 
-def scan_text(rel, text):
-    """The content checks for one file's text; rel is its repository path (it decides the stub exemption)."""
+def scan_text(rel, text, deny=()):
+    """The content checks for one file's text; rel is its repository path (it decides the stub exemption); deny: the
+    local deny patterns (names that must not be published)."""
     found = []
+    for rx in deny:
+        for m in rx.finditer(text):
+            found.append((rel, text.count("\n", 0, m.start()) + 1, DENIED, m.group(0)[:60]))
     for what, rx in CHECKS:
         for m in rx.finditer(text):
             if what.startswith("a LAN") and ALLOWED_IP.match(m.group(0)): continue

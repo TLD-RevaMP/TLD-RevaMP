@@ -566,7 +566,9 @@ synthetic headers; tests also create report zips and corrupt inputs in temporary
 - Without the game: `python3 -m unittest tools/test_tools.py` tests the tools' own helpers, and
   `tools/privacy_scan.py` checks the repository for personal paths, LAN addresses, Steam IDs, keys, binaries and
   decompiled game code. CI runs both on every pull request, with every unit project in `tools/unit` (as
-  `tools/unit/run-all.sh` runs them).
+  `tools/unit/run-all.sh` runs them). Names that must not be published but can't be listed in git (your machine,
+  host and user names, other people's names) go in a local deny file the scan also reads: one regular expression per
+  line, case-insensitive, at `$TLD_PRIVACY_DENY`, `$TLD_PUBLISH_DENY` or `~/.config/tld-revamp/publish-deny`.
   The mod browser's parser, URL allowlist, trust/ZIP/size checks and install/update/remove operations also run without
   the game: `dotnet run --project tools/unit/ModCatalogTest.csproj`. It links the production plain C# functions,
   uses synthetic bytes and temporary folders, and never downloads or loads a mod.

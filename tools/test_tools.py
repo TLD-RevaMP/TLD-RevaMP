@@ -51,7 +51,7 @@ class PrivacyScan(unittest.TestCase):
         (d / "bad.py").write_text("p = '/ho" + "me/alice/x'\nip = '192." + "168.1.5'\nid = 7656119" + "8000000000\nclass main" + "script : MonoBehaviour {}\n")
         (d / "ok.py").write_text("p = '$HOME/x'; ip = '127.0.0.1'; doc = '198.51.100.1'; w = 'C:\\\\users\\\\steamuser\\\\Documents'\n")
         (d / "x.dll").write_bytes(b"MZ")
-        found = privacy_scan.scan(["bad.py", "ok.py", "x.dll"])
+        found = privacy_scan.scan(["bad.py", "ok.py", "x.dll"], deny=[])
         kinds = sorted({(f[0], f[2]) for f in found})
         self.assertEqual(kinds, [("bad.py", "a LAN or private IP address"), ("bad.py", "a Steam ID"), ("bad.py", "a home folder path"),
                                  ("bad.py", "decompiled game code"), ("x.dll", "a binary file")])
@@ -74,11 +74,11 @@ class PrivacyScan(unittest.TestCase):
         rel = sorted(privacy_scan.BUNDLES)[0]
         (d / rel).parent.mkdir(parents=True)
         (d / rel).write_bytes(bundle(b"packages/fidelityfx.fsr/shaders/ffx_fsr3upscaler_accumulate_pass.compute" + b" " * 300))
-        self.assertEqual(privacy_scan.scan([rel]), [])
+        self.assertEqual(privacy_scan.scan([rel], deny=[]), [])
         (d / rel).write_bytes(bundle(b"built in /ho" + b"me/alice/project" + b" " * 300))   # in pieces: this file passes the scan
-        self.assertEqual([f[2] for f in privacy_scan.scan([rel])], ["a home folder path"])
+        self.assertEqual([f[2] for f in privacy_scan.scan([rel], deny=[])], ["a home folder path"])
         (d / rel).write_bytes(b"not a bundle")
-        self.assertEqual([f[2] for f in privacy_scan.scan([rel])], ["not a readable Unity asset bundle"])
+        self.assertEqual([f[2] for f in privacy_scan.scan([rel], deny=[])], ["not a readable Unity asset bundle"])
 
 
 class ReleaseOnMain(unittest.TestCase):
