@@ -393,11 +393,11 @@
       "tags": ["items", "visuals", "audio", "multiplayer", "realism"],
       "versions": [
         {
-          "version": "4.0.0",
-          "url": "https://github.com/XpyMo4ka/TLDPsychedelics/releases/download/v4.0.0/TLDPsychedelics-4.0.0.zip",
+          "version": "4.0.1",
+          "url": "https://github.com/XpyMo4ka/TLDPsychedelics/releases/download/v4.0.1/TLDPsychedelics-4.0.1.zip",
           "file": "BepInEx/plugins/TLDPsychedelics/TLDPsychedelics.dll",
-          "sha256": "b77caf41f006624857873d8da8ac34cb559806232fbadbd538cbf2f2f3436b2e",
-          "size": 681012,
+          "sha256": "500920268b4d819103d0e00f91712353049ce19c04b93cb98a928745f082f8b7",
+          "size": 683652,
           "revamp": "0.69.5"
         }
       ]
