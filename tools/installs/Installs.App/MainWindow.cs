@@ -30,28 +30,28 @@ public sealed class MainWindow : Window
     /// <summary>Bug reports being typed, per copy: kept when the dialog closes without sending.</summary>
     readonly Dictionary<string, string> bugDrafts = new();
 
-    readonly TextBlock rootText = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock steamText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
-    readonly TextBlock emptyText = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+    readonly TextBlock rootText = new() { FontSize = 14, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock steamText = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock emptyText = new() { FontSize = 15, TextWrapping = TextWrapping.Wrap, IsVisible = false };
     /// <summary>The copies hidden from the cards (CopyInfo.Hidden), each with a way back; only there while there are any.</summary>
-    readonly Button hiddenButton = new() { FontSize = 12, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
-    readonly TextBox nameBox = new() { Watermark = "e.g. release-0.68.5", FontSize = 14, Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly ComboBox releaseBox = new() { Width = 360, FontSize = 13, PlaceholderText = "loading the releases…" };
+    readonly Button hiddenButton = new() { FontSize = 14, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
+    readonly TextBox nameBox = new() { Watermark = "e.g. release-0.68.5", FontSize = 15, Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
+    readonly ComboBox releaseBox = new() { Width = 360, FontSize = 14, PlaceholderText = "loading the releases…" };
     readonly RadioButton rbClean = new() { GroupName = "kind" }, rbVanilla = new() { GroupName = "kind" }, rbRelease = new() { GroupName = "kind", IsChecked = true },
                          rbDev = new() { GroupName = "kind" }, rbTest = new() { GroupName = "kind" }, rbSource = new() { GroupName = "kind" };
-    readonly TextBox refBox = new() { Text = SourceBuild.DefaultRef, Watermark = "branch or commit SHA", IsEnabled = false, Width = 360, FontSize = 13,
+    readonly TextBox refBox = new() { Text = SourceBuild.DefaultRef, Watermark = "branch or commit SHA", IsEnabled = false, Width = 360, FontSize = 14,
                                       HorizontalAlignment = HorizontalAlignment.Left };
     /// <summary>A source copy built as the player edition: what a release gives players (TLDRevamp.PlayerEdition).</summary>
-    readonly CheckBox playerBox = new() { Content = "Player build", FontSize = 12, IsEnabled = false,
+    readonly CheckBox playerBox = new() { Content = "Player build", FontSize = 14, IsEnabled = false,
                                           VerticalAlignment = VerticalAlignment.Center };
-    readonly TextBlock estimateText = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
-    readonly TextBlock sourceText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
-    readonly Button makeButton = new() { Content = "Make copy", FontSize = 14, FontWeight = FontWeight.SemiBold, Padding = new Thickness(24, 8), MinWidth = 140,
+    readonly TextBlock estimateText = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap };
+    readonly TextBlock sourceText = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap };
+    readonly Button makeButton = new() { Content = "Make copy", FontSize = 15, FontWeight = FontWeight.SemiBold, Padding = new Thickness(24, 8), MinWidth = 140,
                                          HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Center };
-    readonly TextBox logBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontSize = 12,
+    readonly TextBox logBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontSize = 14,
                                       FontFamily = new FontFamily("Cascadia Mono,Consolas,DejaVu Sans Mono,Liberation Mono,monospace") };
     /// <summary>The job: a line at the bottom of the left bar, above Settings (its steps go to the Log page).</summary>
-    readonly TextBlock statusText = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly TextBlock statusText = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly ProgressBar progress = new() { IsIndeterminate = true, MinHeight = 4, Height = 4, IsVisible = false, CornerRadius = default };
     readonly StackPanel statusRow = new() { Spacing = 6, IsVisible = false, Margin = new Thickness(24, 8, 16, 8) };
     /// <summary>The left bar's width: narrower in a small window (a quarter of the screen), so the pages keep their room.</summary>
@@ -63,7 +63,10 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "TLD Copies";
-        Width = 1180; Height = 780; MinWidth = 720; MinHeight = 480;
+        // a quarter of the screen (what Windows gives a window snapped into a corner): 960x520 on a 1920x1080 screen
+        MinWidth = 720; MinHeight = 480;
+        var (w, h) = QuarterOfScreen();
+        Width = w; Height = h;
         Res(this, BackgroundProperty, "Bg");
         // our own thin title bar instead of Windows' (TitleBar): Windows still resizes, snaps and moves the window
         ExtendClientAreaToDecorationsHint = true;
@@ -107,6 +110,18 @@ public sealed class MainWindow : Window
         Opened += async (_, _) => await Start();
     }
 
+    /// <summary>Half the primary screen's work area (without the taskbar) each way, in the window's units.</summary>
+    (double W, double H) QuarterOfScreen()
+    {
+        try
+        {
+            if (Screens.Primary is { } sc && sc.WorkingArea.Width > 0)
+                return (Math.Max(MinWidth, sc.WorkingArea.Width / 2.0 / sc.Scaling), Math.Max(MinHeight, sc.WorkingArea.Height / 2.0 / sc.Scaling));
+        }
+        catch (Exception e) when (e is InvalidOperationException or NullReferenceException or PlatformNotSupportedException) { }
+        return (960, 520);
+    }
+
     // ---- small builders
 
     /// <summary>Segoe's glyphs (Windows 10 and 11).</summary>
@@ -133,7 +148,7 @@ public sealed class MainWindow : Window
 
     static TextBlock Heading(string text)
     {
-        var t = Muted(text.ToUpperInvariant(), 11);
+        var t = Muted(text.ToUpperInvariant(), 12);
         t.FontWeight = FontWeight.SemiBold; t.LetterSpacing = 0.6;
         return t;
     }
@@ -151,7 +166,7 @@ public sealed class MainWindow : Window
     /// <summary>A small square tag with a line round it, its text in the given colour.</summary>
     static Border Chip(string text, string colour)
     {
-        var t = new TextBlock { Text = text, FontSize = 11 };
+        var t = new TextBlock { Text = text, FontSize = 12 };
         Res(t, TextBlock.ForegroundProperty, colour);
         var b = new Border { Child = t, Padding = new Thickness(6, 1), BorderThickness = new Thickness(1), VerticalAlignment = VerticalAlignment.Center };
         Res(b, Border.BorderBrushProperty, "CardLine");
@@ -160,12 +175,12 @@ public sealed class MainWindow : Window
 
     static Button Btn(string text, bool accent = false)
     {
-        var b = new Button { Content = text, FontSize = 13, Padding = new Thickness(12, 6), MinWidth = 80, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var b = new Button { Content = text, FontSize = 14, Padding = new Thickness(12, 6), MinWidth = 80, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         if (accent) b.Classes.Add("accent");
         return b;
     }
 
-    static Button SmallButton(string text) => new() { Content = text, FontSize = 12, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center };
+    static Button SmallButton(string text) => new() { Content = text, FontSize = 14, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center };
 
     static StackPanel Row(double spacing = 8) => new() { Orientation = Orientation.Horizontal, Spacing = spacing };
 
@@ -188,9 +203,9 @@ public sealed class MainWindow : Window
 
     Control TitleBar()
     {
-        var mark = new TextBlock { Text = Glyph.Copies, FontFamily = Icons, FontSize = 16, Margin = new Thickness(14, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
+        var mark = new TextBlock { Text = Glyph.Copies, FontFamily = Icons, FontSize = 17, Margin = new Thickness(14, 0, 9, 0), VerticalAlignment = VerticalAlignment.Center };
         Res(mark, TextBlock.ForegroundProperty, "Accent");
-        var name = new TextBlock { Text = "TLD Copies", FontSize = 13, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
+        var name = new TextBlock { Text = "TLD Copies", FontSize = 14, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center };
         var left = new StackPanel { Orientation = Orientation.Horizontal, Background = Brushes.Transparent };
         left.Children.Add(mark); left.Children.Add(name);
 
@@ -255,7 +270,7 @@ public sealed class MainWindow : Window
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
         row.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 19, VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(new TextBlock { Text = text, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = text, FontSize = 17, VerticalAlignment = VerticalAlignment.Center });
         if (page == Page.Log) { Res(logDot, Border.BackgroundProperty, "Warn"); row.Children.Add(logDot); }
         var (b, mark) = NavButton(row, 54, () => Go(page));
         nav[page] = (b, mark);
@@ -275,8 +290,8 @@ public sealed class MainWindow : Window
             DockPanel.SetDock(dot, Dock.Right);
             head.Children.Add(dot);
         }
-        head.Children.Add(new TextBlock { Text = c.Name, FontSize = 15, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
-        var sub = Muted(c.HasRevamp ? $"{c.KindLabel} · {c.RevampVersion}" : c.KindLabel, 12);
+        head.Children.Add(new TextBlock { Text = c.Name, FontSize = 16, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        var sub = Muted(c.HasRevamp ? c.RevampVersion ?? c.KindLabel : c.KindLabel, 13);
         sub.TextWrapping = TextWrapping.NoWrap; sub.TextTrimming = TextTrimming.CharacterEllipsis;
         var text = new StackPanel { Spacing = 1 };
         text.Children.Add(head); text.Children.Add(sub);
@@ -294,7 +309,7 @@ public sealed class MainWindow : Window
         heading.Margin = new Thickness(24, 14, 12, 6);
         top.Children.Add(heading);
         Res(emptyText, TextBlock.ForegroundProperty, "Muted");
-        emptyText.FontSize = 12; emptyText.Margin = new Thickness(24, 4, 16, 4);
+        emptyText.FontSize = 14; emptyText.Margin = new Thickness(24, 4, 16, 4);
         hiddenButton.Margin = new Thickness(24, 8, 12, 8);
         hiddenButton.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(hiddenButton, "copies you hid: nothing in them was changed or deleted; pick one to show it again");
@@ -400,18 +415,18 @@ public sealed class MainWindow : Window
         if (on2) name.Children.Add(Chip("Running on the 2nd account", "Ok"));
         var title = new StackPanel { Spacing = 4 };
         title.Children.Add(name);
-        title.Children.Add(new TextBlock { Text = c.Kind == Kind.Clean ? "No BepInEx, no mods" : c.Kind == Kind.Vanilla ? "No gameplay mods" : $"TLD RevaMP {c.RevampVersion}", FontSize = 15, FontWeight = FontWeight.Medium });
+        title.Children.Add(new TextBlock { Text = c.Kind == Kind.Clean ? "No BepInEx, no mods" : c.Kind == Kind.Vanilla ? "No gameplay mods" : $"TLD RevaMP {c.RevampVersion}", FontSize = 16, FontWeight = FontWeight.Medium });
 
-        var launch = new Button { FontSize = 14, FontWeight = FontWeight.SemiBold, Padding = new Thickness(18, 8), MinWidth = 140, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var launch = new Button { FontSize = 15, FontWeight = FontWeight.SemiBold, Padding = new Thickness(18, 8), MinWidth = 140, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         var launchRow = Row();
-        launchRow.Children.Add(new TextBlock { Text = isRunning ? Glyph.Stop : Glyph.Play, FontFamily = Icons, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        launchRow.Children.Add(new TextBlock { Text = isRunning ? Glyph.Stop : Glyph.Play, FontFamily = Icons, FontSize = 14, VerticalAlignment = VerticalAlignment.Center });
         launchRow.Children.Add(new TextBlock { Text = isRunning ? "Stop" : "Launch", VerticalAlignment = VerticalAlignment.Center });
         launch.Content = launchRow;
         if (!isRunning) launch.Classes.Add("accent");
         else ToolTip.SetTip(launch, "closes the game at once (it doesn't save)");
         launch.IsEnabled = !busy;
         launch.Click += async (_, _) => { if (isRunning) await Job($"Stopping {c.Name}", log => { TLDInstalls.Launcher.Stop(store, c, log); return Task.CompletedTask; }); else await Launch(c); };
-        var more = new Button { Content = Glyph.More, FontFamily = Icons, FontSize = 14, Width = 38, Height = 38, Padding = new Thickness(0),
+        var more = new Button { Content = Glyph.More, FontFamily = Icons, FontSize = 15, Width = 38, Height = 38, Padding = new Thickness(0),
                                 HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
         ToolTip.SetTip(more, "Update, open the folder, launch options, report a bug, hide or remove");
         more.Flyout = CardMenu(c, isRunning, on2);
@@ -435,24 +450,24 @@ public sealed class MainWindow : Window
                 ? $"{c.Commit?.Title}\n{c.Commit?.Date} · {c.SourceRef}" : c.SourceRef ?? SourceBuild.DefaultRef,
             _ => Env.Windows ? "Steam's game, BepInEx + save isolation only" : "the game exactly as Steam has it",
         };
-        about.Children.Add(new TextBlock { Text = src, FontSize = 13, TextWrapping = TextWrapping.Wrap });
-        if (c.HasRevamp) about.Children.Add(Muted(c.InstalledSourceLabel, 12));
+        about.Children.Add(new TextBlock { Text = src, FontSize = 14, TextWrapping = TextWrapping.Wrap });
+        if (c.HasRevamp) about.Children.Add(Muted(c.InstalledSourceLabel, 14));
         if (c.Kind == Kind.Source && newer.GetValueOrDefault(c.Name, c.NewerCommits ?? 0) is var n && n > 0)
-            about.Children.Add(Muted($"{n} newer commit{(n == 1 ? "" : "s")} on {c.SourceRef}", 12));
+            about.Children.Add(Muted($"{n} newer commit{(n == 1 ? "" : "s")} on {c.SourceRef}", 14));
         if (steamBuild != null && (c.GameBuildId != steamBuild || c.GameBranch != steamBranch))
         {
-            var w = new TextBlock { Text = $"Steam has the {steamBranch ?? "unknown"} branch, build {steamBuild}: Update brings it over", FontSize = 12, TextWrapping = TextWrapping.Wrap };
+            var w = new TextBlock { Text = $"Steam has the {steamBranch ?? "unknown"} branch, build {steamBuild}: Update brings it over", FontSize = 14, TextWrapping = TextWrapping.Wrap };
             Res(w, TextBlock.ForegroundProperty, "Warn");
             about.Children.Add(w);
         }
         var size = Files.Human(c.SizeBytes) + (c.OwnBytes is { } o ? $" ({Files.Human(o)} of its own" + (c.Reflink ? ", the rest shared with Steam's)" : ")") : "");
         var when = c.LastLaunched is { } l ? $"last launched {l.ToLocalTime():d MMM yyyy, HH:mm}" : "never launched";
-        about.Children.Add(Muted($"{c.GameLabel} · {size} · {when}", 12));
+        about.Children.Add(Muted($"{c.GameLabel} · {size} · {when}", 14));
         about.Children.Add(Muted(Env.Windows ? c.Kind == Kind.Clean ? $"Saves: {c.UserData}; PlayerPrefs shared with Steam" : "Saves: its own UserData folder; registry settings per copy"
-                               : c.Kind == Kind.Test && c.Compat != null && !c.Compat.StartsWith(c.Dir) ? "Saves: the tests' Proton prefix" : "Saves: its own Proton prefix", 12));
+                               : c.Kind == Kind.Test && c.Compat != null && !c.Compat.StartsWith(c.Dir) ? "Saves: the tests' Proton prefix" : "Saves: its own Proton prefix", 14));
         if (!string.IsNullOrWhiteSpace(c.LaunchOptions))
         {
-            var lo = Muted("Launch options: " + c.LaunchOptions, 12);
+            var lo = Muted("Launch options: " + c.LaunchOptions, 14);
             lo.TextWrapping = TextWrapping.NoWrap; lo.TextTrimming = TextTrimming.CharacterEllipsis;
             ToolTip.SetTip(lo, c.LaunchOptions);
             about.Children.Add(lo);
@@ -474,7 +489,7 @@ public sealed class MainWindow : Window
         var s = new StackPanel { Spacing = 6 };
         s.Children.Add(Heading("Build"));
         var row = Row();
-        var reference = new TextBox { Text = c.SourceRef, Watermark = "branch or commit SHA", FontSize = 12, Width = 280, IsEnabled = free };
+        var reference = new TextBox { Text = c.SourceRef, Watermark = "branch or commit SHA", FontSize = 14, Width = 280, IsEnabled = free };
         var build = SmallButton("Build"); build.IsEnabled = free;
         ToolTip.SetTip(build, "fetches this branch or commit and builds it into the copy");
         build.Click += async (_, _) =>
@@ -484,9 +499,9 @@ public sealed class MainWindow : Window
         };
         row.Children.Add(reference); row.Children.Add(build);
         s.Children.Add(row);
-        var auto = new CheckBox { Content = "Update to the newest commit before launching", IsChecked = c.UpdateBeforeLaunch, FontSize = 12, IsEnabled = free };
+        var auto = new CheckBox { Content = "Update to the newest commit before launching", IsChecked = c.UpdateBeforeLaunch, FontSize = 14, IsEnabled = free };
         auto.IsCheckedChanged += (_, _) => { c.UpdateBeforeLaunch = auto.IsChecked == true; c.Save(); };
-        var player = new CheckBox { Content = "Player build", IsChecked = c.PlayerEdition, FontSize = 12, IsEnabled = free };
+        var player = new CheckBox { Content = "Player build", IsChecked = c.PlayerEdition, FontSize = 14, IsEnabled = free };
         ToolTip.SetTip(player, "what a release gives players, no developer settings, keys or overlays: built with RevampEdition=player at the next Build or launch; off: the full dev build");
         player.IsCheckedChanged += (_, _) => { c.PlayerEdition = player.IsChecked == true; c.Save(); };
         var ticks = new WrapPanel();
@@ -547,14 +562,14 @@ public sealed class MainWindow : Window
         s.Children.Add(Heading("Second Steam account"));
         if (SecondAccount.Behind(c) is { } behind)
         {
-            var w = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap,
+            var w = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap,
                 Text = $"Behind this copy: {behind}. " + (on ? "Stop it and launch it again to bring it up to date." : "Launching it on the 2nd account brings it up to date.") };
             Res(w, TextBlock.ForegroundProperty, "Warn");
             s.Children.Add(w);
         }
         if (sandboxie == null)
         {
-            s.Children.Add(Muted("Install Sandboxie-Plus (sandboxie-plus.com) to run this copy a second time, on another Steam account.", 12));
+            s.Children.Add(Muted("Install Sandboxie-Plus (sandboxie-plus.com) to run this copy a second time, on another Steam account.", 14));
             return s;
         }
         var row = Row();
@@ -569,7 +584,7 @@ public sealed class MainWindow : Window
             else await Job($"Launching {c.Name} on the 2nd account", log => { SecondAccount.Launch(store, c, log, c.SecondMonitor); return Task.CompletedTask; });
         };
         row.Children.Add(launch);
-        var monitor = new ComboBox { FontSize = 12, IsEnabled = !busy && !on, VerticalAlignment = VerticalAlignment.Center,
+        var monitor = new ComboBox { FontSize = 14, IsEnabled = !busy && !on, VerticalAlignment = VerticalAlignment.Center,
                                      ItemsSource = new[] { "Game's own screen", "Monitor 1", "Monitor 2", "Monitor 3", "Monitor 4" } };
         monitor.SelectedIndex = Math.Clamp(c.SecondMonitor, 0, 4);
         ToolTip.SetTip(monitor, "where the second game opens (borderless fullscreen)");
@@ -586,14 +601,14 @@ public sealed class MainWindow : Window
         var dlg = new Window { Title = "Report a bug in " + c.RevampVersion, Width = 560, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         Res(dlg, BackgroundProperty, "Card");
         var s = new StackPanel { Margin = new Thickness(20), Spacing = 12 };
-        s.Children.Add(new TextBlock { Text = $"What's broken in {c.Name} ({c.RevampVersion})?", FontSize = 13, TextWrapping = TextWrapping.Wrap });
+        s.Children.Add(new TextBlock { Text = $"What's broken in {c.Name} ({c.RevampVersion})?", FontSize = 14, TextWrapping = TextWrapping.Wrap });
         var box = new TextBox
         {
             Watermark = "The first line becomes the title.", AcceptsReturn = true, TextWrapping = TextWrapping.Wrap,
-            MinHeight = 120, MaxHeight = 260, FontSize = 13, Text = bugDrafts.GetValueOrDefault(c.Name, ""),
+            MinHeight = 120, MaxHeight = 260, FontSize = 14, Text = bugDrafts.GetValueOrDefault(c.Name, ""),
         };
         s.Children.Add(box);
-        s.Children.Add(Muted(BugReportFiles.DescriptionNotice, 12));
+        s.Children.Add(Muted(BugReportFiles.DescriptionNotice, 14));
         var next = Btn("Review bug report…", accent: true);
         ToolTip.SetTip(next, "choose files to keep privately, then send the description and build info to GitHub (Ctrl+Enter)");
         var cancel = Btn("Cancel");
@@ -638,12 +653,12 @@ public sealed class MainWindow : Window
             Grid.SetRow(choice, row); Grid.SetColumn(choice, col);
             kinds.Children.Add(choice);
         }
-        Put(Choice(rbClean, "Clean", "Steam's game alone: no BepInEx, no mods; own saves"), 0, 0);
-        Put(Choice(rbVanilla, "Vanilla", Env.Windows ? "No gameplay mods; BepInEx + save isolation only" : "The game alone, no mods"), 0, 1);
+        Put(Choice(rbClean, "Clean", "No BepInEx, no mods; its own saves"), 0, 0);
+        Put(Choice(rbVanilla, "Vanilla", Env.Windows ? "No gameplay mods; BepInEx + own saves" : "The game alone, no mods"), 0, 1);
         Put(Choice(rbRelease, "Release", "BepInEx and a TLD RevaMP release"), 1, 0);
-        Put(Choice(rbSource, "Newest dev, built here", "A branch's newest commit; needs Git and the .NET SDK"), 1, 1);
-        Put(Choice(rbDev, "Dev build", "This checkout built as a dev build (bridge off)"), 2, 0);
-        Put(Choice(rbTest, "Test", "This checkout's test build, debug bridge on"), 2, 1);
+        Put(Choice(rbSource, "Newest dev, built here", "Builds a branch (needs Git and .NET)"), 1, 1);
+        Put(Choice(rbDev, "Dev build", "This checkout as a dev build (bridge off)"), 2, 0);
+        Put(Choice(rbTest, "Test", "This checkout's test build (bridge on)"), 2, 1);
         var source = sourceRow;
         ToolTip.SetTip(playerBox, "what a release gives players: no developer settings, keys or overlays");
         refBox.Margin = new Thickness(0, 0, 16, 4);
@@ -653,7 +668,7 @@ public sealed class MainWindow : Window
         makeButton.Margin = new Thickness(0, 0, 16, 0);
         DockPanel.SetDock(makeButton, Dock.Left);
         var facts = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        estimateText.FontSize = 12; sourceText.FontSize = 12;
+        estimateText.FontSize = 14; sourceText.FontSize = 14;
         facts.Children.Add(estimateText); facts.Children.Add(sourceText);
         make.Children.Add(makeButton); make.Children.Add(facts);
 
@@ -676,8 +691,8 @@ public sealed class MainWindow : Window
     static Control Choice(RadioButton rb, string title, string sub)
     {
         var s = new StackPanel();
-        s.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 14 });
-        s.Children.Add(Muted(sub, 12));
+        s.Children.Add(new TextBlock { Text = title, FontWeight = FontWeight.SemiBold, FontSize = 15 });
+        s.Children.Add(Muted(sub, 14));
         rb.Content = s;
         return rb;
     }
@@ -923,19 +938,19 @@ public sealed class MainWindow : Window
         var dlg = new Window { Title = $"Launch options: {c.Name}", Width = 620, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         Res(dlg, BackgroundProperty, "Card");
         var s = new StackPanel { Margin = new Thickness(22), Spacing = 12 };
-        s.Children.Add(new TextBlock { Text = $"Launch options for '{c.Name}'", FontSize = 17, FontWeight = FontWeight.SemiBold });
+        s.Children.Add(new TextBlock { Text = $"Launch options for '{c.Name}'", FontSize = 18, FontWeight = FontWeight.SemiBold });
         s.Children.Add(Muted("Written like Steam's. NAME=VALUE at the start sets a variable. " +
             (Env.Windows ? "Anything else goes to the game as arguments. (Wrappers around %command% work on Linux only.)"
                          : "Words before %command% wrap the game, words after it are the game's arguments; without %command% the whole line is arguments."), 13));
         var box = new TextBox { Text = c.LaunchOptions ?? "", Watermark = Env.Windows ? "-screen-fullscreen 0 -screen-width 1280" : "PROTON_LOG=1 gamemoderun %command% -screen-fullscreen 0",
-                                FontFamily = new FontFamily("Cascadia Mono,Consolas,DejaVu Sans Mono,Liberation Mono,monospace"), FontSize = 13 };
+                                FontFamily = new FontFamily("Cascadia Mono,Consolas,DejaVu Sans Mono,Liberation Mono,monospace"), FontSize = 14 };
         s.Children.Add(box);
         var examples = Muted(Env.Windows
             ? "Examples: -screen-fullscreen 0 · -screen-width 1920 -screen-height 1080 · -popupwindow · -force-d3d11"
             : "Examples: gamemoderun %command% · mangohud %command% · PROTON_LOG=1 %command% · WINEDLLOVERRIDES=\"dxgi=n,b\" %command% · -screen-fullscreen 0", 12);
         s.Children.Add(examples);
-        var preview = Muted("", 12);
-        var problem = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap };
+        var preview = Muted("", 14);
+        var problem = new TextBlock { FontSize = 14, TextWrapping = TextWrapping.Wrap };
         Res(problem, TextBlock.ForegroundProperty, "Warn");
         s.Children.Add(preview); s.Children.Add(problem);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
@@ -1027,20 +1042,20 @@ public sealed class MainWindow : Window
         Res(dlg, BackgroundProperty, "Card");
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), Margin = new Thickness(22) };
         var intro = new StackPanel { Spacing = 10, Margin = new Thickness(0, 0, 0, 12) };
-        intro.Children.Add(new TextBlock { Text = "Choose files for this bug (local zip, up to 100 MB)", FontSize = 17, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
-        intro.Children.Add(Muted(BugReportFiles.Notice, 13));
-        intro.Children.Add(Muted(BugReportFiles.Contents, 13));
-        intro.Children.Add(Muted(BugReportFiles.DescriptionNotice, 13));
+        intro.Children.Add(new TextBlock { Text = "Choose files for this bug (local zip, up to 100 MB)", FontSize = 18, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+        intro.Children.Add(Muted(BugReportFiles.Notice, 14));
+        intro.Children.Add(Muted(BugReportFiles.Contents, 14));
+        intro.Children.Add(Muted(BugReportFiles.DescriptionNotice, 14));
         layout.Children.Add(intro);
         var list = new StackPanel { Spacing = 6 };
         var ticks = new List<(ReportFile File, CheckBox Tick)>();
         foreach (var file in files)
         {
-            var tick = new CheckBox { Content = Muted(file.Label, 13), IsChecked = file.Selected, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+            var tick = new CheckBox { Content = Muted(file.Label, 14), IsChecked = file.Selected, HorizontalContentAlignment = HorizontalAlignment.Stretch };
             ticks.Add((file, tick)); list.Children.Add(tick);
         }
-        if (files.Count == 0) list.Children.Add(Muted("No marks, report zips or play logs found. You can still send the bug description.", 13));
-        foreach (var message in messages) list.Children.Add(Muted(message, 12));
+        if (files.Count == 0) list.Children.Add(Muted("No marks, report zips or play logs found. You can still send the bug description.", 14));
+        foreach (var message in messages) list.Children.Add(Muted(message, 14));
         var scroll = new ScrollViewer { Content = list, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         Grid.SetRow(scroll, 1); layout.Children.Add(scroll);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 12, 0, 0) };
@@ -1061,7 +1076,7 @@ public sealed class MainWindow : Window
 
     // ---- Steam's overlay: copies start through Steam once The Long Drive's launch option there starts TLD Copies
 
-    readonly TextBlock overlayText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
+    readonly TextBlock overlayText = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
     readonly StackPanel overlayButtons = new() { Orientation = Orientation.Horizontal, Spacing = 8 };
 
     Control OverlayRow()
@@ -1147,8 +1162,8 @@ public sealed class MainWindow : Window
         var dlg = new Window { Title = title, Width = 460, SizeToContent = SizeToContent.Height, CanResize = false, WindowStartupLocation = WindowStartupLocation.CenterOwner };
         Res(dlg, BackgroundProperty, "Card");
         var s = new StackPanel { Margin = new Thickness(22), Spacing = 14 };
-        s.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeight.SemiBold });
-        s.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 13 });
+        s.Children.Add(new TextBlock { Text = title, FontSize = 18, FontWeight = FontWeight.SemiBold });
+        s.Children.Add(new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, FontSize = 14 });
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right };
         var cancel = Btn(yes == null ? "OK" : "Cancel");
         cancel.Click += (_, _) => dlg.Close(false);

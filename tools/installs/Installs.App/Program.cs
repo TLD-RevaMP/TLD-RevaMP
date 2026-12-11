@@ -31,7 +31,7 @@ static class Program
                   .UseHeadless(new AvaloniaHeadlessPlatformOptions { UseHeadlessDrawing = false }).SetupWithoutStarting();
         if (args.Contains("--dark")) Avalonia.Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
         if (args.Contains("--light")) Avalonia.Application.Current!.RequestedThemeVariant = ThemeVariant.Light;
-        var w = new MainWindow { Width = Arg("--width", 1180), Height = Arg("--height", 760) };
+        var w = new MainWindow { Width = Arg("--width", 960), Height = Arg("--height", 520) };
         w.Show();
         if (Array.IndexOf(args, "--make") is var m and >= 0 && m + 1 < args.Length) _ = w.MakeForRender(args[m + 1]);
         if (args.Contains("--log")) w.ShowLog(true);
