@@ -36,6 +36,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [HeldCapCollision](../src/TLDRevamp/Fixes/GameBugs/HeldCapCollision.cs) | A carried item's fuel or oil cap kept its collision with collision toggled off |
 | [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads (hitched trailers blew apart) |
 | [LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs) | The player fell through ground that was still being made on load |
+| [MainDisplayMove](../src/TLDRevamp/Fixes/GameBugs/MainDisplayMove.cs) | Choosing another Main display left the game's screen black and the menus unclickable on the new one |
 | [MissingTrailerSlot](../src/TLDRevamp/Fixes/GameBugs/MissingTrailerSlot.cs) | A trailer saved on a removed mod's hitch was welded to the car |
 | [TerrainGrassOff](../src/TLDRevamp/Fixes/GameBugs/TerrainGrassOff.cs) | The Grass setting off left the grass on grassland terrain (only the first of a tile's two materials was swapped) |
 | [OdometerSave](../src/TLDRevamp/Fixes/GameBugs/OdometerSave.cs) | A car's odometer and trip meter were saved empty and read 0 after every load |
