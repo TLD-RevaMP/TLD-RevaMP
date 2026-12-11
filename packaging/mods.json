@@ -383,6 +383,24 @@
           "size": 8824
         }
       ]
+    },
+    {
+      "id": "tlddejank.fixes",
+      "name": "TLDDejank",
+      "author": "XpyMo4ka",
+      "description": "45+ verified bug fixes and zero-allocation CPU/GC optimizations for vehicles, physics, audio, weather, netcode, and optional TLD-RevaMP multiplayer.",
+      "source": "https://github.com/XpyMo4ka/TLDDejank",
+      "tags": ["performance", "fixes", "optimization", "stability"],
+      "versions": [
+        {
+          "version": "1.1.2",
+          "url": "https://github.com/XpyMo4ka/TLDDejank/releases/download/v1.1.2/TLDDejank-1.1.2.zip",
+          "file": "BepInEx/plugins/TLDDejank/TLDDejank.dll",
+          "sha256": "9d821d723d3009f358a92802b0a0f2ee45af82aaeed2eaba7fb46aa7f1481420",
+          "size": 29103,
+          "revamp": "0.69.1"
+        }
+      ]
     }
   ]
 }
