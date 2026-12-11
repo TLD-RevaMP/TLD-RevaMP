@@ -42,7 +42,7 @@ public sealed class MainWindow : Window
     readonly TextBox refBox = new() { Text = SourceBuild.DefaultRef, Watermark = "branch or commit SHA", IsEnabled = false, Width = 360, FontSize = 13,
                                       HorizontalAlignment = HorizontalAlignment.Left };
     /// <summary>A source copy built as the player edition: what a release gives players (TLDRevamp.PlayerEdition).</summary>
-    readonly CheckBox playerBox = new() { Content = "Player build: what a release gives players (no developer settings, keys or overlays)", FontSize = 12, IsEnabled = false,
+    readonly CheckBox playerBox = new() { Content = "Player build", FontSize = 12, IsEnabled = false,
                                           VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock estimateText = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock sourceText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
@@ -341,7 +341,7 @@ public sealed class MainWindow : Window
     /// <summary>Open the Log page (the render mode's --log; a failed job opens it too).</summary>
     internal void ShowLog(bool show) { if (show) Go(Page.Log); }
     /// <summary>Open the New copy page (the render mode's --new).</summary>
-    internal void SelectNew() => Go(Page.New);
+    internal void SelectNew(bool source = false) { if (source) rbSource.IsChecked = true; Go(Page.New); }
     /// <summary>Open the Settings page (the render mode's --settings).</summary>
     internal void SelectSettings() => Go(Page.Settings);
 
@@ -638,20 +638,24 @@ public sealed class MainWindow : Window
             Grid.SetRow(choice, row); Grid.SetColumn(choice, col);
             kinds.Children.Add(choice);
         }
-        Put(Choice(rbClean, "Clean", "The game exactly as Steam has it: no BepInEx, no mods; its own save folder"), 0, 0);
+        Put(Choice(rbClean, "Clean", "Steam's game alone: no BepInEx, no mods; own saves"), 0, 0);
         Put(Choice(rbVanilla, "Vanilla", Env.Windows ? "No gameplay mods; BepInEx + save isolation only" : "The game alone, no mods"), 0, 1);
         Put(Choice(rbRelease, "Release", "BepInEx and a TLD RevaMP release"), 1, 0);
-        Put(Choice(rbSource, "Newest dev, built here", "The newest commit, no draft needed. Requires Git and the .NET SDK."), 1, 1);
+        Put(Choice(rbSource, "Newest dev, built here", "A branch's newest commit; needs Git and the .NET SDK"), 1, 1);
         Put(Choice(rbDev, "Dev build", "This checkout built as a dev build (bridge off)"), 2, 0);
         Put(Choice(rbTest, "Test", "This checkout's test build, debug bridge on"), 2, 1);
         var source = sourceRow;
+        ToolTip.SetTip(playerBox, "what a release gives players: no developer settings, keys or overlays");
         refBox.Margin = new Thickness(0, 0, 16, 4);
         source.Children.Add(refBox); source.Children.Add(playerBox);
 
         var make = new DockPanel();
         makeButton.Margin = new Thickness(0, 0, 16, 0);
         DockPanel.SetDock(makeButton, Dock.Left);
-        make.Children.Add(makeButton); make.Children.Add(estimateText);
+        var facts = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        estimateText.FontSize = 12; sourceText.FontSize = 12;
+        facts.Children.Add(estimateText); facts.Children.Add(sourceText);
+        make.Children.Add(makeButton); make.Children.Add(facts);
 
         var form = new StackPanel { Spacing = 8 };
         form.Children.Add(Heading("Name")); form.Children.Add(nameBox);
@@ -665,7 +669,6 @@ public sealed class MainWindow : Window
 
         var page = new StackPanel { Margin = new Thickness(24, 16, 24, 16), Spacing = 10 };
         page.Children.Add(Title1("New copy"));
-        page.Children.Add(sourceText);
         page.Children.Add(Card(form, new Thickness(18, 14)));
         return new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
