@@ -598,7 +598,7 @@ public sealed class MainWindow : Window
     {
         var openRoot = SmallButton("Open the copies folder");
         openRoot.Click += (_, _) => OpenFolder(store.Root);
-        Res(logBox, BackgroundProperty, "LogBg");
+        Res(logBox, BackgroundProperty, "LogBg"); Res(logBox, BorderBrushProperty, "CardLine");
         logBox.Padding = new Thickness(12, 8);
         var head = new DockPanel { Margin = new Thickness(0, 0, 0, 12) };
         DockPanel.SetDock(openRoot, Dock.Right);
