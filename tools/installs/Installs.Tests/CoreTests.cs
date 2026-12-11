@@ -226,6 +226,28 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public void CopiesKeepTheOrderTheyWereDraggedInto()
+    {
+        var store = new Store(Path.Combine(tmp, "copies"));
+        void Make(string name, Kind kind)
+        {
+            var c = new CopyInfo { Name = name, Kind = kind, Dir = store.PathOf(name) };
+            Directory.CreateDirectory(c.Dir); c.Save();
+        }
+        Make("vanilla", Kind.Vanilla); Make("source", Kind.Source); Make("source-18", Kind.Source); Make("clean", Kind.Clean);
+        var before = store.List().Select(c => c.Name).ToList();   // no order file yet: by kind and name
+
+        store.SetOrder(new[] { "source-18", "source", "gone-copy" });
+        Assert.Equal(new[] { "source-18", "source" }.Concat(before.Where(n => n is not ("source" or "source-18"))), store.List().Select(c => c.Name));
+        Assert.DoesNotContain("gone-copy", File.ReadAllLines(store.OrderFile));
+
+        Make("new-one", Kind.Release);   // a copy made later goes after the ordered ones
+        Assert.Equal("new-one", store.List().Select(c => c.Name).Except(File.ReadAllLines(store.OrderFile)).Single());
+        Assert.Equal(new[] { "source-18", "source" }, store.List().Select(c => c.Name).Take(2));
+        Assert.False(Directory.Exists(store.PathOf("order.txt")));   // a file, never taken for a copy
+    }
+
+    [Fact]
     public void RecoversOldWindowsSwapIntoUserData()
     {
         var docs = Path.Combine(tmp, "Documents");

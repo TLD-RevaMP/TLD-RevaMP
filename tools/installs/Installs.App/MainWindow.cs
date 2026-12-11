@@ -295,10 +295,81 @@ public sealed class MainWindow : Window
         sub.TextWrapping = TextWrapping.NoWrap; sub.TextTrimming = TextTrimming.CharacterEllipsis;
         var text = new StackPanel { Spacing = 1 };
         text.Children.Add(head); text.Children.Add(sub);
-        var (b, mark) = NavButton(text, 54, () => Go(Page.Copy, c.Name));
+        var (b, mark) = NavButton(text, 54, () => { if (!dragEnded) Go(Page.Copy, c.Name); });
+        b.Tag = c.Name;
         if (c.Hidden) b.Opacity = 0.6;   // hidden but running: kept in the bar so it can be stopped
         copyNav[c.Name] = (b, mark);
         return b;
+    }
+
+    // ---- dragging a copy's row up or down: the order is saved in the copies folder (Store.SetOrder)
+
+    int dragFrom = -1, dragTo = -1;
+    double dragStartY;
+    bool dragging;
+    /// <summary>True from a drop until the click that ends it is over: the dropped row's click doesn't open its page.</summary>
+    bool dragEnded;
+
+    void DragToReorder()
+    {
+        // tunnel + handled too: the row's Button takes the pointer on press, the list still sees every move
+        copyList.AddHandler(PointerPressedEvent, (_, e) =>
+        {
+            if (!e.GetCurrentPoint(copyList).Properties.IsLeftButtonPressed || busy) return;
+            dragFrom = RowAt(e.GetPosition(copyList).Y);
+            dragStartY = e.GetPosition(copyList).Y;
+            dragTo = dragFrom;
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        copyList.AddHandler(PointerMovedEvent, (_, e) =>
+        {
+            if (dragFrom < 0 || !e.GetCurrentPoint(copyList).Properties.IsLeftButtonPressed) return;
+            var rows = copyList.Children;
+            double h = rows[0].Bounds.Height, dy = e.GetPosition(copyList).Y - dragStartY;
+            if (!dragging && Math.Abs(dy) < 6) return;
+            dragging = true;
+            dy = Math.Clamp(dy, -dragFrom * h, (rows.Count - 1 - dragFrom) * h);
+            dragTo = Math.Clamp((int)Math.Round(dragFrom + dy / h), 0, rows.Count - 1);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                // the dragged row follows the pointer, the rows it passes move one place to make room
+                double y = i == dragFrom ? dy : dragFrom < i && i <= dragTo ? -h : dragTo <= i && i < dragFrom ? h : 0;
+                rows[i].RenderTransform = y == 0 ? null : new TranslateTransform(0, y);
+                rows[i].ZIndex = i == dragFrom ? 1 : 0;
+            }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+
+        void End(bool drop)
+        {
+            if (dragging)
+            {
+                foreach (var r in copyList.Children) { r.RenderTransform = null; r.ZIndex = 0; }
+                if (drop && dragFrom != dragTo)
+                {
+                    var names = copyList.Children.Select(r => r.Tag as string).OfType<string>().ToList();
+                    var moved = names[dragFrom];
+                    names.RemoveAt(dragFrom);
+                    names.Insert(dragTo, moved);
+                    try { store.SetOrder(names); }
+                    catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log("✗ couldn't save the order of the copies: " + x.Message); }
+                }
+                dragEnded = true;
+                // after the row's own click, which comes next; the rows are made again in the saved order
+                Dispatcher.UIThread.Post(() => { dragEnded = false; Reload(force: true); });
+            }
+            dragging = false; dragFrom = dragTo = -1;
+        }
+        copyList.AddHandler(PointerReleasedEvent, (_, _) => { if (dragFrom >= 0) End(drop: true); },
+                            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        copyList.AddHandler(PointerCaptureLostEvent, (_, _) => { if (dragging) End(drop: false); }, handledEventsToo: true);
+    }
+
+    int RowAt(double y)
+    {
+        var rows = copyList.Children;
+        for (int i = 0; i < rows.Count; i++)
+            if (y >= rows[i].Bounds.Top && y < rows[i].Bounds.Bottom) return i;
+        return -1;
     }
 
     Control SideBar()
@@ -313,6 +384,7 @@ public sealed class MainWindow : Window
         hiddenButton.Margin = new Thickness(24, 8, 12, 8);
         hiddenButton.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(hiddenButton, "copies you hid: nothing in them was changed or deleted; pick one to show it again");
+        DragToReorder();
         var listPanel = new StackPanel();
         listPanel.Children.Add(copyList); listPanel.Children.Add(emptyText); listPanel.Children.Add(hiddenButton);
         var list = new ScrollViewer { Content = listPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
@@ -359,6 +431,10 @@ public sealed class MainWindow : Window
     internal void SelectNew(bool source = false) { if (source) rbSource.IsChecked = true; Go(Page.New); }
     /// <summary>Open the Settings page (the render mode's --settings).</summary>
     internal void SelectSettings() => Go(Page.Settings);
+    /// <summary>Where a copy's row is in the window, and the row's height (the render mode's --drag).</summary>
+    internal (Point Centre, double Height)? RowForRender(int i) =>
+        i >= 0 && i < copyList.Children.Count && copyList.Children[i] is var r && r.TranslatePoint(new Point(r.Bounds.Width / 2, r.Bounds.Height / 2), this) is { } p
+            ? (p, r.Bounds.Height) : null;
 
     // ---- Settings: the copies folder, Steam's game and its overlay
 
@@ -797,6 +873,7 @@ public sealed class MainWindow : Window
             : $"Steam's game: {steamBranch ?? "unknown"} branch, build {steamBuild ?? "?"} · Steam {(Steam.ClientRunning() ? "running" : "not running (start it to launch a copy)")}";
         if (Env.Windows) RefreshOverlay();
         var sig = string.Join("|", copies.Select(c => $"{c.Name}:{c.Kind}:{c.GameBranch}:{c.GameBuildId}:{c.Updated}:{c.LastLaunched}:{c.SizeBytes}:{running.Contains(c.Name)}:{running2.Contains(c.Name)}:{c.LaunchOptions}:{c.Hidden}:{(c.HasRevamp ? c.InstalledSourceLabel : "")}:{(SecondAccount.Supported(c) ? SecondAccount.Behind(c) : "")}")) + $"|{busy}|{steamBranch}|{steamBuild}|{releases.Count}";
+        if (dragging) return;   // the rows stay as they are until the drop
         if (!force && sig == signature) return;
         signature = sig;
         copyList.Children.Clear();

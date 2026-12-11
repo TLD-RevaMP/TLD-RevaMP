@@ -124,11 +124,37 @@ public sealed class Store
     static readonly Regex NameRx = new(@"^[A-Za-z0-9][A-Za-z0-9._-]{0,39}$");
     public static bool ValidName(string n) => NameRx.IsMatch(n);
 
+    /// <summary>The copies in the order the window shows them: the order the user dragged them into (OrderFile), then
+    /// any copy not in it yet, by kind and name.</summary>
     public List<CopyInfo> List()
     {
         if (!Directory.Exists(Root)) return new();
+        var order = Order();
         return Directory.EnumerateDirectories(Root).Select(CopyInfo.Load).OfType<CopyInfo>()
-                        .OrderBy(c => c.Kind).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+                        .OrderBy(c => order.IndexOf(c.Name) is var i and >= 0 ? i : int.MaxValue)
+                        .ThenBy(c => c.Kind).ThenBy(c => c.Name, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    /// <summary>The copies' order: one name per line, in the copies folder (not inside any copy).</summary>
+    public string OrderFile => Path.Combine(Root, "order.txt");
+
+    List<string> Order()
+    {
+        try { return File.Exists(OrderFile) ? File.ReadAllLines(OrderFile).Select(l => l.Trim()).Where(ValidName).ToList() : new(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return new(); }
+    }
+
+    /// <summary>Put these copies first, in this order; the others keep their places after them. Names that aren't copies
+    /// (any more) are dropped.</summary>
+    public void SetOrder(IEnumerable<string> names)
+    {
+        var first = names.Where(ValidName).Distinct().ToList();
+        var all = List().Select(c => c.Name).ToList();
+        var lines = first.Where(all.Contains).Concat(all.Where(n => !first.Contains(n))).ToList();
+        Directory.CreateDirectory(Root);
+        var tmp = OrderFile + ".tmp";
+        File.WriteAllLines(tmp, lines);
+        File.Move(tmp, OrderFile, overwrite: true);
     }
 
     public CopyInfo? Get(string name) => ValidName(name) ? CopyInfo.Load(Path.Combine(Root, name)) : null;
