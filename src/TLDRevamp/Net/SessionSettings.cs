@@ -280,9 +280,17 @@ namespace TLDRevamp.Net
             try
             {
                 var dev = kaposztaleves.s;
-                if (dev != null) { dev.settings.Disabled(); dev.UpdDevBools(); }
+                if (dev != null)
+                {
+                    dev.settings.Disabled();
+                    // UpdDevBools refreshes every saved item's outline (savedatascript.s.items): while a joiner's
+                    // world loads there is no save data yet, and it threw a NullReferenceException. With no world
+                    // there are no items or player to update.
+                    var save = savedatascript.s;
+                    if (save != null && save.items != null) dev.UpdDevBools();
+                }
             }
-            catch (Exception e) { Plugin.Log.LogWarning("developer access reset: " + e.Message); }
+            catch (Exception e) { Plugin.Log.LogWarning("developer access reset: " + e); }
         }
 
         private static void SyncConfigToggle()
