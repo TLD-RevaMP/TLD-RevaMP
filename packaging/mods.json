@@ -383,6 +383,24 @@
           "size": 8824
         }
       ]
+    },
+    {
+      "id": "tldpsychedelics.realism",
+      "name": "TLD Psychedelics",
+      "author": "XpyMo4ka",
+      "description": "12 native world items (LSD, mushrooms, cannabis, edibles, stimulants, N2O) with realistic pharmacokinetics, 3D surface fractals, audio DSP, and TLD-RevaMP multiplayer sync.",
+      "source": "https://github.com/XpyMo4ka/TLDPsychedelics",
+      "tags": ["items", "visuals", "audio", "multiplayer", "realism"],
+      "versions": [
+        {
+          "version": "4.0.0",
+          "url": "https://github.com/XpyMo4ka/TLDPsychedelics/releases/download/v4.0.0/TLDPsychedelics-4.0.0.zip",
+          "file": "BepInEx/plugins/TLDPsychedelics/TLDPsychedelics.dll",
+          "sha256": "b77caf41f006624857873d8da8ac34cb559806232fbadbd538cbf2f2f3436b2e",
+          "size": 681012,
+          "revamp": "0.69.5"
+        }
+      ]
     }
   ]
 }
