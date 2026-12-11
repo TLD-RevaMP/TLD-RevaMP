@@ -233,6 +233,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TvBrowser",
       "versions": [
         {
+          "version": "0.4.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.4.0/TvBrowser-0.4.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "ea233120a27bb1d94de0165dcf7c373cbdc05291d33001f8e3199cf4f7c74a0e",
+          "size": 883961,
+          "revamp": "0.69.5"
+        },
+        {
           "version": "0.3.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.3.0/TvBrowser-0.3.0.zip",
           "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
