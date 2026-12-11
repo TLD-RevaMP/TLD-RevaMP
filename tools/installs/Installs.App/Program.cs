@@ -8,7 +8,7 @@ namespace TLDInstalls.App;
 static class Program
 {
     /// <summary>TLDCopies: the window. `TLDCopies --render out.png [--dark|--light] [--width W --height H] [--wait S]
-    /// [--make NAME] [--drag FROM TO] [--log] [--new] [--settings] [--options NAME [--line TEXT]]` draws it without a display into a PNG (to look at the layout; --make
+    /// [--make NAME] [--drag FROM TO [--frames DIR]] [--log] [--new] [--settings] [--options NAME [--line TEXT]]` draws it without a display into a PNG (to look at the layout; --make
     /// first makes a vanilla copy through the New copy page; --log opens the Log page, --new [source] the New copy page (with Newest dev picked); --options draws a copy's launch options
     /// dialog instead, with TEXT typed in).</summary>
     [STAThread]
@@ -54,7 +54,15 @@ static class Program
             if (w.RowForRender(from) is not var (start, h)) throw new InvalidOperationException($"no copy row {from}");
             var left = Avalonia.Input.RawInputModifiers.LeftMouseButton;
             w.MouseDown(start, Avalonia.Input.MouseButton.Left);
-            for (int k = 1; k <= 10; k++) { w.MouseMove(start + new Avalonia.Point(0, (to - from) * h * k / 10), left); Pump(0.05); }
+            // --frames DIR: a picture after every step of the drag (to see how the rows move)
+            var frames = Array.IndexOf(args, "--frames") is var fr and >= 0 && fr + 1 < args.Length ? args[fr + 1] : null;
+            if (frames != null) Directory.CreateDirectory(frames);
+            for (int k = 1; k <= 20; k++)
+            {
+                w.MouseMove(start + new Avalonia.Point(0, (to - from) * h * k / 20), left);
+                Pump(0.05);
+                if (frames != null) w.CaptureRenderedFrame()?.Save(Path.Combine(frames, $"frame{k:00}.png"));
+            }
             w.MouseUp(start + new Avalonia.Point(0, (to - from) * h), Avalonia.Input.MouseButton.Left, left);
         }
         Pump(Arg("--wait", 6));

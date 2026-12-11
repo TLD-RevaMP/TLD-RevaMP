@@ -309,6 +309,8 @@ public sealed class MainWindow : Window
     bool dragging;
     /// <summary>True from a drop until the click that ends it is over: the dropped row's click doesn't open its page.</summary>
     bool dragEnded;
+    /// <summary>Where the dragged copy will land: an amber line between two rows.</summary>
+    readonly Border dropLine = new() { Height = 2, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, IsVisible = false, ZIndex = 2 };
 
     void DragToReorder()
     {
@@ -327,32 +329,44 @@ public sealed class MainWindow : Window
             var rows = copyList.Children;
             double h = rows[0].Bounds.Height, dy = e.GetPosition(copyList).Y - dragStartY;
             if (!dragging && Math.Abs(dy) < 6) return;
-            dragging = true;
+            if (!dragging)
+            {
+                dragging = true;
+                // the dragged row is solid (the pressed button's grey is see-through) and drawn over the others
+                if (rows[dragFrom] is Button { Content: Panel inner }) Res(inner, Panel.BackgroundProperty, "Card");
+                rows[dragFrom].ZIndex = 1;
+            }
+            // only the dragged row moves, with the pointer; the others stay put and a line shows where it lands
             dy = Math.Clamp(dy, -dragFrom * h, (rows.Count - 1 - dragFrom) * h);
             dragTo = Math.Clamp((int)Math.Round(dragFrom + dy / h), 0, rows.Count - 1);
-            for (int i = 0; i < rows.Count; i++)
-            {
-                // the dragged row follows the pointer, the rows it passes move one place to make room
-                double y = i == dragFrom ? dy : dragFrom < i && i <= dragTo ? -h : dragTo <= i && i < dragFrom ? h : 0;
-                rows[i].RenderTransform = y == 0 ? null : new TranslateTransform(0, y);
-                rows[i].ZIndex = i == dragFrom ? 1 : 0;
-            }
+            rows[dragFrom].RenderTransform = new TranslateTransform(0, dy);
+            dropLine.IsVisible = dragTo != dragFrom;
+            dropLine.Margin = new Thickness(0, (dragTo > dragFrom ? rows[dragTo].Bounds.Bottom : rows[dragTo].Bounds.Top) - 1, 0, 0);
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
 
         void End(bool drop)
         {
             if (dragging)
             {
-                foreach (var r in copyList.Children) { r.RenderTransform = null; r.ZIndex = 0; }
+                dropLine.IsVisible = false;
+                var rows = copyList.Children;
                 if (drop && dragFrom != dragTo)
                 {
-                    var names = copyList.Children.Select(r => r.Tag as string).OfType<string>().ToList();
+                    var names = rows.Select(r => r.Tag as string).OfType<string>().ToList();
                     var moved = names[dragFrom];
                     names.RemoveAt(dragFrom);
                     names.Insert(dragTo, moved);
                     try { store.SetOrder(names); }
                     catch (Exception x) when (x is IOException or UnauthorizedAccessException) { Log("✗ couldn't save the order of the copies: " + x.Message); }
+                    // until the rows are made again, draw them in the new order (no frame of the old order in between)
+                    double h = rows[0].Bounds.Height;
+                    for (int i = 0; i < rows.Count; i++)
+                    {
+                        double y = i == dragFrom ? (dragTo - dragFrom) * h : dragFrom < i && i <= dragTo ? -h : dragTo <= i && i < dragFrom ? h : 0;
+                        rows[i].RenderTransform = y == 0 ? null : new TranslateTransform(0, y);
+                    }
                 }
+                else rows[dragFrom].RenderTransform = null;
                 dragEnded = true;
                 // after the row's own click, which comes next; the rows are made again in the saved order
                 Dispatcher.UIThread.Post(() => { dragEnded = false; Reload(force: true); });
@@ -385,8 +399,11 @@ public sealed class MainWindow : Window
         hiddenButton.HorizontalAlignment = HorizontalAlignment.Left;
         ToolTip.SetTip(hiddenButton, "copies you hid: nothing in them was changed or deleted; pick one to show it again");
         DragToReorder();
+        Res(dropLine, Border.BackgroundProperty, "Accent");
+        var rowsAndLine = new Grid();
+        rowsAndLine.Children.Add(copyList); rowsAndLine.Children.Add(dropLine);
         var listPanel = new StackPanel();
-        listPanel.Children.Add(copyList); listPanel.Children.Add(emptyText); listPanel.Children.Add(hiddenButton);
+        listPanel.Children.Add(rowsAndLine); listPanel.Children.Add(emptyText); listPanel.Children.Add(hiddenButton);
         var list = new ScrollViewer { Content = listPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var bottom = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
         statusRow.Children.Add(statusText);
