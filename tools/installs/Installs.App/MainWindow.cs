@@ -30,7 +30,6 @@ public sealed class MainWindow : Window
     /// <summary>Bug reports being typed, per copy: kept when the dialog closes without sending.</summary>
     readonly Dictionary<string, string> bugDrafts = new();
 
-    readonly StackPanel cards = new();
     readonly TextBlock rootText = new() { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock steamText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock emptyText = new() { FontSize = 14, TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -54,10 +53,10 @@ public sealed class MainWindow : Window
     /// <summary>The job: one line at the top of the Copies page (its steps go to the Log page).</summary>
     readonly TextBlock statusText = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly ProgressBar progress = new() { IsIndeterminate = true, Width = 160, MinHeight = 4, Height = 4, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, CornerRadius = default };
-    readonly StackPanel statusRow = new() { Orientation = Orientation.Horizontal, Spacing = 12, IsVisible = false };
+    readonly StackPanel statusRow = new() { Orientation = Orientation.Horizontal, Spacing = 12, IsVisible = false, Margin = new Thickness(28, 16, 28, 0) };
 
     readonly ContentControl pageHost = new();
-    readonly Control copiesPage, newPage, logPage;
+    readonly Control settingsPage, newPage, logPage;
 
     public MainWindow()
     {
@@ -69,7 +68,7 @@ public sealed class MainWindow : Window
         ExtendClientAreaChromeHints = Avalonia.Platform.ExtendClientAreaChromeHints.NoChrome;
         ExtendClientAreaTitleBarHeightHint = BarHeight;
 
-        copiesPage = CopiesPage();
+        settingsPage = SettingsPage();
         newPage = NewCopyPage();
         logPage = LogPage();
         var titleBar = TitleBar();
@@ -79,9 +78,16 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(side, Dock.Left);
         root.Children.Add(titleBar);
         root.Children.Add(side);
-        root.Children.Add(pageHost);
+        // the job's line above whichever page is shown
+        statusRow.Children.Add(statusText);
+        statusRow.Children.Add(progress);
+        var main = new DockPanel();
+        DockPanel.SetDock(statusRow, Dock.Top);
+        main.Children.Add(statusRow);
+        main.Children.Add(pageHost);
+        root.Children.Add(main);
         Content = root;
-        Go(Page.Copies);
+        Go(Page.Copy);
         // maximized, Windows puts the window's edges off screen: keep the bar and its buttons inside it
         // Avalonia sets OffScreenMargin after the state change (it is zero when the window isn't maximized), so follow both
         PropertyChanged += (_, e) =>
@@ -110,6 +116,7 @@ public sealed class MainWindow : Window
     /// <summary>Segoe's glyphs (Windows 10 and 11).</summary>
     static class Glyph
     {
+        public const string Settings = "";
         public const string Minimize = "", Maximize = "", Restore = "", Close = "";
         public const string Copies = "", Add = "", Document = "", Play = "", Stop = "", More = "";
     }
@@ -217,61 +224,118 @@ public sealed class MainWindow : Window
         return barBox;
     }
 
-    // ---- the bar on the left
+    // ---- the bar on the left: New copy, a row per copy, then Settings and Log
 
-    enum Page { Copies, New, Log }
+    enum Page { Copy, New, Settings, Log }
     /// <summary>On the Log item while the log has a failure the Log page hasn't shown yet.</summary>
     readonly Border logDot = new() { Width = 8, Height = 8, IsVisible = false, VerticalAlignment = VerticalAlignment.Center };
     readonly Dictionary<Page, (Button Button, Border Mark)> nav = new();
+    readonly Dictionary<string, (Button Button, Border Mark)> copyNav = new();
+    readonly StackPanel copyList = new();
     Page current;
+    /// <summary>The copy whose page the Copy page shows.</summary>
+    string? selected;
+
+    /// <summary>A row of the left bar: the amber mark on its left edge when it is the page shown.</summary>
+    (Button, Border) NavButton(Control content, double height, Action click)
+    {
+        var mark = new Border { Width = 4, IsVisible = false };
+        Res(mark, Border.BackgroundProperty, "Accent");
+        var inner = new DockPanel();
+        DockPanel.SetDock(mark, Dock.Left);
+        inner.Children.Add(mark);
+        inner.Children.Add(new Border { Child = content, Padding = new Thickness(20, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
+        var b = new Button
+        {
+            Content = inner, Height = height, Padding = new Thickness(0), CornerRadius = default, BorderThickness = new Thickness(0),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
+            VerticalContentAlignment = VerticalAlignment.Stretch, Background = Brushes.Transparent,
+        };
+        b.Click += (_, _) => click();
+        return (b, mark);
+    }
+
+    Button Item(Page page, string glyph, string text)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
+        row.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 19, VerticalAlignment = VerticalAlignment.Center });
+        row.Children.Add(new TextBlock { Text = text, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
+        if (page == Page.Log) { Res(logDot, Border.BackgroundProperty, "Warn"); row.Children.Add(logDot); }
+        var (b, mark) = NavButton(row, 54, () => Go(page));
+        nav[page] = (b, mark);
+        return b;
+    }
+
+    /// <summary>A copy's row: its name, what is in it, a green dot while it runs.</summary>
+    Button CopyItem(CopyInfo c)
+    {
+        bool on = running.Contains(c.Name) || running2.Contains(c.Name);
+        var head = new DockPanel();
+        if (on)
+        {
+            var dot = new Border { Width = 8, Height = 8, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            Res(dot, Border.BackgroundProperty, "Ok");
+            ToolTip.SetTip(dot, running2.Contains(c.Name) ? "running on the 2nd account" : "running");
+            DockPanel.SetDock(dot, Dock.Right);
+            head.Children.Add(dot);
+        }
+        head.Children.Add(new TextBlock { Text = c.Name, FontSize = 15, FontWeight = FontWeight.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis });
+        var sub = Muted(c.HasRevamp ? $"{c.KindLabel} · {c.RevampVersion}" : c.KindLabel, 12);
+        sub.TextWrapping = TextWrapping.NoWrap; sub.TextTrimming = TextTrimming.CharacterEllipsis;
+        var text = new StackPanel { Spacing = 1 };
+        text.Children.Add(head); text.Children.Add(sub);
+        var (b, mark) = NavButton(text, 54, () => Go(Page.Copy, c.Name));
+        if (c.Hidden) b.Opacity = 0.6;   // hidden but running: kept in the bar so it can be stopped
+        copyNav[c.Name] = (b, mark);
+        return b;
+    }
 
     Control SideBar()
     {
-        Button Item(Page page, string glyph, string text)
-        {
-            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
-            row.Children.Add(new TextBlock { Text = glyph, FontFamily = Icons, FontSize = 19, VerticalAlignment = VerticalAlignment.Center });
-            row.Children.Add(new TextBlock { Text = text, FontSize = 16, VerticalAlignment = VerticalAlignment.Center });
-            if (page == Page.Log) { Res(logDot, Border.BackgroundProperty, "Warn"); row.Children.Add(logDot); }
-            var mark = new Border { Width = 4, IsVisible = false };
-            Res(mark, Border.BackgroundProperty, "Accent");
-            var inner = new DockPanel();
-            DockPanel.SetDock(mark, Dock.Left);
-            inner.Children.Add(mark);
-            inner.Children.Add(new Border { Child = row, Padding = new Thickness(20, 0, 12, 0), VerticalAlignment = VerticalAlignment.Center });
-            var b = new Button
-            {
-                Content = inner, Height = 54, Padding = new Thickness(0), CornerRadius = default, BorderThickness = new Thickness(0),
-                HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch,
-                VerticalContentAlignment = VerticalAlignment.Stretch, Background = Brushes.Transparent,
-            };
-            b.Click += (_, _) => Go(page);
-            nav[page] = (b, mark);
-            return b;
-        }
         var top = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
-        top.Children.Add(Item(Page.Copies, Glyph.Copies, "Copies"));
         top.Children.Add(Item(Page.New, Glyph.Add, "New copy"));
-        var bottom = new StackPanel { Margin = new Thickness(0, 0, 0, 10) };
+        var heading = Heading("Copies");
+        heading.Margin = new Thickness(24, 14, 12, 6);
+        top.Children.Add(heading);
+        Res(emptyText, TextBlock.ForegroundProperty, "Muted");
+        emptyText.FontSize = 12; emptyText.Margin = new Thickness(24, 4, 16, 4);
+        hiddenButton.Margin = new Thickness(24, 8, 12, 8);
+        hiddenButton.HorizontalAlignment = HorizontalAlignment.Left;
+        ToolTip.SetTip(hiddenButton, "copies you hid: nothing in them was changed or deleted; pick one to show it again");
+        var listPanel = new StackPanel();
+        listPanel.Children.Add(copyList); listPanel.Children.Add(emptyText); listPanel.Children.Add(hiddenButton);
+        var list = new ScrollViewer { Content = listPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
+        var bottom = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
+        bottom.Children.Add(Item(Page.Settings, Glyph.Settings, "Settings"));
         bottom.Children.Add(Item(Page.Log, Glyph.Document, "Log"));
-        var dock = new DockPanel { Width = 210 };
+        var dock = new DockPanel { Width = 250 };
+        DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
-        dock.Children.Add(bottom);
         dock.Children.Add(top);
+        dock.Children.Add(bottom);
+        dock.Children.Add(list);
         var side = new Border { Child = dock, BorderThickness = new Thickness(0, 0, 1, 0) };
         Res(side, Border.BackgroundProperty, "Side"); Res(side, Border.BorderBrushProperty, "CardLine");
         return side;
     }
 
-    void Go(Page page)
+    /// <summary>Show a page (for Copy: the selected copy's, or the given copy's) and mark its row in the left bar.</summary>
+    void Go(Page page, string? copy = null)
     {
+        if (copy != null) selected = copy;
         current = page;
-        foreach (var (p, (b, mark)) in nav)
+        void Mark(Button b, Border mark, bool on)
         {
-            mark.IsVisible = p == page;
-            if (p == page) Res(b, BackgroundProperty, "Card"); else b.Background = Brushes.Transparent;
+            mark.IsVisible = on;
+            if (on) Res(b, BackgroundProperty, "Card"); else b.Background = Brushes.Transparent;
         }
-        pageHost.Content = page switch { Page.New => newPage, Page.Log => logPage, _ => copiesPage };
+        foreach (var (p, (b, mark)) in nav) Mark(b, mark, p == page);
+        foreach (var (n, (b, mark)) in copyNav) Mark(b, mark, page == Page.Copy && n == selected);
+        pageHost.Content = page switch
+        {
+            Page.New => newPage, Page.Settings => settingsPage, Page.Log => logPage,
+            _ => copies.FirstOrDefault(c => c.Name == selected) is { } c ? CopyPage(c) : NoCopyPage(),
+        };
         if (page == Page.Log) { logBox.CaretIndex = logBox.Text?.Length ?? 0; logDot.IsVisible = false; }
     }
 
@@ -279,56 +343,89 @@ public sealed class MainWindow : Window
     internal void ShowLog(bool show) { if (show) Go(Page.Log); }
     /// <summary>Open the New copy page (the render mode's --new).</summary>
     internal void SelectNew() => Go(Page.New);
+    /// <summary>Open the Settings page (the render mode's --settings).</summary>
+    internal void SelectSettings() => Go(Page.Settings);
 
-    // ---- Copies: Steam's game, the folder, the overlay, the job, then a card per copy
+    // ---- Settings: the copies folder, Steam's game and its overlay
 
-    Control CopiesPage()
+    Control SettingsPage()
     {
-        var head = new DockPanel();
-        DockPanel.SetDock(hiddenButton, Dock.Right);
-        ToolTip.SetTip(hiddenButton, "copies you hid: nothing in them was changed or deleted; pick one to show its card again");
-        head.Children.Add(hiddenButton);
-        head.Children.Add(Title1("Copies"));
-
         Res(steamText, TextBlock.ForegroundProperty, "Muted");
-        Res(rootText, TextBlock.ForegroundProperty, "Muted");
+        Res(rootText, TextBlock.ForegroundProperty, "Text");
         var change = SmallButton("Change…");
         ToolTip.SetTip(change, "the folder new copies go in, and where the copies listed here are");
         change.Click += async (_, _) => await ChangeRoot();
-        var folder = Row();
-        var folderLabel = Muted("Copies folder:", 13);
-        folderLabel.VerticalAlignment = VerticalAlignment.Center;
-        folder.Children.Add(folderLabel); folder.Children.Add(rootText); folder.Children.Add(change);
-
-        Res(emptyText, TextBlock.ForegroundProperty, "Muted");
-        statusRow.Children.Add(statusText);
-        statusRow.Children.Add(progress);
-
-        var page = new StackPanel { Margin = new Thickness(28, 20, 28, 24), Spacing = 10 };
-        page.Children.Add(head);
-        page.Children.Add(steamText);
-        page.Children.Add(folder);
-        if (Env.Windows) page.Children.Add(OverlayRow());
-        page.Children.Add(statusRow);
-        page.Children.Add(new Border { Height = 4 });
-        page.Children.Add(emptyText);
-        page.Children.Add(cards);
+        var folder = Row(12);
+        folder.Children.Add(rootText); folder.Children.Add(change);
+        var form = new StackPanel { Spacing = 8 };
+        form.Children.Add(Heading("Copies folder"));
+        form.Children.Add(folder);
+        form.Children.Add(new Border { Height = 10 });
+        form.Children.Add(Heading("Steam"));
+        form.Children.Add(steamText);
+        if (Env.Windows) form.Children.Add(OverlayRow());
+        var page = new StackPanel { Margin = new Thickness(28, 20, 28, 24), Spacing = 14 };
+        page.Children.Add(Title1("Settings"));
+        page.Children.Add(Card(form, new Thickness(22)));
         return new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 
-    Control Card(CopyInfo c)
+    // ---- a copy's page: its name, Launch and ⋯ at the top, then what is in it, its build and its second account
+
+    Control NoCopyPage()
+    {
+        var page = new StackPanel { Margin = new Thickness(28, 20, 28, 24), Spacing = 12 };
+        page.Children.Add(Title1(copies.Count == 0 ? "No copies yet" : "Every copy is hidden"));
+        page.Children.Add(Muted(copies.Count == 0
+            ? "Clean for the game alone, vanilla without gameplay mods, a release, the newest dev built here, a dev build of this checkout, or the test copy the test tools run."
+            : "Nothing in them was changed or deleted: show them again from Hidden copies in the bar on the left.", 13));
+        if (copies.Count == 0)
+        {
+            var make = Btn("New copy", accent: true);
+            make.HorizontalAlignment = HorizontalAlignment.Left;
+            make.Click += (_, _) => Go(Page.New);
+            page.Children.Add(make);
+        }
+        return page;
+    }
+
+    Control CopyPage(CopyInfo c)
     {
         bool isRunning = running.Contains(c.Name), on2 = running2.Contains(c.Name);
-        var text = new StackPanel { Spacing = 4 };
 
-        var head = Row(10);
-        head.Children.Add(new TextBlock { Text = c.Name, FontSize = 17, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis });
-        head.Children.Add(Chip(c.KindLabel, "Kind." + c.KindLabel));
-        if (isRunning) head.Children.Add(Chip("Running", "Ok"));
-        if (on2) head.Children.Add(Chip("Running on the 2nd account", "Ok"));
-        text.Children.Add(head);
+        // the top: name and tags, the version, Launch (or Stop) and ⋯
+        var name = Row(10);
+        name.Children.Add(Title1(c.Name));
+        name.Children.Add(Chip(c.KindLabel, "Kind." + c.KindLabel));
+        if (isRunning) name.Children.Add(Chip("Running", "Ok"));
+        if (on2) name.Children.Add(Chip("Running on the 2nd account", "Ok"));
+        var title = new StackPanel { Spacing = 4 };
+        title.Children.Add(name);
+        title.Children.Add(new TextBlock { Text = c.Kind == Kind.Clean ? "No BepInEx, no mods" : c.Kind == Kind.Vanilla ? "No gameplay mods" : $"TLD RevaMP {c.RevampVersion}", FontSize = 15, FontWeight = FontWeight.Medium });
 
-        text.Children.Add(new TextBlock { Text = c.Kind == Kind.Clean ? "No BepInEx, no mods" : c.Kind == Kind.Vanilla ? "No gameplay mods" : $"TLD RevaMP {c.RevampVersion}", FontSize = 14, FontWeight = FontWeight.Medium });
+        var launch = new Button { FontSize = 14, FontWeight = FontWeight.SemiBold, Padding = new Thickness(18, 8), MinWidth = 140, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        var launchRow = Row();
+        launchRow.Children.Add(new TextBlock { Text = isRunning ? Glyph.Stop : Glyph.Play, FontFamily = Icons, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
+        launchRow.Children.Add(new TextBlock { Text = isRunning ? "Stop" : "Launch", VerticalAlignment = VerticalAlignment.Center });
+        launch.Content = launchRow;
+        if (!isRunning) launch.Classes.Add("accent");
+        else ToolTip.SetTip(launch, "closes the game at once (it doesn't save)");
+        launch.IsEnabled = !busy;
+        launch.Click += async (_, _) => { if (isRunning) await Job($"Stopping {c.Name}", log => { TLDInstalls.Launcher.Stop(store, c, log); return Task.CompletedTask; }); else await Launch(c); };
+        var more = new Button { Content = Glyph.More, FontFamily = Icons, FontSize = 14, Width = 38, Height = 38, Padding = new Thickness(0),
+                                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        ToolTip.SetTip(more, "Update, open the folder, launch options, report a bug, hide or remove");
+        more.Flyout = CardMenu(c, isRunning, on2);
+        var buttons = Row();
+        buttons.VerticalAlignment = VerticalAlignment.Center;
+        buttons.Children.Add(launch); buttons.Children.Add(more);
+        var top = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Grid.SetColumn(buttons, 1);
+        top.Children.Add(title); top.Children.Add(buttons);
+
+        // what is in it
+        var about = new StackPanel { Spacing = 5 };
+        about.Children.Add(Heading("About"));
         var src = c.Kind switch
         {
             Kind.Clean => "the game exactly as Steam has it; its own save folder",
@@ -339,70 +436,44 @@ public sealed class MainWindow : Window
                 ? $"{c.Commit?.Title}\n{c.Commit?.Date} · {c.SourceRef}" : c.SourceRef ?? SourceBuild.DefaultRef,
             _ => Env.Windows ? "Steam's game, BepInEx + save isolation only" : "the game exactly as Steam has it",
         };
-        text.Children.Add(Muted(src, 12));
-        if (c.HasRevamp) text.Children.Add(Muted(c.InstalledSourceLabel, 12));
+        about.Children.Add(new TextBlock { Text = src, FontSize = 13, TextWrapping = TextWrapping.Wrap });
+        if (c.HasRevamp) about.Children.Add(Muted(c.InstalledSourceLabel, 12));
         if (c.Kind == Kind.Source && newer.GetValueOrDefault(c.Name, c.NewerCommits ?? 0) is var n && n > 0)
-            text.Children.Add(Muted($"{n} newer commit{(n == 1 ? "" : "s")} on {c.SourceRef}", 12));
+            about.Children.Add(Muted($"{n} newer commit{(n == 1 ? "" : "s")} on {c.SourceRef}", 12));
         if (steamBuild != null && (c.GameBuildId != steamBuild || c.GameBranch != steamBranch))
         {
             var w = new TextBlock { Text = $"Steam has the {steamBranch ?? "unknown"} branch, build {steamBuild}: Update brings it over", FontSize = 12, TextWrapping = TextWrapping.Wrap };
             Res(w, TextBlock.ForegroundProperty, "Warn");
-            text.Children.Add(w);
+            about.Children.Add(w);
         }
         var size = Files.Human(c.SizeBytes) + (c.OwnBytes is { } o ? $" ({Files.Human(o)} of its own" + (c.Reflink ? ", the rest shared with Steam's)" : ")") : "");
-        var when = c.LastLaunched is { } l ? $"last launched {l.ToLocalTime():d MMM yyyy, HH:mm}" : "never launched";
-        text.Children.Add(Muted($"{c.GameLabel} · {size} · {when}", 12));
-        text.Children.Add(Muted(Env.Windows ? c.Kind == Kind.Clean ? $"Saves: {c.UserData}; PlayerPrefs shared with Steam" : "Saves: its own UserData folder; registry settings per copy"
-                              : c.Kind == Kind.Test && c.Compat != null && !c.Compat.StartsWith(c.Dir) ? "Saves: the tests' Proton prefix" : "Saves: its own Proton prefix", 12));
+        about.Children.Add(Muted($"{c.GameLabel} · {size}", 12));
+        about.Children.Add(Muted(Env.Windows ? c.Kind == Kind.Clean ? $"Saves: {c.UserData}; PlayerPrefs shared with Steam" : "Saves: its own UserData folder; registry settings per copy"
+                               : c.Kind == Kind.Test && c.Compat != null && !c.Compat.StartsWith(c.Dir) ? "Saves: the tests' Proton prefix" : "Saves: its own Proton prefix", 12));
+        about.Children.Add(Muted(c.LastLaunched is { } l ? $"Last launched {l.ToLocalTime():d MMM yyyy, HH:mm}" : "Never launched", 12));
         if (!string.IsNullOrWhiteSpace(c.LaunchOptions))
         {
             var lo = Muted("Launch options: " + c.LaunchOptions, 12);
             lo.TextWrapping = TextWrapping.NoWrap; lo.TextTrimming = TextTrimming.CharacterEllipsis;
             ToolTip.SetTip(lo, c.LaunchOptions);
-            text.Children.Add(lo);
+            about.Children.Add(lo);
         }
-        if (c.Kind == Kind.Source) text.Children.Add(SourceControls(c, isRunning));
 
-        // Launch (or Stop) and the ⋯ menu, on the right
-        var launch = new Button { FontSize = 14, FontWeight = FontWeight.SemiBold, Padding = new Thickness(18, 8), MinWidth = 120, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        var launchRow = Row();
-        launchRow.Children.Add(new TextBlock { Text = isRunning ? Glyph.Stop : Glyph.Play, FontFamily = Icons, FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
-        launchRow.Children.Add(new TextBlock { Text = isRunning ? "Stop" : "Launch", VerticalAlignment = VerticalAlignment.Center });
-        launch.Content = launchRow;
-        if (!isRunning) launch.Classes.Add("accent");
-        else ToolTip.SetTip(launch, "closes the game at once (it doesn't save)");
-        launch.IsEnabled = !busy;
-        launch.Click += async (_, _) => { if (isRunning) await Job($"Stopping {c.Name}", log => { TLDInstalls.Launcher.Stop(store, c, log); return Task.CompletedTask; }); else await Launch(c); };
-
-        var more = new Button { Content = Glyph.More, FontFamily = Icons, FontSize = 14, Width = 38, Height = 38, Padding = new Thickness(0),
-                                HorizontalContentAlignment = HorizontalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-        ToolTip.SetTip(more, "Update, open the folder, launch options, report a bug, hide or remove");
-        more.Flyout = CardMenu(c, isRunning, on2);
-        var buttons = Row();
-        buttons.VerticalAlignment = VerticalAlignment.Top;
-        buttons.Children.Add(launch); buttons.Children.Add(more);
-
-        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), RowDefinitions = new RowDefinitions("Auto,Auto") };
-        text.Margin = new Thickness(0, 0, 16, 0);
-        Grid.SetColumn(buttons, 1);
-        grid.Children.Add(text); grid.Children.Add(buttons);
-        if (SecondAccount.Supported(c))
-        {
-            var second = SecondBox(c);
-            Grid.SetRow(second, 1); Grid.SetColumnSpan(second, 2);
-            grid.Children.Add(second);
-        }
-        var card = Card(grid, new Thickness(18, 14));
-        card.Margin = new Thickness(0, 0, 0, 8);
-        if (isRunning || on2) card.BorderBrush = new SolidColorBrush(Color.Parse(App.Amber));   // a local value: wins over the card's line colour
-        return card;
+        var page = new StackPanel { Margin = new Thickness(28, 20, 28, 24), Spacing = 12 };
+        page.Children.Add(top);
+        page.Children.Add(new Border { Height = 2 });
+        page.Children.Add(Card(about));
+        if (c.Kind == Kind.Source) page.Children.Add(Card(SourceControls(c, isRunning)));
+        if (SecondAccount.Supported(c)) page.Children.Add(Card(SecondBox(c)));
+        return new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 
     /// <summary>A source copy's branch or commit, Build, and how it is built.</summary>
     Control SourceControls(CopyInfo c, bool isRunning)
     {
         bool free = !busy && !isRunning;
-        var s = new StackPanel { Spacing = 6, Margin = new Thickness(0, 8, 0, 0) };
+        var s = new StackPanel { Spacing = 8 };
+        s.Children.Add(Heading("Build"));
         var row = Row();
         var reference = new TextBox { Text = c.SourceRef, Watermark = "branch or commit SHA", FontSize = 12, Width = 280, IsEnabled = free };
         var build = SmallButton("Build"); build.IsEnabled = free;
@@ -463,7 +534,7 @@ public sealed class MainWindow : Window
         if (c.HasRevamp) menu.Items.Add(M($"Report a bug in {c.RevampVersion}…", () => ReportBug(c), !busy));
         menu.Items.Add(new Separator());
         var hide = M("Hide", () => { SetHidden(c, true); return Task.CompletedTask; }, free && !on2);
-        ToolTip.SetTip(hide, "takes this card away without deleting anything (files, saves, settings stay); bring it back from Hidden copies at the top");
+        ToolTip.SetTip(hide, "takes this card away without deleting anything (files, saves, settings stay); bring it back from Hidden in the bar on the left");
         menu.Items.Add(hide);
         menu.Items.Add(M("Remove…", () => Remove(c), free && !on2));
         return menu;
@@ -473,9 +544,7 @@ public sealed class MainWindow : Window
     Control SecondBox(CopyInfo c)
     {
         bool on = running2.Contains(c.Name);
-        var s = new StackPanel { Spacing = 6 };
-        var box = new Border { Child = s, BorderThickness = new Thickness(0, 1, 0, 0), Padding = new Thickness(0, 10, 0, 0), Margin = new Thickness(0, 12, 0, 0) };
-        Res(box, Border.BorderBrushProperty, "CardLine");
+        var s = new StackPanel { Spacing = 8 };
         s.Children.Add(Heading("Second Steam account"));
         if (SecondAccount.Behind(c) is { } behind)
         {
@@ -487,7 +556,7 @@ public sealed class MainWindow : Window
         if (sandboxie == null)
         {
             s.Children.Add(Muted("Install Sandboxie-Plus (sandboxie-plus.com) to run this copy a second time, on another Steam account.", 12));
-            return box;
+            return s;
         }
         var row = Row();
         var launch = SmallButton(on ? "Stop" : "Launch on 2nd account");
@@ -508,7 +577,7 @@ public sealed class MainWindow : Window
         monitor.SelectionChanged += (_, _) => { if (monitor.SelectedIndex >= 0 && monitor.SelectedIndex != c.SecondMonitor) { c.SecondMonitor = monitor.SelectedIndex; c.Save(); } };
         row.Children.Add(monitor);
         s.Children.Add(row);
-        return box;
+        return s;
     }
 
     /// <summary>A bug in this copy's RevaMP version: typed here (the text is kept if the dialog closes), then the files
@@ -694,10 +763,12 @@ public sealed class MainWindow : Window
         var sig = string.Join("|", copies.Select(c => $"{c.Name}:{c.Kind}:{c.GameBranch}:{c.GameBuildId}:{c.Updated}:{c.LastLaunched}:{c.SizeBytes}:{running.Contains(c.Name)}:{running2.Contains(c.Name)}:{c.LaunchOptions}:{c.Hidden}:{(c.HasRevamp ? c.InstalledSourceLabel : "")}:{(SecondAccount.Supported(c) ? SecondAccount.Behind(c) : "")}")) + $"|{busy}|{steamBranch}|{steamBuild}|{releases.Count}";
         if (!force && sig == signature) return;
         signature = sig;
-        cards.Children.Clear();
-        // a hidden copy that is running keeps its card, so it can always be stopped
+        copyList.Children.Clear();
+        copyNav.Clear();
+        // a hidden copy that is running keeps its row, so it can always be stopped
         var shown = copies.Where(c => !c.Hidden || running.Contains(c.Name) || running2.Contains(c.Name)).ToList();
-        foreach (var c in shown) cards.Children.Add(Card(c));
+        foreach (var c in shown) copyList.Children.Add(CopyItem(c));
+        if (!shown.Any(c => c.Name == selected)) selected = shown.FirstOrDefault()?.Name;
         var hidden = copies.Where(c => c.Hidden).ToList();
         hiddenButton.IsVisible = hidden.Count > 0;
         hiddenButton.Content = $"Hidden copies ({hidden.Count}) ▾";
@@ -717,10 +788,10 @@ public sealed class MainWindow : Window
             menu.Items.Add(all);
         }
         hiddenButton.Flyout = menu;
-        emptyText.Text = copies.Count == 0
-            ? "No copies yet. Make one on the New copy page: clean for the game alone, vanilla without gameplay mods, a release, a dev build of this checkout, or the test copy the test tools run."
-            : "Every copy is hidden. Show them again from Hidden copies above.";
+        emptyText.Text = copies.Count == 0 ? "No copies yet" : "Every copy is hidden";
         emptyText.IsVisible = shown.Count == 0;
+        hiddenButton.Content = $"Hidden ({hidden.Count}) ▾";
+        Go(current);   // the page again, with what changed
     }
 
     void KindChanged()
@@ -798,8 +869,8 @@ public sealed class MainWindow : Window
         if (kind == Kind.Release && version == null && releases.Count > 0) { Status("Choose a release first", failed: true); return; }
         var reference = kind == Kind.Source ? refBox.Text?.Trim() : null;
         bool player = kind == Kind.Source && playerBox.IsChecked == true;   // read on the UI thread
-        Go(Page.Copies);   // the job's line is at the top of the Copies page
         await Job($"Making {name}", log => new Builder(store, log).Make(name, kind, version, reference, player));
+        if (store.Get(name) != null && current == Page.New) Go(Page.Copy, name);   // made: its page
         nameBox.Text = ""; KindChanged();
     }
 
@@ -912,7 +983,7 @@ public sealed class MainWindow : Window
         try
         {
             store.SetHidden(c.Name, hidden);
-            Log(hidden ? $"'{c.Name}' hidden (nothing deleted; Hidden copies at the top brings it back)" : $"'{c.Name}' shown again");
+            Log(hidden ? $"'{c.Name}' hidden (nothing deleted; Hidden in the bar on the left brings it back)" : $"'{c.Name}' shown again");
         }
         catch (Exception e) when (e is UserError or IOException or UnauthorizedAccessException) { Log("✗ " + e.Message); }
         if (reload) Reload(force: true);

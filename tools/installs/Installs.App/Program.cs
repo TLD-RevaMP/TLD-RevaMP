@@ -8,7 +8,7 @@ namespace TLDInstalls.App;
 static class Program
 {
     /// <summary>TLDCopies: the window. `TLDCopies --render out.png [--dark|--light] [--width W --height H] [--wait S]
-    /// [--make NAME] [--log] [--new] [--options NAME [--line TEXT]]` draws it without a display into a PNG (to look at the layout; --make
+    /// [--make NAME] [--log] [--new] [--settings] [--options NAME [--line TEXT]]` draws it without a display into a PNG (to look at the layout; --make
     /// first makes a vanilla copy through the New copy page; --log opens the Log page, --new the New copy page; --options draws a copy's launch options
     /// dialog instead, with TEXT typed in).</summary>
     [STAThread]
@@ -36,6 +36,7 @@ static class Program
         if (Array.IndexOf(args, "--make") is var m and >= 0 && m + 1 < args.Length) _ = w.MakeForRender(args[m + 1]);
         if (args.Contains("--log")) w.ShowLog(true);
         if (args.Contains("--new")) w.SelectNew();
+        if (args.Contains("--settings")) w.SelectSettings();
         Avalonia.Controls.Window shot = w;
         if (Array.IndexOf(args, "--options") is var o and >= 0 && o + 1 < args.Length)
             shot = w.OptionsForRender(args[o + 1], Array.IndexOf(args, "--line") is var l and >= 0 && l + 1 < args.Length ? args[l + 1] : null);
