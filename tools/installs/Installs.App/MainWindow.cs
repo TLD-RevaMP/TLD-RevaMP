@@ -36,24 +36,26 @@ public sealed class MainWindow : Window
     /// <summary>The copies hidden from the cards (CopyInfo.Hidden), each with a way back; only there while there are any.</summary>
     readonly Button hiddenButton = new() { FontSize = 12, Padding = new Thickness(10, 4), VerticalAlignment = VerticalAlignment.Center, IsVisible = false };
     readonly TextBox nameBox = new() { Watermark = "e.g. release-0.68.5", FontSize = 14, Width = 360, HorizontalAlignment = HorizontalAlignment.Left };
-    readonly ComboBox releaseBox = new() { Width = 360, FontSize = 13, Margin = new Thickness(28, 0, 0, 4), PlaceholderText = "loading the releases…" };
+    readonly ComboBox releaseBox = new() { Width = 360, FontSize = 13, PlaceholderText = "loading the releases…" };
     readonly RadioButton rbClean = new() { GroupName = "kind" }, rbVanilla = new() { GroupName = "kind" }, rbRelease = new() { GroupName = "kind", IsChecked = true },
                          rbDev = new() { GroupName = "kind" }, rbTest = new() { GroupName = "kind" }, rbSource = new() { GroupName = "kind" };
     readonly TextBox refBox = new() { Text = SourceBuild.DefaultRef, Watermark = "branch or commit SHA", IsEnabled = false, Width = 360, FontSize = 13,
-                                      HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(28, 0, 0, 0) };
+                                      HorizontalAlignment = HorizontalAlignment.Left };
     /// <summary>A source copy built as the player edition: what a release gives players (TLDRevamp.PlayerEdition).</summary>
     readonly CheckBox playerBox = new() { Content = "Player build: what a release gives players (no developer settings, keys or overlays)", FontSize = 12, IsEnabled = false,
-                                          Margin = new Thickness(28, 0, 0, 4) };
+                                          VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock estimateText = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap };
     readonly TextBlock sourceText = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap };
     readonly Button makeButton = new() { Content = "Make copy", FontSize = 14, FontWeight = FontWeight.SemiBold, Padding = new Thickness(24, 8), MinWidth = 140,
                                          HorizontalAlignment = HorizontalAlignment.Left, HorizontalContentAlignment = HorizontalAlignment.Center };
     readonly TextBox logBox = new() { IsReadOnly = true, AcceptsReturn = true, TextWrapping = TextWrapping.NoWrap, FontSize = 12,
                                       FontFamily = new FontFamily("Cascadia Mono,Consolas,DejaVu Sans Mono,Liberation Mono,monospace") };
-    /// <summary>The job: one line at the top of the Copies page (its steps go to the Log page).</summary>
-    readonly TextBlock statusText = new() { FontSize = 13, FontWeight = FontWeight.SemiBold, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
-    readonly ProgressBar progress = new() { IsIndeterminate = true, Width = 160, MinHeight = 4, Height = 4, IsVisible = false, VerticalAlignment = VerticalAlignment.Center, CornerRadius = default };
-    readonly StackPanel statusRow = new() { Orientation = Orientation.Horizontal, Spacing = 12, IsVisible = false, Margin = new Thickness(28, 16, 28, 0) };
+    /// <summary>The job: a line at the bottom of the left bar, above Settings (its steps go to the Log page).</summary>
+    readonly TextBlock statusText = new() { FontSize = 12, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, MaxLines = 3, TextTrimming = TextTrimming.CharacterEllipsis };
+    readonly ProgressBar progress = new() { IsIndeterminate = true, MinHeight = 4, Height = 4, IsVisible = false, CornerRadius = default };
+    readonly StackPanel statusRow = new() { Spacing = 6, IsVisible = false, Margin = new Thickness(24, 8, 16, 8) };
+    /// <summary>The left bar's width: narrower in a small window (a quarter of the screen), so the pages keep their room.</summary>
+    readonly DockPanel sideDock = new() { Width = 250 };
 
     readonly ContentControl pageHost = new();
     readonly Control settingsPage, newPage, logPage;
@@ -61,7 +63,7 @@ public sealed class MainWindow : Window
     public MainWindow()
     {
         Title = "TLD Copies";
-        Width = 1180; Height = 780; MinWidth = 820; MinHeight = 560;
+        Width = 1180; Height = 780; MinWidth = 720; MinHeight = 480;
         Res(this, BackgroundProperty, "Bg");
         // our own thin title bar instead of Windows' (TitleBar): Windows still resizes, snaps and moves the window
         ExtendClientAreaToDecorationsHint = true;
@@ -78,20 +80,14 @@ public sealed class MainWindow : Window
         DockPanel.SetDock(side, Dock.Left);
         root.Children.Add(titleBar);
         root.Children.Add(side);
-        // the job's line above whichever page is shown
-        statusRow.Children.Add(statusText);
-        statusRow.Children.Add(progress);
-        var main = new DockPanel();
-        DockPanel.SetDock(statusRow, Dock.Top);
-        main.Children.Add(statusRow);
-        main.Children.Add(pageHost);
-        root.Children.Add(main);
+        root.Children.Add(pageHost);
         Content = root;
         Go(Page.Copy);
         // maximized, Windows puts the window's edges off screen: keep the bar and its buttons inside it
         // Avalonia sets OffScreenMargin after the state change (it is zero when the window isn't maximized), so follow both
         PropertyChanged += (_, e) =>
         {
+            if (e.Property == ClientSizeProperty) sideDock.Width = ClientSize.Width < 1100 ? 210 : 250;
             if (e.Property == OffScreenMarginProperty || e.Property == WindowStateProperty)
                 root.Margin = WindowState == WindowState.Maximized ? OffScreenMargin : default;
             if (e.Property != WindowStateProperty) return;
@@ -306,9 +302,12 @@ public sealed class MainWindow : Window
         listPanel.Children.Add(copyList); listPanel.Children.Add(emptyText); listPanel.Children.Add(hiddenButton);
         var list = new ScrollViewer { Content = listPanel, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
         var bottom = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
+        statusRow.Children.Add(statusText);
+        statusRow.Children.Add(progress);
+        bottom.Children.Add(statusRow);
         bottom.Children.Add(Item(Page.Settings, Glyph.Settings, "Settings"));
         bottom.Children.Add(Item(Page.Log, Glyph.Document, "Log"));
-        var dock = new DockPanel { Width = 250 };
+        var dock = sideDock;
         DockPanel.SetDock(top, Dock.Top);
         DockPanel.SetDock(bottom, Dock.Bottom);
         dock.Children.Add(top);
@@ -447,10 +446,10 @@ public sealed class MainWindow : Window
             about.Children.Add(w);
         }
         var size = Files.Human(c.SizeBytes) + (c.OwnBytes is { } o ? $" ({Files.Human(o)} of its own" + (c.Reflink ? ", the rest shared with Steam's)" : ")") : "");
-        about.Children.Add(Muted($"{c.GameLabel} · {size}", 12));
+        var when = c.LastLaunched is { } l ? $"last launched {l.ToLocalTime():d MMM yyyy, HH:mm}" : "never launched";
+        about.Children.Add(Muted($"{c.GameLabel} · {size} · {when}", 12));
         about.Children.Add(Muted(Env.Windows ? c.Kind == Kind.Clean ? $"Saves: {c.UserData}; PlayerPrefs shared with Steam" : "Saves: its own UserData folder; registry settings per copy"
                                : c.Kind == Kind.Test && c.Compat != null && !c.Compat.StartsWith(c.Dir) ? "Saves: the tests' Proton prefix" : "Saves: its own Proton prefix", 12));
-        about.Children.Add(Muted(c.LastLaunched is { } l ? $"Last launched {l.ToLocalTime():d MMM yyyy, HH:mm}" : "Never launched", 12));
         if (!string.IsNullOrWhiteSpace(c.LaunchOptions))
         {
             var lo = Muted("Launch options: " + c.LaunchOptions, 12);
@@ -459,12 +458,12 @@ public sealed class MainWindow : Window
             about.Children.Add(lo);
         }
 
-        var page = new StackPanel { Margin = new Thickness(28, 20, 28, 24), Spacing = 12 };
+        var page = new StackPanel { Margin = new Thickness(24, 16, 24, 16), Spacing = 10 };
+        var pad = new Thickness(18, 12);
         page.Children.Add(top);
-        page.Children.Add(new Border { Height = 2 });
-        page.Children.Add(Card(about));
-        if (c.Kind == Kind.Source) page.Children.Add(Card(SourceControls(c, isRunning)));
-        if (SecondAccount.Supported(c)) page.Children.Add(Card(SecondBox(c)));
+        page.Children.Add(Card(about, pad));
+        if (c.Kind == Kind.Source) page.Children.Add(Card(SourceControls(c, isRunning), pad));
+        if (SecondAccount.Supported(c)) page.Children.Add(Card(SecondBox(c), pad));
         return new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 
@@ -472,7 +471,7 @@ public sealed class MainWindow : Window
     Control SourceControls(CopyInfo c, bool isRunning)
     {
         bool free = !busy && !isRunning;
-        var s = new StackPanel { Spacing = 8 };
+        var s = new StackPanel { Spacing = 6 };
         s.Children.Add(Heading("Build"));
         var row = Row();
         var reference = new TextBox { Text = c.SourceRef, Watermark = "branch or commit SHA", FontSize = 12, Width = 280, IsEnabled = free };
@@ -487,8 +486,8 @@ public sealed class MainWindow : Window
         s.Children.Add(row);
         var auto = new CheckBox { Content = "Update to the newest commit before launching", IsChecked = c.UpdateBeforeLaunch, FontSize = 12, IsEnabled = free };
         auto.IsCheckedChanged += (_, _) => { c.UpdateBeforeLaunch = auto.IsChecked == true; c.Save(); };
-        var player = new CheckBox { Content = "Player build (no developer settings, keys or overlays)", IsChecked = c.PlayerEdition, FontSize = 12, IsEnabled = free };
-        ToolTip.SetTip(player, "what a release gives players: built with RevampEdition=player at the next Build or launch; off: the full dev build");
+        var player = new CheckBox { Content = "Player build", IsChecked = c.PlayerEdition, FontSize = 12, IsEnabled = free };
+        ToolTip.SetTip(player, "what a release gives players, no developer settings, keys or overlays: built with RevampEdition=player at the next Build or launch; off: the full dev build");
         player.IsCheckedChanged += (_, _) => { c.PlayerEdition = player.IsChecked == true; c.Save(); };
         var ticks = new WrapPanel();
         auto.Margin = new Thickness(0, 0, 20, 0);
@@ -622,33 +621,52 @@ public sealed class MainWindow : Window
 
     // ---- New copy: a form in a card, as the launcher's Create page
 
+    /// <summary>The branch box and Player build, shown while "Newest dev, built here" is picked.</summary>
+    readonly WrapPanel sourceRow = new();
+
     Control NewCopyPage()
     {
         Res(sourceText, TextBlock.ForegroundProperty, "Muted");
         Res(estimateText, TextBlock.ForegroundProperty, "Muted");
+        estimateText.VerticalAlignment = VerticalAlignment.Center;
+        // the six kinds in two columns; under them only the choice's own box (the release, or the branch to build)
+        var kinds = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), RowDefinitions = new RowDefinitions("Auto,Auto,Auto") };
+        void Put(Control choice, int row, int col)
+        {
+            choice.Margin = new Thickness(0, 0, 16, 10);
+            choice.VerticalAlignment = VerticalAlignment.Top;
+            Grid.SetRow(choice, row); Grid.SetColumn(choice, col);
+            kinds.Children.Add(choice);
+        }
+        Put(Choice(rbClean, "Clean", "The game exactly as Steam has it: no BepInEx, no mods; its own save folder"), 0, 0);
+        Put(Choice(rbVanilla, "Vanilla", Env.Windows ? "No gameplay mods; BepInEx + save isolation only" : "The game alone, no mods"), 0, 1);
+        Put(Choice(rbRelease, "Release", "BepInEx and a TLD RevaMP release"), 1, 0);
+        Put(Choice(rbSource, "Newest dev, built here", "The newest commit, no draft needed. Requires Git and the .NET SDK."), 1, 1);
+        Put(Choice(rbDev, "Dev build", "This checkout built as a dev build (bridge off)"), 2, 0);
+        Put(Choice(rbTest, "Test", "This checkout's test build, debug bridge on"), 2, 1);
+        var source = sourceRow;
+        refBox.Margin = new Thickness(0, 0, 16, 4);
+        source.Children.Add(refBox); source.Children.Add(playerBox);
+
+        var make = new DockPanel();
+        makeButton.Margin = new Thickness(0, 0, 16, 0);
+        DockPanel.SetDock(makeButton, Dock.Left);
+        make.Children.Add(makeButton); make.Children.Add(estimateText);
+
         var form = new StackPanel { Spacing = 8 };
         form.Children.Add(Heading("Name")); form.Children.Add(nameBox);
-        form.Children.Add(new Border { Height = 8 });
-        form.Children.Add(Heading("What goes in"));
-        form.Children.Add(Choice(rbClean, "Clean", "The game exactly as Steam has it: no BepInEx, no mods; its own save folder"));
-        form.Children.Add(Choice(rbVanilla, "Vanilla", Env.Windows ? "No gameplay mods; BepInEx + save isolation only" : "The game alone, no mods"));
-        form.Children.Add(Choice(rbRelease, "Release", "BepInEx and a TLD RevaMP release"));
-        form.Children.Add(releaseBox);
-        form.Children.Add(Choice(rbSource, "Newest dev, built here", "The newest commit, no draft needed. Requires Git and the .NET SDK."));
-        form.Children.Add(refBox);
-        form.Children.Add(playerBox);
-        form.Children.Add(Choice(rbDev, "Dev build", "This checkout built as a dev build (bridge off)"));
-        form.Children.Add(Choice(rbTest, "Test", "This checkout's test build, debug bridge on"));
-        form.Children.Add(new Border { Height = 8 });
-        form.Children.Add(estimateText);
         form.Children.Add(new Border { Height = 4 });
-        form.Children.Add(makeButton);
+        form.Children.Add(Heading("What goes in"));
+        form.Children.Add(kinds);
+        form.Children.Add(releaseBox);
+        form.Children.Add(source);
+        form.Children.Add(new Border { Height = 4 });
+        form.Children.Add(make);
 
-        var page = new StackPanel { Margin = new Thickness(28, 20, 28, 24), Spacing = 10 };
+        var page = new StackPanel { Margin = new Thickness(24, 16, 24, 16), Spacing = 10 };
         page.Children.Add(Title1("New copy"));
         page.Children.Add(sourceText);
-        page.Children.Add(new Border { Height = 4 });
-        page.Children.Add(Card(form, new Thickness(22)));
+        page.Children.Add(Card(form, new Thickness(18, 14)));
         return new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
     }
 
@@ -796,9 +814,9 @@ public sealed class MainWindow : Window
 
     void KindChanged()
     {
-        releaseBox.IsEnabled = rbRelease.IsChecked == true;
-        refBox.IsEnabled = rbSource.IsChecked == true;
-        playerBox.IsEnabled = rbSource.IsChecked == true;
+        releaseBox.IsEnabled = releaseBox.IsVisible = rbRelease.IsChecked == true;
+        refBox.IsEnabled = playerBox.IsEnabled = rbSource.IsChecked == true;
+        sourceRow.IsVisible = rbSource.IsChecked == true;   // the branch box and Player build together
         // a name to start from, while the box holds one of these suggestions (or nothing)
         var suggestions = new[] { "clean", "vanilla", "release", "dev", "test", "source", "player" }.Concat(releases.Select(r => "release-" + r.Version)).ToHashSet();
         if (nameBox.Text is { Length: > 0 } now && !suggestions.Any(x => now == x || now.StartsWith(x + "-"))) return;
