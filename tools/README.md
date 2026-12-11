@@ -196,9 +196,13 @@ weakened - including if the launch ever falls back to a visible one.
 `tools/installs/` keeps copies of The Long Drive next to Steam's, each with its own saves: the game exactly as Steam
 has it, no BepInEx or mods (**clean**), without gameplay mods (**vanilla**), a TLD RevaMP **release**, a **dev build** of
 the checkout, the **newest dev built here** from an app-owned clone, or the **test** copy the test tools run. Steam's own install is only read; it is never changed. The window
-(TLDCopies) shows a card per copy (what's in it, branch and game build, size, last launch) with Launch/Stop, Update,
-Open folder, Hide and Remove, and a New copy panel. Hide takes a card away without touching the copy (its files, saves and
-settings stay); **Hidden copies** above the cards lists them and shows one again (`tld-installs hide|show NAME`). A copy with RevaMP also has a **Report a bug** box: the text is sent as an
+(TLDCopies) opens at a quarter of the screen (what a corner snap gives) and lists the copies in a bar on the left, under
+**New copy**, with **Settings** (the copies folder, Steam's game and its overlay) and **Log** at its bottom. Drag a copy's
+row to reorder them: the order is kept in the copies folder's `order.txt`, one name per line (copies not in it come
+after, by kind and name). A copy's page shows what's in it, branch and game build, size and last launch, with
+Launch/Stop and a ⋯ menu: Update, Open folder, Launch options, Report a bug, Hide and Remove. Hide takes a copy out of the
+bar without touching it (its files, saves and settings stay); **Hidden** under the list shows one again (`tld-installs
+hide|show NAME`). A copy with RevaMP can also **Report a bug**: the text is sent as an
 issue in the releases' repository (`TLD_REPO`) with the copy's RevaMP version, BepInEx and game build in its body, then
 put on the bug board (`TLD_BUG_PROJECT`, default `Normal99/1`) in To triage. It uses the GitHub sign-in (`gh auth
 login`; the board also needs `gh auth refresh -s project`). Choose the related marks and report zips to keep in one
@@ -225,11 +229,11 @@ tld-installs report NAME "what's broken"                             # choose pr
   download, with the same list as `libs.sh`. The player layout has the bridge off and shows
   `<version>-dev.<short commit>`. Windows also gets CopyIsolation.
   `update NAME` fetches and rebuilds only when the commit changed; `update NAME --ref BRANCH_OR_SHA` switches refs.
-  The card shows the installed commit, title, date and ref, and checks how many newer commits the ref has every two
+  The copy's page shows the installed commit, title, date and ref, and checks how many newer commits the ref has every two
   minutes. **Build** (or `tld-installs build NAME`) fetches and rebuilds immediately. **Update to the newest commit
   before launching** is on by default: launch fetches and builds a changed commit before starting the game. A failed
-  fetch or build prevents that launch; its output is available behind Show log.
-  Source builds isolate build servers, recover failed cache checkouts, and verify the built and installed DLL identity before saving; cards and `list` flag when the installed commit's label differs.
+  fetch or build prevents that launch; its output is on the Log page.
+  Source builds isolate build servers, recover failed cache checkouts, and verify the built and installed DLL identity before saving; copy pages and `list` flag when the installed commit's label differs.
   Launch refuses a second game for the same copy unless `--force` is passed.
 - **Steam overlay** (Windows): Steam only puts its overlay (Shift+Tab) into a game it starts itself; it carries into
   processes that game starts. Set The Long Drive's launch option in Steam once to
@@ -247,7 +251,7 @@ tld-installs report NAME "what's broken"                             # choose pr
   The Long Drive, or when Steam doesn't take the request within 90 s, the copy starts directly without the overlay.
   The Steam side logs to `steam-launch.log` in the cache. `check` always starts directly. Keep `TLDCopies.exe` where the
   launch option points, or Play in Steam stops working.
-- **Launch options** per copy, written like Steam's (the card's Launch options button, or
+- **Launch options** per copy, written like Steam's (Launch options in the copy's ⋯ menu, or
   `tld-installs options NAME 'PROTON_LOG=1 gamemoderun %command% -screen-fullscreen 0'`), saved in the copy's
   `copy.json`. `NAME=VALUE` words at the start are environment variables (`WINEDLLOVERRIDES`, `PROTON_*`, `DXVK_HUD`, …);
   words before `%command%` wrap the game (Linux only: `gamemoderun`, `mangohud`, around the whole runtime + Proton
@@ -266,9 +270,9 @@ tld-installs report NAME "what's broken"                             # choose pr
   platforms. A dirty build requires an identical full DLL SHA-1; an unknown commit falls back to the DLL hash.
 - **Clean** copies contain only the game's files, without BepInEx, doorstop, CopyIsolation or gameplay mods.
   `update` and `sync` bring their game files up to Steam's without installing any mods.
-- Each card and `list` show the branch and build recorded when the copy was made or synced, for example
+- Each copy's page and `list` show the branch and build recorded when the copy was made or synced, for example
   `beta branch, game build 16539689`. Steam's appmanifest `BetaKey` supplies the branch; missing or empty means
-  `public`. The New copy panel shows Steam's current branch and build: new copies take those files. Changing Steam's
+  `public`. The New copy page shows Steam's current branch and build: new copies take those files. Changing Steam's
   branch leaves an existing copy's label alone until Update or Sync. Older copies show `unknown branch` until synced.
 - Release copies get BepInEx as `installer/install.sh` pins it and the release zip from GitHub, each checked against
   its SHA-256. Dev copies come from `tools/devrelease.py --dry-run`, test copies from `dotnet build` as `build.sh` does
