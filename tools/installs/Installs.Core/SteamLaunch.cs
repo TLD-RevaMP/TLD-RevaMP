@@ -100,7 +100,9 @@ public static class SteamLaunch
         try { o = LaunchOptions.Parse(option); }
         catch (UserError) { return null; }
         if (o.Wrapper.Count != 2 || o.Wrapper[1] != Arg) return null;
-        return Path.GetFileName(o.Wrapper[0]).Equals("TLDCopies.exe", StringComparison.OrdinalIgnoreCase) ? o.Wrapper[0] : null;
+        // the option is a Windows path: split at '\' too (Path.GetFileName doesn't on Linux, where the tests also run)
+        var name = o.Wrapper[0][(o.Wrapper[0].LastIndexOfAny(['\\', '/']) + 1)..];
+        return name.Equals("TLDCopies.exe", StringComparison.OrdinalIgnoreCase) ? o.Wrapper[0] : null;
     }
 
     /// <summary>Is Steam set up to start copies (its launch option names a TLDCopies.exe that exists)? <paramref name="why"/>
