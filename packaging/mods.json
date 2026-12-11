@@ -383,6 +383,24 @@
           "size": 8824
         }
       ]
+    },
+    {
+      "id": "tldmedia.ext",
+      "name": "TLD Media & TV Browser",
+      "author": "XpyMo4ka",
+      "description": "YouTube & Spotify custom radio player (U key) with 3D spatial audio, plus an embedded TV Browser with uBlock Origin Lite, synced volume, and synced HTML5 playback (no separate TV Browser dependency).",
+      "source": "https://github.com/XpyMo4ka/TLDMediaExt",
+      "tags": ["media", "tv", "radio", "youtube", "spotify", "audio"],
+      "versions": [
+        {
+          "version": "2.1.0",
+          "url": "https://github.com/XpyMo4ka/TLDMediaExt/releases/download/v2.1.0/TLDMediaExt-2.1.0.zip",
+          "file": "BepInEx/plugins/TLDMediaExt/TLDMediaExt.dll",
+          "sha256": "56265a1288c0a2661219e23899fce6e38987cdb223b5b870b145af7080133908",
+          "size": 929742,
+          "revamp": "0.69.5"
+        }
+      ]
     }
   ]
 }
