@@ -390,6 +390,23 @@
           "size": 8824
         }
       ]
+    },
+    {
+      "id": "keijqk.infodisplay",
+      "name": "Info Display",
+      "author": "Kei-JQK",
+      "description": "A small on-screen overlay: the day you are on, the distance driven, your deaths, and the Munkas and rabbits killed, kept per world. Its settings card sets the position (six presets or drag), colour, size and each row.",
+      "source": "https://github.com/Kei-JQK/InfoDisplay",
+      "versions": [
+        {
+          "version": "0.1.1",
+          "revamp": "0.69.5",
+          "url": "https://github.com/Kei-JQK/InfoDisplay/releases/download/InfoDisplay-v0.1.1/InfoDisplay-0.1.1.zip",
+          "file": "BepInEx/plugins/InfoDisplay/InfoDisplay.dll",
+          "sha256": "c8cf54efbec84b2ad3648b0fbe4ed9512315f39419f5005435e49534df81ce7c",
+          "size": 38466
+        }
+      ]
     }
   ]
 }
