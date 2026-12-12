@@ -163,12 +163,16 @@ static partial class EntitySplitTest
         br.noShoot = true; Check(!(bool)AIPatch("CopyBreakShoot", "Prefix", br, 1f, Vector3.zero) && Entities.Packets.Count == sends, "noShoot copy blocks without request"); br.noShoot = false;
         Set(typeof(EntityExplosions), "_blastDepth", 1); AIPatch("CopyBreakForce", "Prefix", br, 1f); Check(Entities.Packets.Count == sends, "blast force replay doesn't duplicate forwarded hit"); Set(typeof(EntityExplosions), "_blastDepth", 0);
         var gib = new GameObject(); br.Gib = gib; long applied = EntityAI.BreakFxApplied;
-        breakablescript.DuringBreak = b => { Check(b.Gib == null && (bool)Field(AIOwner, "_breakFxReplay"), "copy break suppresses gib under replay guard"); AIPatch("BreakOut", "Postfix", b, false); };
+        breakablescript.DuringBreak = b => { Check(b.Gib == null && (bool)Field(AIOwner, "_breakFxReplay"), "copy break suppresses gib under replay guard"); Check(TLDRevamp.Multiplayer.MpApi.BreakFromOtherNow && !TLDRevamp.Multiplayer.MpApi.BreakPastNow, "a live copy break says another player's, not past (MpApi API 8)"); AIPatch("BreakOut", "Postfix", b, false); };
         AICall("ApplyBreakFx", Reader(fx)); Check(EntityAI.BreakFxApplied == applied + 1 && br.Gib == gib && Entities.Packets.Count == sends && !(bool)Field(AIOwner, "_breakFxReplay"), "copy FX applies once without echo and restores gib");
         AICall("ApplyBreakFx", Reader(fx)); Check(EntityAI.BreakFxApplied == applied + 1, "destroyed breakable doesn't replay twice");
-        br.destroyed = false; breakablescript.DuringBreak = _ => throw new Exception("break fixture");
-        try { AICall("BreakQuietly", br); Check(false, "break throw propagates"); } catch (TargetInvocationException) { }
-        Check(br.Gib == gib && !(bool)Field(AIOwner, "_breakFxReplay"), "break exception restores replay guard and gib"); breakablescript.DuringBreak = null;
+        br.destroyed = false;
+        Check(!TLDRevamp.Multiplayer.MpApi.BreakFromOtherNow && !TLDRevamp.Multiplayer.MpApi.BreakPastNow, "after a copy break both MpApi break flags are off");
+        bool sawPast = false; breakablescript.DuringBreak = _ => { sawPast = TLDRevamp.Multiplayer.MpApi.BreakFromOtherNow && TLDRevamp.Multiplayer.MpApi.BreakPastNow; throw new Exception("break fixture"); };
+        try { AICall("BreakQuietly", br, true); Check(false, "break throw propagates"); } catch (TargetInvocationException) { }
+        Check(sawPast, "a break made again says past and another player's (MpApi API 8)");
+        Check(br.Gib == gib && !(bool)Field(AIOwner, "_breakFxReplay"), "break exception restores replay guard and gib");
+        Check(!TLDRevamp.Multiplayer.MpApi.BreakFromOtherNow && !TLDRevamp.Multiplayer.MpApi.BreakPastNow, "a throwing break still turns both MpApi break flags off"); breakablescript.DuringBreak = null;
 
         AICall("BreaksReset"); var late = fx.ToArray(); late[^1] = 3; AICall("ApplyBreakFx", Reader(late));
         Check(!br.destroyed && AITable("_breaksHere").Count == 1, "late FX queues break until end of member removals");

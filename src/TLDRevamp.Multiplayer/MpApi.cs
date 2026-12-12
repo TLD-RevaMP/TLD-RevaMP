@@ -25,7 +25,7 @@ namespace TLDRevamp.Multiplayer
         /// Raised with each release that changes the API. Mods can check it to use newer calls. It is a constant, so a
         /// mod sees the version it was built against: to use a newer call on whatever RevaMP is installed, look the
         /// member up by reflection first (typeof(MpApi).GetMethod("SimulatedHere")).
-        public const int ApiVersion = 7;   // 7: object data (SetObjectData, OnObjectData); 6:edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
+        public const int ApiVersion = 8;   // 8: replayed breaks (BreakFromOtherPlayer, BreakIsPast); 7: object data (SetObjectData, OnObjectData); 6:edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
 
         /// TLD Revamp is installed and running (multiplayer may still be off).
         public static bool Available => Backend != null;
@@ -152,6 +152,24 @@ namespace TLDRevamp.Multiplayer
         /// copies with the object's state, while a change made on a copy is overwritten by the owner's next one.
         /// Ownership moves (a player takes the wheel, walks away), so ask again rather than keeping the answer.
         public static bool SimulatedHere(GameObject gameObject) => Backend == null || gameObject == null || Backend.SimulatedHere(gameObject);
+
+        // ------------------------------------------------------------------ replayed breaks (API 8)
+
+        /// Read inside the game's breakablescript.Break (a Harmony patch on it): true when TLD Revamp is making another
+        /// player's break here - their creature dying or their item breaking shows on this machine's copy - rather
+        /// than this machine breaking something itself (API 8). A mod that counts only this player's own kills skips
+        /// such Breaks. False outside a session and outside Break.
+        public static bool BreakFromOtherPlayer => BreakFromOtherNow;
+
+        /// Read inside the game's breakablescript.Break: true when TLD Revamp is making a PAST break again (API 8) - a
+        /// player who joins late gets everything broken before (a creature's corpse is its Break made again), and a
+        /// broken object that comes back into view is broken again. Always together with BreakFromOtherPlayer. A mod
+        /// that counts kills or breaks as they happen skips Breaks where this is true, or each join counts them
+        /// again. Pieces of the world (a fence, a sign) say only BreakFromOtherPlayer: a joiner's past and live
+        /// ones arrive the same way.
+        public static bool BreakIsPast => BreakPastNow;
+
+        internal static bool BreakFromOtherNow, BreakPastNow;   // set by TLD Revamp around the Breaks it makes
 
         // ------------------------------------------------------------------ object data (API 7)
 

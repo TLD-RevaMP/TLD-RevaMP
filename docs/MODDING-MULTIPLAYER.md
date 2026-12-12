@@ -134,6 +134,33 @@ At most `MaxObjectDataBytes` (4 KB) per item and mod, 16 mods per item: `SetObje
 mod's data. The server, every player and the world file hold the same limit, so data past it is neither shared nor
 saved. The handler gets a copy of the bytes.
 
+## Breaks RevaMP makes
+
+In a session RevaMP makes other players' breaks on this machine with the game's own `breakablescript.Break` (API 8):
+a creature another player kills dies here too, and a player who joins late gets everything broken before (that is how
+the corpses show up). A mod that patches `Break` to count kills or breaks can tell these apart while `Break` runs:
+
+```csharp
+[HarmonyPatch(typeof(breakablescript), "Break")]
+static class CountKills
+{
+    static void Postfix(breakablescript __instance)
+    {
+        if (MpApi.BreakIsPast) return;            // made again for a late joiner or an object back in view: counted before
+        if (MpApi.BreakFromOtherPlayer) { /* another player's kill, seen here */ }
+        else { /* this machine's own */ }
+    }
+}
+```
+
+- **`BreakFromOtherPlayer`**: the break is another player's, shown on this machine's copy.
+- **`BreakIsPast`**: a past break made again: everything a late joiner gets, and a broken object that comes back
+  into view. Always together with `BreakFromOtherPlayer`. Without this check, each join counts the session's kills
+  again.
+- Pieces of the world (a fence, a sign) say only `BreakFromOtherPlayer`: a joiner's past and live ones arrive alike.
+- Both are false outside `Break`, outside a session, and with a RevaMP before API 8. To load with an older RevaMP, read
+  them in a method of their own (`MissingMethodException` there means they don't exist yet).
+
 ## 1. Why this is needed
 
 TLD Revamp shares the game's own things: cars, items, parts, building contents, doors and switches, the radio,

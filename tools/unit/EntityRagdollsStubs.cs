@@ -46,6 +46,7 @@ namespace TLDRevamp.Multiplayer
     internal static class MpApi
     {
         internal static GameObject Root; internal static Transform[] Limbs; internal static Func<bool> Limp;
+        internal static bool BreakFromOtherNow, BreakPastNow;   // MpApi.BreakFromOtherPlayer / BreakIsPast (API 8)
         internal static bool TryGetRagdoll(GameObject root, out Transform[] limbs, out Func<bool> limp) { limbs = root == Root ? Limbs : null; limp = root == Root ? Limp : null; return limbs != null; }
     }
 }

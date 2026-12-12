@@ -1,6 +1,7 @@
 using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
+using TLDRevamp.Multiplayer;
 using Ent = TLDRevamp.Net.Entities.Ent;
 
 namespace TLDRevamp.Net
@@ -299,8 +300,10 @@ namespace TLDRevamp.Net
             if (best == null) return false;
             var gib = best.Gib; var rgib = best.reducedGib;
             _breakFxReplay = true;
+            bool wasOther = MpApi.BreakFromOtherNow, wasPast = MpApi.BreakPastNow;
+            MpApi.BreakFromOtherNow = true; MpApi.BreakPastNow = false;   // a joiner's past and live world breaks arrive alike
             try { best.Gib = null; best.reducedGib = null; best.Break(); WorldBreaksApplied++; }
-            finally { _breakFxReplay = false; if (best != null) { best.Gib = gib; best.reducedGib = rgib; } }
+            finally { _breakFxReplay = false; MpApi.BreakFromOtherNow = wasOther; MpApi.BreakPastNow = wasPast; if (best != null) { best.Gib = gib; best.reducedGib = rgib; } }
             return true;
         }
 
@@ -405,16 +408,19 @@ namespace TLDRevamp.Net
                 return;
             }
             if (br.destroyed || !Entities.IsProxy(br)) return;
-            BreakQuietly(br);
+            BreakQuietly(br, past: (flags & BreakLate) != 0);
             if (kept) KeepBreakHere(net, bi, Entities.TryGetEntity(net, out var here) && here.Root != null ? here.Root.transform : null);
         }
 
-        private static void BreakQuietly(breakablescript br)
+        /// past: a break made again (a late joiner's, an object back in view), not one happening now (MpApi.BreakIsPast).
+        private static void BreakQuietly(breakablescript br, bool past)
         {
             var gib = br.Gib; var rgib = br.reducedGib;
             _breakFxReplay = true;
+            bool wasOther = MpApi.BreakFromOtherNow, wasPast = MpApi.BreakPastNow;
+            MpApi.BreakFromOtherNow = true; MpApi.BreakPastNow = past;
             try { br.Gib = null; br.reducedGib = null; br.Break(); BreakFxApplied++; }
-            finally { _breakFxReplay = false; if (br != null) { br.Gib = gib; br.reducedGib = rgib; } }
+            finally { _breakFxReplay = false; MpApi.BreakFromOtherNow = wasOther; MpApi.BreakPastNow = wasPast; if (br != null) { br.Gib = gib; br.reducedGib = rgib; } }
         }
         public const int MaxBreaksPerObject = 256;
         private const byte BreakKeep = 1, BreakLate = 2;   // BreakFx's last byte
@@ -475,7 +481,7 @@ namespace TLDRevamp.Net
                     if (br == null || br.destroyed) continue;
                     // the game's Die can throw: that is one object's
                     // trouble. Let out of here, it ended the whole Entities.Tick and every break after this one, every second.
-                    try { BreakQuietly(br); BreaksAppliedLate++; SessionLog.Event("break-again", kv.Key, item: bi); }
+                    try { BreakQuietly(br, past: true); BreaksAppliedLate++; SessionLog.Event("break-again", kv.Key, item: bi); }
                     catch (System.Exception ex)
                     {
                         threw = true;
