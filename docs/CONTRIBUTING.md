@@ -74,7 +74,7 @@ Players may also take a listed mod's newer GitHub releases before they are in th
 its Versions card (docs/DEVELOPERS.md); those are unchecked, so the catalog stays the approved list. Joiners install matching releases from the
 catalog; the host never sends files. Hand-installed mods load as usual. Keep third-party DLLs out of the repository. Run `dotnet run --project tools/unit/ModCatalogTest.csproj` for the offline browser tests.
 To try an unpublished catalog in game, set `[Mods] CatalogUrl` to a `file:///absolute/path/to/packaging/mods.json`
-URI in `BepInEx/config/tldrevamp.core.cfg`, then open Mods. Downloads still have to be GitHub release assets, and
+URI in `BepInEx/config/tldrevamp.core.cfg` (or type it in Settings → Revamp → Mods → Mod catalog address), then open Mods. Downloads still have to be GitHub release assets, and
 each DLL must match the SHA-256 in the catalog you point at.
 
 CI checks every pull request: the tools compile (Python 3.9 and the latest) and their helper tests pass, every unit

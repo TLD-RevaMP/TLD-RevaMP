@@ -623,7 +623,10 @@ namespace TLDRevamp.Net
                 right += smallW + gap;
             }
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
-            if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
+            // TLD Revamp's own settings are in Settings → Revamp (a player's, 2026-12-14): its button goes there
+            // instead of showing the raw config on a card
+            if (settings && m.Id == Plugin.Guid) Small("Settings", ButtonGrey, true, () => { var menu = _listFor != null ? _listFor.Menu : null; Close(); if (menu != null) menu.SetActive(true); if (!RevampMenu.OpenModsPage()) Plugin.Log.LogWarning("Mods: no Settings button showing for TLD Revamp's settings"); });
+            else if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 
         // ---------------------------------------------------------------- what the buttons do

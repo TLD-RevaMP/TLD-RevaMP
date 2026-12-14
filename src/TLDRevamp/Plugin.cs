@@ -12,6 +12,8 @@ namespace TLDRevamp
         public const string Guid = "tldrevamp.core";
         /// The game's own Multiplayer button opens the game's built-in lobby (MpScreen.InsteadOfGameLobby).
         public static BepInEx.Configuration.ConfigEntry<bool> GameMultiplayerButton;
+        /// [Mods] switches for TLD Loader mods, also in Settings → Revamp → Mods (RevampSettings.ConfigToggle).
+        internal static BepInEx.Configuration.ConfigEntry<bool> LoaderRetarget, LoaderCompat, LoaderMustMatch;
         public static BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> KeyMpScreen, KeyOverlay, KeyReport, KeyItemTraffic, KeyMark, KeyDebugLayout, KeyItemHealth, KeyDevMenu, KeyOwnership, KeyOwnerGhost, KeyLinks, KeyCompare, KeyEvents, KeyRepro, KeyDebugView, KeyCinematic, KeyReplayRecord, KeyReplayPlay;
         internal static string KeyName(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k)
         {
@@ -247,13 +249,13 @@ namespace TLDRevamp
             go.AddComponent<ModGuiRunner>();   // the Loader mods' OnGUI and Config() with it: they use GUILayout
             go.AddComponent<Net.HandItemRender>();
             go.AddComponent<VR.Native.VrNativeRunner>();   // native VR: the hand laser after the game's own frame
-            ModHost.Retarget = Config.Bind("Mods", "RetargetLoaderMods", true,
-                "Point TLD Loader mods' public-game names at the beta's live fields and small method adapters, including integer-sign changes (idInSave). The bridge's mods aliases lists the mappings. Off: load mods unchanged.").Value;
-            ModHost.Compat = Config.Bind("Mods", "LoaderCompat", true,
-                "Answer what TLD Loader mods use of the public game's save ids and attach code (the spawner many workshop mods share) from the beta's own, and give the mods' DbLoad an item database without empty slots. Off: those calls fail as before.").Value;
+            ModHost.Retarget = (LoaderRetarget = Config.Bind("Mods", "RetargetLoaderMods", true,
+                "Point TLD Loader mods' public-game names at the beta's live fields and small method adapters, including integer-sign changes (idInSave). The bridge's mods aliases lists the mappings. Off: load mods unchanged.")).Value;
+            ModHost.Compat = (LoaderCompat = Config.Bind("Mods", "LoaderCompat", true,
+                "Answer what TLD Loader mods use of the public game's save ids and attach code (the spawner many workshop mods share) from the beta's own, and give the mods' DbLoad an item database without empty slots. Off: those calls fail as before.")).Value;
             ModHost.FillEmptySlots = ModHost.Compat;
-            ModHost.MustMatch = Config.Bind("Mods", "LoaderModsMustMatch", true,
-                "When you host: refuse players whose TLD Loader mods (BepInEx/TLDLoaderMods) differ from yours (mod ID, version or DLL). Items those mods add reach other players as game items only when everyone has the same mods. Off: they join anyway, and what those mods add may be missing or wrong for them.").Value;
+            ModHost.MustMatch = (LoaderMustMatch = Config.Bind("Mods", "LoaderModsMustMatch", true,
+                "When you host: refuse players whose TLD Loader mods (BepInEx/TLDLoaderMods) differ from yours (mod ID, version or DLL). Items those mods add reach other players as game items only when everyone has the same mods. Off: they join anyway, and what those mods add may be missing or wrong for them.")).Value;
             ModHost.Start();   // TLDLoader mods from BepInEx/TLDLoaderMods (TLDLoader itself doesn't run on the beta)
             Net.EntityProxyPresentation.CopyFarShadowsM = Mathf.Max(0f, Config.Bind("Multiplayer", "CopyShadowsOffBeyondM", 0f,
                     "Other players' cars farther than this (metres) cast no shadows here; 0 = always. A slower machine in a big session: try 30 (17 cars 20-45 m away, all without shadows: the slowest frames 2.6 ms quicker on the test desktop).").Value);

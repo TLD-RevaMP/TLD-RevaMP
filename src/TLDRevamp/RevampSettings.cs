@@ -9,7 +9,7 @@ namespace TLDRevamp
     /// Stored in the mod's own file (BepInEx/config/tldrevamp-settings.txt), never in the game's settings.
     public static class RevampSettings
     {
-        public enum Kind { Header, Toggle, Choice, Button }
+        public enum Kind { Header, Toggle, Choice, Button, Text }
 
         public sealed class Entry
         {
@@ -23,6 +23,9 @@ namespace TLDRevamp
             public int Default;               // Toggle: 0/1, Choice: index
             public Func<int> Get;
             public Action<int> Set;
+            public Func<string> GetText;      // Text: a typed value (the mod catalog address)
+            public Action<string> SetText;
+            public string DefaultText;
         }
 
         public static readonly List<Entry> Entries = new List<Entry>();
@@ -285,6 +288,11 @@ namespace TLDRevamp
                 "A banner shows while it records. Ctrl+Insert (or /bug note in chat) takes a bug report: a local bundle with the report, these actions and the world save the session started from. " +
                 "No chat text, command arguments or player identities are recorded; the bundle never leaves your computer unless you send it. Off: reports have no actions.",
                 () => ReproRecorder.Auto ? 1 : 0, v => ReproRecorder.SetAuto(v == 1));
+            // the BepInEx config's own (tldrevamp.core.cfg): shown here so every RevaMP setting is in this tab, not only on
+            // a card in the Mods list (Volkan 2026-12-14)
+            ConfigToggle("gameMultiplayerButton", "Game's own multiplayer lobby", 0, () => Plugin.GameMultiplayerButton,
+                "The game's own Multiplayer button (and its T key) opens the game's built-in multiplayer lobby instead of " +
+                "RevaMP's multiplayer screen. F11 still opens RevaMP's.\n\nOff (recommended): the button opens RevaMP's multiplayer screen.");
             Header("VR",
                 "How VR plays with the headset on. None of this changes anything in flat play, and your own game " +
                 "settings (head bob, motion blur) stay saved as they are.");
@@ -397,6 +405,29 @@ namespace TLDRevamp
                 "the next start. Mods installed by hand are named too, for you to update.\n\nOff: the catalog is fetched only " +
                 "when you open Mods or press Refresh.",
                 () => Net.ModCatalog.CheckAtStart ? 1 : 0, v => Net.ModCatalog.CheckAtStart = v == 1);
+            ConfigToggle("modShowUnverified", "Show unverified mod versions", 0, () => Net.ModCatalog.ShowUnverified,
+                "Also list a mod's newer GitHub releases that the RevaMP mod list hasn't checked yet, in its Versions list. They come " +
+                "only from the repository the mod list already takes that mod from; nobody has checked them. The Unverified " +
+                "switch on a mod's Versions card is the same setting.");
+            ConfigToggle("loaderCompat", "Run TLD Loader mods", 1, () => Plugin.LoaderCompat,
+                "Mods made for TLD Loader (in BepInEx/TLDLoaderMods) get the save ids, attach code and item database they expect " +
+                "from the public game, answered from the beta's own. Off: those calls fail as they would without RevaMP." +
+                "\n\nTakes effect at the next start.");
+            ConfigToggle("loaderRetarget", "Update TLD Loader mods to the beta", 1, () => Plugin.LoaderRetarget,
+                "Point TLD Loader mods' names for the public game's fields and methods at the beta's own. Off: they load " +
+                "unchanged, and many fail on the beta.\n\nTakes effect at the next start.");
+            ConfigToggle("loaderMustMatch", "Players need the same TLD Loader mods", 1, () => Plugin.LoaderMustMatch,
+                "When you host: refuse players whose TLD Loader mods differ from yours (mod, version or file). Items those mods " +
+                "add reach other players as game items only when everyone has the same mods. Off: they join anyway, and what " +
+                "those mods add may be missing or wrong for them.", v => ModHost.MustMatch = v);
+            Entries.Add(new Entry { Key = "modCatalogUrl", Label = "Mod catalog address", Kind = Kind.Text, RuntimeOnly = true,
+                DefaultText = Net.ModCatalog.DefaultUrl,
+                Help = "Where the Mods list reads which mods exist and where to download them: an https:// address, or a file:// " +
+                    "one for testing a catalog of your own. Used the next time the list is fetched (opening Mods or Refresh). " +
+                    "Downloads must still match the catalog's file hashes, and a host never sends mod files.\n\nEmpty, or Reset: " +
+                    "RevaMP's own catalog on GitHub.",
+                GetText = () => Net.ModCatalog.Url != null ? Net.ModCatalog.Url.Value : Net.ModCatalog.DefaultUrl,
+                SetText = text => { if (Net.ModCatalog.Url != null) Net.ModCatalog.Url.Value = CatalogAddressTyped(text); } });
             Header("Debugging", "Performance measurements and player bug reports.");
             Toggle("overlay", "Performance overlay", 1,
                 "The small FPS graph in the top left corner (also Page Up).",
@@ -424,6 +455,30 @@ namespace TLDRevamp
                 "Each report goes to all sharing players. You only keep their copies if you share too. " +
                 "Received reports are saved in BepInEx/tldrevamp-feedback/players/<player>/.",
                 () => Net.Reports.AskPlayers ? 1 : 0, v => Net.Reports.AskPlayers = v == 1);
+        }
+
+        /// A switch whose value is the BepInEx config's (tldrevamp.core.cfg), saved there at once; not in this tab's own
+        /// file. `entry` is read when the row is used: the config is bound after these rows are made.
+        internal static void ConfigToggle(string key, string label, int def, Func<BepInEx.Configuration.ConfigEntry<bool>> entry, string help, Action<bool> also = null)
+        {
+            Entries.Add(new Entry
+            {
+                Key = key, Label = label, Help = help, Kind = Kind.Toggle, RuntimeOnly = true,
+                Default = def,   // the config's own default (tests compare them)
+                Get = () => entry() != null && entry().Value ? 1 : 0,
+                Set = v => { var e = entry(); if (e == null) return; e.Value = v == 1; also?.Invoke(v == 1); }
+            });
+        }
+
+        /// What a typed catalog address becomes: empty = RevaMP's own; only https:// and file: addresses are taken
+        /// (anything else keeps the one there was).
+        internal static string CatalogAddressTyped(string text)
+        {
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return Net.ModCatalog.DefaultUrl;
+            if (text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return text;
+            Plugin.Log.LogWarning("Mod catalog address not taken (it must start with https:// or file:): " + text);
+            return Net.ModCatalog.Url != null ? Net.ModCatalog.Url.Value : Net.ModCatalog.DefaultUrl;
         }
 
         internal static void Header(string label, string help) =>
@@ -521,7 +576,11 @@ namespace TLDRevamp
         /// reset and lost every other Revamp setting (2026-12-01).
         public static void ResetToDefaults(IEnumerable<Entry> only)
         {
-            foreach (var e in only) if (e.Key != null && e.Set != null) e.Set(e.Default);
+            foreach (var e in only)
+            {
+                if (e.Key != null && e.Set != null) e.Set(e.Default);
+                if (e.Key != null && e.SetText != null) e.SetText(e.DefaultText);
+            }
             Save();
         }
     }

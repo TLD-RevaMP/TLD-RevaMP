@@ -89,10 +89,13 @@ namespace TLDRevamp.Cinematic
     }
 }
 namespace BepInEx { static class Paths { internal static string ConfigPath; } }
+namespace BepInEx.Configuration { class ConfigEntry<T> { public T Value; } }
 namespace TLDRevamp
 {
     static class Json { internal static string Str(string s) => System.Text.Json.JsonSerializer.Serialize(s); }
-    class Plugin { internal static Plugin Instance = new Plugin(); internal static Logger Log = new Logger(); internal Overlay Overlay = new Overlay(); internal static bool WipMarkEnabled = true; internal static void SetWipMark(bool value) { WipMarkEnabled = value; } }
+    class Plugin { internal static Plugin Instance = new Plugin(); internal static Logger Log = new Logger(); internal Overlay Overlay = new Overlay(); internal static bool WipMarkEnabled = true; internal static void SetWipMark(bool value) { WipMarkEnabled = value; }
+        internal static BepInEx.Configuration.ConfigEntry<bool> GameMultiplayerButton, LoaderRetarget, LoaderCompat, LoaderMustMatch; }
+    static class ModHost { internal static bool MustMatch = true; }
     class Logger { internal void LogWarning(string s) { throw new Exception(s); } }
     class Overlay { internal bool Visible; }
     static class WorldOverlays { internal static bool Ownership, Ghost, GhostAll, Links; }
@@ -113,7 +116,8 @@ namespace TLDRevamp.Net
     static class ItemTraffic { internal static bool Show; internal static void SetVisible(bool value) { Show = value; } }
     static class Reports { internal static bool Share, AskPlayers; }
     static class WorldCheck { internal static void SetScenery(bool on) { } internal static void SetObjGen(bool on) { } }
-    static class ModCatalog { internal static bool CheckAtStart; }
+    static class ModCatalog { internal static bool CheckAtStart; internal const string DefaultUrl = "https://example.invalid/mods.json";
+        internal static BepInEx.Configuration.ConfigEntry<bool> ShowUnverified; internal static BepInEx.Configuration.ConfigEntry<string> Url; }
 }
 namespace TLDRevamp.VR.Native
 {

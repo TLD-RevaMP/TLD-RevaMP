@@ -266,7 +266,7 @@ runs the check with the bridge command `mods check`.
 Otherwise the catalog is fetched when the Mods screen is opened or **Refresh** is pressed. Offline, the screen says the
 catalog is unavailable and installed mods keep working. The default catalog is this repository's `packaging/mods.json`
 on the `dev` branch (`ModCatalog.DefaultUrl`); override it with `[Mods] CatalogUrl` in
-`BepInEx/config/tldrevamp.core.cfg`.
+`BepInEx/config/tldrevamp.core.cfg`, or in game in Settings → Revamp → Mods → Mod catalog address (Reset there goes back to the default).
 
 **The catalog is the only approval.** A downloaded DLL must match its catalog SHA-256. Only GitHub release assets are
 accepted (`ModCatalog.ReleaseUrl`), with bounded downloads and single-DLL ZIP validation. The newest valid catalog

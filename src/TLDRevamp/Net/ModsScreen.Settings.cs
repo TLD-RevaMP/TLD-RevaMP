@@ -148,7 +148,8 @@ namespace TLDRevamp.Net
 
         private static void SettingRow(ConfigEntryBase e)
         {
-            string help = e.Description?.Description ?? "";
+            // the card's font has no arrow: "Settings → Revamp" showed as boxes (2026-12-14); ">" would become Esc's "›"
+            string help = (e.Description?.Description ?? "").Replace(" → ", " / ").Replace("→", "/");
             var row = new GameObject("Setting " + e.Definition.Key, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.transform.SetParent(_modSettingsRows, false);
             var img = row.GetComponent<Image>(); img.color = new Color(0f, 0f, 0f, .05f); img.raycastTarget = false;
