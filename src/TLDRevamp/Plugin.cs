@@ -332,6 +332,7 @@ namespace TLDRevamp
             Fixes.ItemSpawnSpread.Tick();
             Fixes.Sandstorms.Tick();
             Fixes.Rabbits.Tick();
+            Fixes.RabbitHitboxes.Tick();
             Fixes.GrassCameraThrottle.Tick(); Fixes.IdleTextureStreaming.Tick(); Fixes.PartConditionIdle.Tick(); Fixes.FarItemLookup.Tick(); Fixes.RenderOptions.Tick(); Fixes.FallRescue.Tick(); Fixes.SmoothMotion.Tick();
             } catch (Exception e) { Fault(0, "fixes", e); }
             try {

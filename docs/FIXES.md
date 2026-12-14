@@ -43,6 +43,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [PendingBuildings](../src/TLDRevamp/Fixes/GameBugs/PendingBuildings.cs) | Is a building still to come here (for UnfreezeOnGround) |
 | [PlaceWithParts](../src/TLDRevamp/Fixes/GameBugs/PlaceWithParts.cs) | A car placed from the far store came back without parts stored elsewhere |
 | [PoiItemsStore](../src/TLDRevamp/Fixes/GameBugs/PoiItemsStore.cs) | Items in a building's sockets were destroyed unsaved when the building streamed out |
+| [RabbitHitboxes](../src/TLDRevamp/Fixes/GameBugs/RabbitHitboxes.cs) | A car that hits a running rabbit from behind stops dead on its hitboxes, and the rabbit lives |
 | [Rabbits](../src/TLDRevamp/Fixes/GameBugs/Rabbits.cs) | The beta has rabbits and their spawner, but nothing starts it |
 | [Sandstorms](../src/TLDRevamp/Fixes/GameBugs/Sandstorms.cs) | The beta has sandstorms, but no spawner in the world |
 | [SaveBlankName](../src/TLDRevamp/Fixes/GameBugs/SaveBlankName.cs) | Saving after deleting a save wrote a save with no name |
