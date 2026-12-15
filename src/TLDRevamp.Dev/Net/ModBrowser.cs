@@ -117,7 +117,7 @@ namespace TLDRevamp.Net
             return "{\"status\":" + Json.Str(ModSyncPrompt.Status) + ",\"open\":" + (ModsScreen.Question != null ? "true" : "false") + ",\"question\":" + Json.Str(ModsScreen.Question ?? "") +
                    ",\"rows\":[" + string.Join(",", rows) + "],\"blocked\":[" + string.Join(",", blocked) + "],\"canDownload\":" + (p != null && p.CanDownload ? "true" : "false") +
                    ",\"bytes\":" + (p?.Bytes ?? 0) + ",\"active\":" + Json.Str(ModSets.Active(bep)) + ",\"pending\":" + Json.Str(System.IO.File.Exists(pending) ? System.IO.File.ReadAllText(pending).Trim() : "") +
-                   ",\"stored\":" + ModSets.StoredHashes(bep).Count + "}";
+                   ",\"stored\":" + ModSets.StoredHashes(bep).Count + ",\"menuLine\":" + Json.Str(ModSyncPrompt.MenuLine ?? "") + "}";
         }
 
         internal static string CardAnswer = "";

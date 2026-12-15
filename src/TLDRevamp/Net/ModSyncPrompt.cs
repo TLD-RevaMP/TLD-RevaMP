@@ -49,9 +49,23 @@ namespace TLDRevamp.Net
             _showWhenReady = true; Status = "reading the mod list";
         }
 
+        /// The main menu's line in a start that runs a server's set (ModSyncRunner draws it), else null.
+        internal static string MenuLine;
+        static bool _lineChecked;
+
         /// Every main-menu frame (ModSyncMenu).
         internal static void MainMenu()
         {
+            if (!_lineChecked)
+            {
+                _lineChecked = true;
+                string set = ModSets.Active(Bep);
+                if (set != ModSets.Mine)
+                {
+                    MenuLine = "Playing with " + (ModSets.HostOf(Bep, set) ?? "a friend") + "'s mods for this start. Your own mods are back at the next start.";
+                    Runner();
+                }
+            }
             if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f) { _rejoinChecked = true; Rejoin(); }
             if (_question != null && ModsScreen.AskOverMenu(_question, _choices)) _question = null;
             if (_showWhenReady && !ModCatalog.Busy) { _showWhenReady = false; Ask(); }
@@ -303,7 +317,25 @@ namespace TLDRevamp.Net
     }
 
     /// runs ModSyncPrompt's download (a hidden object that lives across scenes: a plugin's own coroutines never run here)
-    internal sealed class ModSyncRunner : MonoBehaviour { }
+    internal sealed class ModSyncRunner : MonoBehaviour
+    {
+        static GUIStyle _style;
+        static readonly Color Shadow = new Color32(20, 12, 6, 230);
+
+        /// The main menu's line: lower left, white with a soft shadow like RevaMP's other marks, only on the main menu.
+        void OnGUI()
+        {
+            string line = ModSyncPrompt.MenuLine;
+            if (line == null || DataFromMenuScript.s == null || !DataFromMenuScript.s.mainmenu || Event.current.type != EventType.Repaint) return;
+            float size = Mathf.Max(13f, 20f * Screen.height / 1080f), margin = 12f * Screen.height / 1080f;
+            if (_style == null || _style.fontSize != (int)size) _style = new GUIStyle(GUI.skin.label) { fontSize = (int)size, fontStyle = FontStyle.Bold, wordWrap = false };
+            var r = new Rect(margin, Screen.height - margin - size * 1.6f, Screen.width - 2 * margin, size * 1.6f);
+            Color old = GUI.color;
+            _style.normal.textColor = Shadow; GUI.Label(new Rect(r.x + 2, r.y + 2, r.width, r.height), line, _style);
+            _style.normal.textColor = Color.white; GUI.Label(r, line, _style);
+            GUI.color = old;
+        }
+    }
 
     [HarmonyPatch(typeof(menuhandler), "Update")]
     internal static class ModSyncMenu
