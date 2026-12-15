@@ -93,8 +93,8 @@ static class RabbitHitboxesTest
 // Minimal doubles of the game's and Unity's types; the game's implementation is never copied into the repository.
 public sealed class aiscript { public bool alive; public Transform transform; public ragdollactivatescript ragdoll; }
 public sealed class ragdollactivatescript { public Collider[] animColliders; }
-public sealed class carscript { public Transform transform; }
-public sealed class mainscript { public static mainscript s; public List<carscript> Cars; }
+public sealed class carscript { public Transform transform; } // test stub, not game code
+public sealed class mainscript { public static mainscript s; public List<carscript> Cars; } // test stub, not game code
 namespace UnityEngine
 {
     public struct Vector3

@@ -662,8 +662,12 @@ class CompositionTests(unittest.TestCase):
         spec = dict(self.spec, flags=('-screen-fullscreen', '0'), args=('-tldbridge', '28111'),
                     tokenfile=str(self.root/'token'), exitfile=str(self.root/'exit'))
         spec.update(over)
+        # a headless launch's nested compositor is faked too: composition is under test, not this machine's gamescope
+        # (CI has none)
         with patch.object(target, 'broker_path', return_value=pathlib.Path('/fake/tld-admit')), \
-             patch.object(target, 'shim_path', return_value=pathlib.Path('/fake/launchshim.py')):
+             patch.object(target, 'shim_path', return_value=pathlib.Path('/fake/launchshim.py')), \
+             patch.object(display.shutil, 'which', side_effect=lambda n, _w=display.shutil.which:
+                          '/usr/bin/gamescope' if n == 'gamescope' else _w(n)):
             return target.compose(spec, self.token, self.env)
 
     def composed_with_env(self, env, **over):
