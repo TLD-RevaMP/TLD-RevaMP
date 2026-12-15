@@ -104,8 +104,11 @@ namespace TLDRevamp
                     if (LooksLikeHttp(line)) { SafeLog("bridge: refused an HTTP request"); return; }
                     if (line.Trim() == "alive")
                     {
-                        // Answered off the main thread: tells us whether Update is ticking at all
-                        writer.WriteLine("{\"bridge\":true,\"updates\":" + Runner.Updates + "}");
+                        // Answered off the main thread: tells us whether Update is ticking at all, and when the main thread
+                        // last took commands (a world running while no command is answered: tools/bridgerestart.py)
+                        long last = BridgeTiming.LastPumpAt;
+                        long agoMs = last == 0 ? -1 : (System.Diagnostics.Stopwatch.GetTimestamp() - last) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+                        writer.WriteLine("{\"bridge\":true,\"updates\":" + Runner.Updates + ",\"pumpAgoMs\":" + agoMs + ",\"standInPumps\":" + BridgeTiming.StandInPumps + "}");
                         continue;
                     }
                     var job = new Job { Cmd = line.Trim() };
@@ -124,6 +127,7 @@ namespace TLDRevamp
         public void PumpMainThread()
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            BridgeTiming.LastPumpAt = t0;
             PumpJobs();
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             BridgeTiming.LastPumpMs = ms;
@@ -410,6 +414,7 @@ namespace TLDRevamp
                 case "openxr": return TLDRevamp.Fixes.OpenXrBridgeTools.Command(arg);
                 // The detailed terrain ring (issue #37): how far it reaches, its tiles, what it raised.
                 case "detailedterrain": return TLDRevamp.Fixes.DetailedTerrain.Stats();
+                case "runnerpause": return DevRunner.PauseRunner(float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));   // test: the Runner off for N s (tools/bridgerestart.py)
                 case "ping": return "{\"ok\":true,\"version\":\"" + Plugin.Version + "\",\"build\":\"" + Plugin.BuildHash + "\",\"commit\":\"" + Plugin.BuildCommit + "\",\"dirty\":" + (Plugin.BuildDirty ? "true" : "false") + ",\"game\":\"" + Plugin.GameBuild + "\",\"port\":" + _boundPort + ",\"dataPath\":" + Json.Str(Application.dataPath) + ",\"patchFailures\":" + Plugin.PatchFailures + ",\"failedPatches\":" + Json.Str(string.Join(",", Plugin.FailedPatches)) + ",\"gameLookups\":" + GameLookups.Json() + "}";
                 case "stats": return p.Telemetry.FrameStatsJson();
                 case "scene": return p.Telemetry.SceneStatsJson();

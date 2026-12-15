@@ -324,12 +324,14 @@ namespace TLDRevamp
             if (!_loggedUpdate) { _loggedUpdate = true; Plugin.Log.LogInfo("Runner: first Update"); }
 
             var p = Plugin.Instance;
+            // The bridge first, on its own: a throw anywhere before it in the frame skipped every answer for that frame
+            // (the test tools then waited on a world that was running)
+            try { DevHooks.BridgePump?.Invoke(); } catch (Exception e) { Fault(15, "bridge", e); }
             // each block on its own: one throw cut short the rest of Update — the network tick, the join screen, the keys
             // (the cinematic camera did once, every frame it was on)
             try {
             ScriptProfiler.FrameEnd(); // closes the frame window before telemetry samples it
             p.Telemetry.Tick();
-            DevHooks.BridgePump?.Invoke();
             Fixes.ItemSpawnSpread.Tick();
             Fixes.Sandstorms.Tick();
             Fixes.Rabbits.Tick();
@@ -404,6 +406,9 @@ namespace TLDRevamp
         private void LateUpdate() { Net.EntityHands.WornLate(); Net.EntityDoors.LateSample(); }
 
         private void OnApplicationQuit() => Net.JoinLoading.End("quit");
+        private bool _enabledOnce;
+        /// A Runner disabled and enabled again was a silent gap (only the disable was logged): both are now.
+        private void OnEnable() { if (_enabledOnce) Plugin.Log.LogWarning("Runner enabled again"); _enabledOnce = true; }
         private void OnDisable() { Net.JoinLoading.End("disabled"); Plugin.Log.LogWarning("Runner disabled:\n" + Environment.StackTrace); }
         private void OnDestroy()
         {
