@@ -418,8 +418,9 @@ See [LICENSING.md](LICENSING.md).
 
 ## After a game update
 
-Refresh `lib/` with `tools/libs.sh`, build the core and Dev plugins, then run
-`bash tools/unit/run-all.sh GameLookupsTest`. The test lists unresolved lookups and patch targets,
+Refresh `lib/` with `tools/libs.sh`, then run `bash tools/unit/run-all.sh GameLookupsTest`; it builds the core and
+Dev plugins (Release) itself first when their DLLs are missing or older than the source, so the patch check never
+reads a stale build. The test lists unresolved lookups and patch targets,
 plus dynamic targets it cannot check. Known optional input probes and preloader-injected aliases
 are printed separately; other missing members fail the test. Optional rendering types need
 `Unity.Postprocessing.Runtime.dll` in `lib/` to be checked offline.
