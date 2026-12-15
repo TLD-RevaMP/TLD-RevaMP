@@ -344,15 +344,15 @@ namespace TLDRevamp.Net
             var needed = c.NeededMods;
             Mp.Stop();
             if (inHostWorld) TestSafety.LeavingHostWorld = true;   // still the host's world until the menu is in
-            if (needed == null || !ModsScreen.OpenNeeded(needed))
+            if (needed != null)
             {
-                // the disabled-mods hint only for a refusal about mods whose screen could not open (it was on every
-                // refusal: a wrong password read "... You have disabled mods installed")
-                if (needed != null && ModBrowser.HasDisabled())
-                {
-                    EndReason += " You have disabled mods installed: enable the required mods in the mod list and restart before joining again.";
-                    error.Fix += " You have disabled mods installed: enable the required ones in the mod list and restart first.";
-                }
+                // the host's mods differ: mod sync's one question takes over from the error screen (it asks on the
+                // main menu: the Multiplayer screen makes room for it)
+                MpScreen.Close();
+                ModSyncPrompt.Show(needed, needed.Host, Session.LastJoinSteamId, Session.LastJoinAddress);
+            }
+            else
+            {
                 Show(1, "", EndReason);
                 Failed(error, inHostWorld);
             }

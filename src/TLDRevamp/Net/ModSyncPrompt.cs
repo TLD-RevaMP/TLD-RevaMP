@@ -84,7 +84,9 @@ namespace TLDRevamp.Net
                 Say("You have every mod " + HostName + " plays with. Start the game again with them to join.", ("OK", Grey, null));
                 return;
             }
-            var lines = new List<string> { ModSync.Words.Title(HostName, p.Rows.Count), "" };
+            // the header and intro follow the join errors' catalog (MP-MODS); the rows keep mod sync's own words
+            var header = JoinErrors.ModsHeader(HostName, p.Rows.Count);
+            var lines = new List<string> { header.Title, header.What, "" };
             var blocked = new List<string>();
             foreach (var r in p.Rows)
             {
@@ -237,7 +239,7 @@ namespace TLDRevamp.Net
         static readonly Dictionary<string, (long Length, DateTime Written, string Hash)> Hashes =
             new Dictionary<string, (long, DateTime, string)>(StringComparer.OrdinalIgnoreCase);
 
-        static string HashOf(string file)
+        internal static string HashOf(string file)
         {
             var info = new FileInfo(file);
             if (Hashes.TryGetValue(file, out var c) && c.Length == info.Length && c.Written == info.LastWriteTimeUtc) return c.Hash;

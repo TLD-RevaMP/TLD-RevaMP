@@ -521,19 +521,31 @@ namespace TLDRevamp.Net
             var mods = ModObjects.CheckModList(r);
             string build = BuildCheck.Read(r);   // after the mod list: older hosts never read it
             WorldCheckRules.Read(r, out string gameData, out string genPatches);
-            var loaderMods = LoaderModCheck.Read(r);   // last: hosts before this check never read it
+            var loaderMods = LoaderModCheck.Read(r);
+            var have = ModSync.ReadHave(r);   // protocol 65: every mod the joiner runs (null: unreadable)
             if (!Identify(c, p, sid, name, out ulong steamId, out bool saved)) return;
             if (!Admit(c, p, steamId, pw, name)) return;
-            // mods using the multiplayer API must match. Unlike the game's build (announced, not refused): a mod
-            // object a player can't build, or reads with another record layout, is a broken world for them. What
-            // the host lists the differences; the joiner gets files only from the catalog.
-            if (!mods.Same)
+            // every mod must match (mod sync, protocol 65): no mod is optional. The host sends its list (hashes and
+            // download sources, never files) and refuses; the joiner's prompt downloads what it lacks from the stated
+            // sources only (ModSyncPrompt). The multiplayer API's own check (shared types' versions) still counts.
+            var hostList = ModSyncHost.List();
+            var diff = have == null ? null : ModSync.Compare(hostList, have, ModHost.MustMatch);
+            if (!mods.Same || diff == null || !diff.Same)
             {
-                Plugin.Log.LogWarning($"[anomaly] mods differ: {Session.CleanName(name)} refused: {mods.Describe()}");
+                string details = diff == null ? "The joiner's mod list couldn't be read." :
+                    (mods.Same ? "" : mods.Describe() + " ") + (diff.Extra.Count > 0 ? "Not on the host: " + string.Join(", ", diff.Extra) + "." : "");
+                Plugin.Log.LogWarning($"[anomaly] mods differ: {Session.CleanName(name)} refused: {diff?.Missing ?? 0} missing; {details}");
+                if (have != null)
+                {
+                    var theirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var l in have) theirs.UnionWith(l.Hashes);
+                    foreach (var m in hostList.Mods)
+                        if (m.Source == ModSync.NoSource && !m.Files.TrueForAll(f => theirs.Contains(f.Sha256))) Plugin.Log.LogWarning(ModSync.Words.HostLog(m));
+                }
                 _w.Reset(); _w.U8(Protocol.ModsNeeded);
-                ModsNeeded.Write(_w, Session.MyName(), mods.Needed, mods.Problems);
+                ModSync.Write(_w, hostList);
                 T.Send(c, _w, SteamTransport.SendReliable);
-                Reject(c, JoinErrors.Make(JoinErrors.Mods, new Dictionary<string, string> { ["hostName"] = Session.MyName(), ["details"] = mods.Describe() }), Protocol.RejectOther, name);
+                Reject(c, JoinErrors.ModsHeader(Session.MyName(), Math.Max(1, diff?.Missing ?? 0), details), Protocol.RejectOther, name);
                 return;
             }
             // same version and protocol, other code: the records it decodes can differ (BuildCheck). No mod
@@ -1162,6 +1174,7 @@ namespace TLDRevamp.Net
             _w.Str(Plugin.BuildIdentity);   // this DLL's own build: other code under the same version is refused (BuildCheck)
             WorldCheck.Write(_w);   // what the world is generated from here: the game's data files, other mods' generator patches
             LoaderModCheck.Write(_w, ModHost.JoinList());   // TLD Loader mods: must match the host's (ids, versions, DLL hashes)
+            ModSync.WriteHave(_w, ModSyncHost.Have());   // protocol 65: every mod this game runs, for mod sync's check
             T.Send(_conn, _w, SteamTransport.SendReliable);
         }
 
@@ -1236,7 +1249,7 @@ namespace TLDRevamp.Net
                 case Entities.WorldClock: case Entities.RadioSync: case Entities.PhysLockSync: case Entities.StormSync: case Entities.Assigned: case Entities.Add: case Entities.RemoveItem: case Entities.SleepSync: case Entities.ContactImpulse: case Entities.DetachReq: case Entities.State: case Entities.CompactState: case Entities.Owner: case Entities.PartDetached: case Entities.LeaseGrant: case Entities.LeaseTaken: case Entities.LeaseFreed: case Entities.Resync: case Entities.Edit: case Entities.ShotgunIn: case Entities.PushIn: case Entities.AttachSync: case Entities.HitchRequest: case Entities.HitchCommand: case Entities.HitchFreeze: case Entities.HitchFrozen: case Entities.HitchResult: case Entities.AttachReq: case Entities.CensusRepair: case Entities.CensusAsk: case Entities.CensusReply: case Entities.DetachSync: case PlayerCombat.PlayerDamage: case Entities.ShotFx: case Entities.ExplodeReq: case Entities.ExplosionFx: case Entities.PlayerSound: case Entities.BreakHit: case Entities.BreakFx: case Entities.CarTune: case Entities.ModData: case Entities.WorldBreak: case Entities.AiState: case Entities.AiSound: case Entities.PoiUsable:
                 case Protocol.LiveUsable: case Entities.RabbitState: case Entities.RabbitFx: case Entities.Worn: case Entities.MemberGone: case Entities.IgnitionKey: MessageEntities(type, r); return;
                 case Protocol.OtherOutfit: MessageOtherOutfit(r); return;
-                case Protocol.ModsNeeded: if (MyId <= 0 && NeededMods == null) NeededMods = ModsNeeded.Read(r); break;
+                case Protocol.ModsNeeded: if (MyId <= 0 && NeededMods == null) NeededMods = ModSync.Read(r); break;   // null: unreadable
                 case ModObjects.ModAssigned: case ModObjects.ModAdd: case ModObjects.ModRecord: case ModObjects.ModEdit: case ModObjects.ModOwner:
                 case ModObjects.ModRemove: case ModObjects.ModPose: case ModObjects.ModEvent: case ModObjects.ModClock:
                 case ModObjects.ModState: case ModObjects.ModStore: case ModObjects.ModSetting: case ModObjects.ModEdited: case ModObjects.ModResync: MessageModObjects(type, r); return;
@@ -1337,7 +1350,7 @@ namespace TLDRevamp.Net
             _spotState = 2; _spotAt = Time.realtimeSinceStartup;
         }
 
-        internal ModsNeeded.List NeededMods;
+        internal ModSync.HostList NeededMods;
 
         private void MessageReject(NetReader r)
         {

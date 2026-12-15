@@ -547,6 +547,19 @@ namespace TLDRevamp
         public static bool MustMatch = true;
         public static int JoinsRefused, JoinsAdmittedDiffering;
 
+        /// Every TLD Loader mod running here as mod sync lists it: its DLL (a file name in TLDLoaderMods), hash and size.
+        internal static List<Net.ModSync.Running> SyncList()
+        {
+            var list = new List<Net.ModSync.Running>();
+            foreach (var l in Mods)
+            {
+                if (string.IsNullOrEmpty(l.File) || string.IsNullOrEmpty(l.Hash)) continue;
+                long size = 0; try { size = new FileInfo(Path.Combine(ModsDir, l.File)).Length; } catch (Exception) { }
+                list.Add(new Net.ModSync.Running { Id = l.Id, Name = l.Name, Version = l.Version, Path = l.File, Sha256 = l.Hash, Size = size, Kind = Net.ModSync.Kind.Loader });
+            }
+            return list;
+        }
+
         /// Every TLD Loader mod running here, as the join check compares them (Net/LoaderModCheck).
         public static List<Net.LoaderModCheck.Entry> JoinList()
         {

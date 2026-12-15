@@ -109,6 +109,74 @@ namespace TLDRevamp.Net
             return value;
         }
 
+        // ------------------------------------------------------------------ the joiner's mods, in Hello (protocol 65)
+
+        public const int MaxHave = 1024;
+
+        /// The joiner's mods for the host to compare: kind, id, version and DLL SHA-256 of each one it runs (not RevaMP's own).
+        public static void WriteHave(NetWriter w, IList<Local> mods)
+        {
+            int n = Math.Min(mods.Count, MaxHave);
+            w.U8(Format); w.VarU32((uint)n);
+            for (int i = 0; i < n; i++)
+            {
+                var m = mods[i]; string sha = null;
+                foreach (var h in m.Hashes) { sha = h; break; }
+                w.U8((byte)m.Kind); w.Str(Cut(m.Id)); w.Str(Cut(m.Version)); w.Str(sha ?? "");
+            }
+        }
+
+        static string Cut(string s) => string.IsNullOrEmpty(s) ? "?" : s.Length > MaxText ? s.Substring(0, MaxText) : s;
+
+        /// Null with r.Bad when it can't be read.
+        public static List<Local> ReadHave(NetReader r)
+        {
+            var list = new List<Local>();
+            if (r.U8() != Format) { r.Bad = true; return null; }
+            uint n = r.VarU32();
+            if (r.Bad || n > MaxHave) { r.Bad = true; return null; }
+            for (uint i = 0; i < n && !r.Bad; i++)
+            {
+                byte kind = r.U8();
+                var l = new Local { Id = Text(r, MaxText), Version = Text(r, MaxText), Kind = kind == (byte)Kind.Loader ? Kind.Loader : Kind.BepInEx };
+                int start = r.Pos; uint len = r.VarU32(); r.Pos = start;
+                string sha = len == 1 ? r.Str() : Text(r, 64);   // "" (a mod whose DLL couldn't be read) or a hash
+                if (r.Bad || kind > (byte)Kind.Loader || sha.Length > 0 && !ModCatalog.Sha256Hex(sha)) { r.Bad = true; break; }
+                if (sha.Length > 0) l.Hashes.Add(sha);
+                list.Add(l);
+            }
+            return r.Bad ? null : list;
+        }
+
+        /// What differs between the host's list and the joiner's mods. No mod is optional: a host mod none of whose DLLs
+        /// the joiner runs is missing; a joiner mod whose DLL is in no host mod is extra. loader: compare TLD Loader mods
+        /// too (the host's Mods.LoaderModsMustMatch).
+        public sealed class Diff { public int Missing; public readonly List<string> Extra = new List<string>(); public bool Same => Missing == 0 && Extra.Count == 0; }
+
+        public static Diff Compare(HostList host, IList<Local> joiner, bool loader)
+        {
+            var d = new Diff();
+            var theirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var l in joiner) if (loader || l.Kind != Kind.Loader) theirs.UnionWith(l.Hashes);
+            var ours = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var m in host.Mods)
+            {
+                if (m.Side != Side.Both || !loader && m.Kind == Kind.Loader) continue;
+                bool any = false, have = true;
+                foreach (var f in m.Files)
+                    if (f.Path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)) { any = true; ours.Add(f.Sha256); if (!theirs.Contains(f.Sha256)) have = false; }
+                if (any && !have) d.Missing++;
+            }
+            foreach (var l in joiner)
+            {
+                if (!loader && l.Kind == Kind.Loader) continue;
+                bool known = false;
+                foreach (var h in l.Hashes) if (ours.Contains(h)) known = true;
+                if (!known) d.Extra.Add(l.Id + " " + l.Version);
+            }
+            return d;
+        }
+
         // ------------------------------------------------------------------ download addresses
 
         public static string SourceProblem(string source) =>

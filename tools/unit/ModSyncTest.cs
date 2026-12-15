@@ -186,6 +186,19 @@ static class ModSyncTest
         threw = false; try { ModSync.FromDownload(Zip(Enumerable.Range(0, 257).Select(i => ("f" + i + ".txt", other)).ToArray()), new HashSet<string>(), 1 << 20); } catch (InvalidDataException) { threw = true; }
         Check("a zip of more than 256 files is refused", threw);
 
+        // ---- the joiner's mods in Hello, and the host's comparison (every mod must match)
+        var joinerHas = new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("own.extra", "3.0", H('8')) };
+        w.Reset(); ModSync.WriteHave(w, joinerHas);
+        var have = ModSync.ReadHave(Reader(w));
+        Check("the joiner's mods round trip", have != null && have.Count == 3 && have[1].Kind == ModSync.Kind.Loader && have[2].Hashes.Contains(H('8')));
+        w.Reset(); w.U8(ModSync.Format); w.VarU32(ModSync.MaxHave + 1); r = Reader(w); Check("the joiner's list is bounded", ModSync.ReadHave(r) == null && r.Bad);
+        w.Reset(); w.U8(ModSync.Format); w.VarU32(1); w.U8(0); w.Str("x"); w.Str("1"); w.Str("not a hash"); r = Reader(w); Check("a joiner's bad hash is refused", ModSync.ReadHave(r) == null && r.Bad);
+        var diff = ModSync.Compare(host, have, loader: true);
+        Check("missing: the host's hand-installed mod; extra: the joiner's own", diff.Missing == 1 && diff.Extra.Single() == "own.extra 3.0" && !diff.Same);
+        Check("Loader mods left out when the host doesn't require them", ModSync.Compare(host, new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("hand.mod", "2.0", H('f')) }, loader: false).Same);
+        Check("the same mods: same", ModSync.Compare(host, new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("hand.mod", "2.0", H('f')) }, loader: true).Same);
+        Check("an asset file alone never counts as a mod", ModSync.Compare(List(Mod("art", ModSync.FromCatalog, ModSync.Kind.BepInEx, ("art/a.bundle", H('9'), 5))), new List<ModSync.Local>(), true).Same);
+
         // ---- the words
         Check("title", ModSync.Words.Title("Client 1", 3) == "Client 1 plays with 3 mods you don't have" && ModSync.Words.Title("Client 1", 1).EndsWith("1 mod you don't have"));
         Check("row names the version the joiner has", ModSync.Words.Row(plan.Rows[0]) == "Mod A 1.2.0 (you have 1.1.0)");

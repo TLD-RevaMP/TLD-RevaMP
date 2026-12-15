@@ -217,16 +217,15 @@ disabled, the required-mods screen offers **Enable** for it; the player restarts
 The required-mods screen recognizes the multiplayer registration id even when it differs from the plugin GUID;
 the browser records that association when queuing a change. No wire fields were added (protocol 45).
 
-- **The host has a mod the joiner lacks, or another version or file of it:** the host sends `ModsNeeded`
-  (`Net/ModsNeeded.cs`), then refuses the join with a readable reason. The mods screen fetches the same live catalog
-  as the browser and offers only a release whose DLL SHA-256 equals the host's hash. The host never sends files.
-  Install downloads from the catalog, verifies the bytes, saves them under `BepInEx/plugins/TLDRevampMods/` and sets
-  an older managed copy aside (`.replaced`). Install all handles every installable row in turn. Restart the game,
-  then join again: BepInEx loads plugins once. Disabled required mods offer Enable. A hand-installed copy is
-  replaced the same way (it is set aside as `.replaced`) unless its DLL also holds other plugins. Mods absent from the catalog name their author as the download route. Copy list copies each
-  name and version with its catalog source link, followed by problem lines.
-- **The joiner has a mod the host doesn't, or a type version differs:** the screen includes the remove or update
-  line, and the host logs `[anomaly] mods differ`.
+- **Every mod must match (protocol 65, mod sync):** the joiner's Hello lists every mod it runs (BepInEx plugins and
+  TLD Loader mods, each with its DLL's SHA-256); RevaMP's own folder is left out. When anything differs, the host sends
+  `ModsNeeded` with its whole list (`Net/ModSync.cs`: hashes and download sources, never files) and refuses the join.
+  The joiner gets one question (`Net/ModSyncPrompt.cs`): the mods it lacks, labelled Official RevaMP (every file in the
+  joiner's own catalog) or Third party, downloaded only from the stated source, checked against the host's and the
+  catalog's hashes, and put in a mod set for that host that the preloader uses for one start (`Net/ModSets.cs`). The
+  player's own mods are back at the next start.
+- **The joiner has a mod the host doesn't:** a difference too; the host's set leaves it out, and the host logs
+  `[anomaly] mods differ`.
 
 The catalog is the list of installable releases. The DLL hash proves that the downloaded file matches that list
 and the host's file. Hand-installed mods still load normally. A modified game can lie about its own hashes: this
