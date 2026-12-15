@@ -46,6 +46,7 @@ namespace TLDRevamp.Cinematic
                 Ensure<makeskystuffvisible>(rig, game.GetComponent<makeskystuffvisible>());
                 Ensure<disablefogoncamera>(rig, game.GetComponent<disablefogoncamera>());
             }
+            if (!sky && game.GetComponent<camscript>() is camscript main && main.isMain) OwnHead(game, rig);
             var fog = rig.GetComponent<FogRule>();
             var src = game.GetComponent<camscript>();
             if (src != null && src.fogDisableWithDistantTerrain)
@@ -166,6 +167,48 @@ namespace TLDRevamp.Cinematic
                 if (a != null && b != null) _fogEnabled.SetValue(b, _fogEnabled.GetValue(a));
             }
             if (have.enabled != src.enabled) have.enabled = src.enabled;
+        }
+
+        /// Within this distance of the player's eye the cinematic camera sees the player's own head from inside (thin
+        /// strokes of hair and head across the view, from the start pose, which is the eye): it hides what the player
+        /// camera hides for its own pass (makeinvisible), and only then. Further away the player is filmed whole.
+        public static float OwnHeadHideM = 0.5f;
+
+        private static void OwnHead(Camera game, Camera rig)
+        {
+            var hide = game.GetComponent<makeinvisible>();
+            var clip = game.GetComponent<setsubshaderplayercamscript>();
+            var have = rig.GetComponent<HideOwnHead>();
+            if ((hide == null && clip == null) || OwnHeadHideM <= 0f) { if (have != null && have.enabled) have.enabled = false; return; }
+            if (have == null) have = rig.gameObject.AddComponent<HideOwnHead>();
+            have.Source = hide; have.Clip = clip; have.Eye = game.transform;
+            if (!have.enabled) have.enabled = true;
+        }
+
+        /// The player camera's own two steps around the rig camera's pass, while the rig camera is at the eye, exactly as
+        /// the game does them around every player-camera pass: makeinvisible's renderers off and on, and the player
+        /// model's near clip (setsubshaderplayercamscript: the outfit materials' _Dist set for the pass and reset to 0
+        /// after; the thin strokes were the head and hair inside that distance).
+        internal sealed class HideOwnHead : MonoBehaviour
+        {
+            public makeinvisible Source;
+            public setsubshaderplayercamscript Clip;
+            public Transform Eye;
+            private bool _hidden;
+            private void OnPreRender()
+            {
+                _hidden = Eye != null && (transform.position - Eye.position).sqrMagnitude < OwnHeadHideM * OwnHeadHideM;
+                if (!_hidden) return;
+                if (Source != null) Source.PreRender();
+                if (Clip != null) foreach (var outfit in Clip.script) if (outfit != null) outfit.SetDistance();
+            }
+            private void OnPostRender()
+            {
+                if (!_hidden) return;
+                _hidden = false;
+                if (Source != null) Source.PostRender();
+                if (Clip != null) foreach (var outfit in Clip.script) if (outfit != null) outfit.ReSetDistance();
+            }
         }
 
         /// The gameplay camera's fog rule (camscript.fogDisableWithDistantTerrain), for the rig camera's own pass: no
