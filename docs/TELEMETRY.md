@@ -54,7 +54,7 @@ renames notes by `sid`, `momentSt` and origin. The legacy transfer sender-name s
 | Head `settings` | `width`, `height`, `fullscreen`, `quality`, `vsync`, `targetFps`, optional `viewDistance`, `revamp` | Keep: quality index and numeric live RevaMP `key:value` entries. Remove runtime quality-name text. |
 | Head `hw` | `cpu`, `cores`, `ramMB`, `gpu`, `vramMB`, `os` | Keep: cleaned CPU/GPU models, capacity/counts, OS family/major (`Windows 10`, `Linux`, `macOS`, or unknown). Remove full OS/build/kernel description. |
 | Head `telemetry` | `scriptTimers`, `timerAlloc`, `timerColumns`, `coarseTimers`, `coarseCallLimit`, `spawnMethods`, `spawnSkipped`, `physicsAllOwned`, `allocCounter` | Keep: numeric/boolean recorder configuration. |
-| Play `tick` | `p50ms`, `p95ms`, `p99ms`, `maxms`, `frames`, `hitches50`, `hitchesDropped`, `longHitchesDropped`, `gc0/1/2`, `allocKBps`, `managedMB`, `unityAllocMB`, `unityReservedMB`, `pos`, `speedKmh`, `driving`, `physics` (`steps`, `maxPerFrame`, `frames4Plus`), `physicsAllOwned`, `physicsSkipped`, `selfMs`, `selfAllocBytesPerFrame`, `handoffs` | Keep: measurements, global game position and scope/counter information. |
+| Play `tick` | `p50ms`, `p95ms`, `p99ms`, `maxms`, `frames`, `hitches50`, `hitchesDropped`, `longHitchesDropped`, `gc0/1/2`, `allocKBps`, `managedMB`, `unityAllocMB`, `unityReservedMB`, `pos`, `speedKmh`, `driving`, `physics` (`steps`, `maxPerFrame`, `frames4Plus`), `work` (`terrain`, `roads`, `scenery`, `buildings`, `stackedFrames`, `instantiated`, `destroyed`, `activated`, `maxInstantiated`, `maxDestroyed`), `physicsAllOwned`, `physicsSkipped`, `selfMs`, `selfAllocBytesPerFrame`, `handoffs` | Keep: measurements, global game position and scope/counter information. |
 | Tick/hitch `gen`, `genDone`, `counts` | `terrain`, `roads`, `buildings`, `buildingsDeferred`, `scenery`, `items`, `sampleAgeS`; completed terrain/roads/scenery/buildings; `items`, `carsNearby`, `awakeRigidbodies` | Keep: numeric backlog/completion/object counts. |
 | Tick/hitch performance | `bound.cpu/gpu`; `frame.busyMs/mainThreadMs/renderThreadMs/gpuMs`; `render.drawCalls/batches/setPass/trianglesK/shadowCasters`; `scripts.frames/totalMsPerFrame/top` with `m`, `msPerFrame`, `callsPerFrame`, `maxMs`, optional `kbPerS`; `loop.frames/top` with `p`, `msPerFrame`; hitch method/phase-to-ms dictionaries | Keep: numeric measurements and compiled method/phase labels. |
 | Tick multiplayer | `network`, `net`, `mp`, `ai`, `combat`, `fixes` | Keep: traffic described below, filtered `net stats`, `mp.remotePlayers/statesIn/statesSent/stale/spawned/ownerChanges`, filtered AI/combat counters (bridge table below), numeric `FixType.Field` deltas. Remove transport summary/rejection/event strings. |
@@ -186,6 +186,11 @@ line, flushed per line. Kinds (`k`):
   frames that ran four or more (`frames4Plus`). The game allows seconds of catch-up (`Time.maximumDeltaTime`), so the
   frame after a long one runs every step the long one missed: several steps in one frame are that catch-up. Counted
   from the fixed clock (`Time.fixedTimeAsDouble`), without a hook.
+  `work`: the world streaming work finished in the interval, from the same hooks as a hitch's `genDone` and a long
+  frame's row: terrain tiles, road batches, scenery chunks and buildings finished; `stackedFrames` (frames in which
+  two or more of those kinds finished something: the game's stages share no budget); objects `instantiated`,
+  `destroyed` and `activated`, and the most instantiated and destroyed in one frame. With the same coverage limits as
+  those counters (see "Motion, traffic and long frames").
 - `"hitch"`: one per frame over 50 ms (at most 2 per second; further ones counted in the next tick's `hitchesDropped`):
   `ms`, `phases` (that frame's FrameBreakdown phases in ms, non-zero only), `gc` (gen0/1/2 GC evidence that frame),
   `rebase` (bool: the floating-origin shift ran this frame), `saving` (bool), `loading` (bool), `stream` (the game's

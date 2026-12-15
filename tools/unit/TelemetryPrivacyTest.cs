@@ -232,6 +232,8 @@ static class TelemetryPrivacyTest
         Check(directory != null, "report capture");
         foreach (string excluded in new[] { "screenshot.png", "LogOutput.log", "Player.log", "BepInEx.cfg" })
             File.WriteAllText(Path.Combine(directory, excluded), Private);
+        // (a frame in which a terrain tile and a building finished, with 40 objects made: one stacked frame in the next tick)
+        Call("RecordFrame", 110d, 16f, telemetry.Breakdown, new TelemetryHooks.Events { Terrain = 1, Buildings = 1, Instantiated = 40, Destroyed = 3 }, new TrafficCount[256]);
         UnityEngine.Time.realtimeSinceStartupAsDouble = 112;
         typeof(SessionLog).GetField("_warnAt", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, 0d);
         SessionLog.Frame(20, telemetry.Breakdown);
@@ -248,6 +250,9 @@ static class TelemetryPrivacyTest
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.GetProperty("physicsSteps").GetInt32() == 6), "the hitch line counts that frame's physics steps");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("physics").GetProperty("maxPerFrame").GetInt32() == 6 &&
             l.GetProperty("physics").GetProperty("steps").GetInt32() == 6 && l.GetProperty("physics").GetProperty("frames4Plus").GetInt32() == 1), "the tick counts the interval's physics steps and its catch-up frames");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("work").GetProperty("stackedFrames").GetInt32() == 1 &&
+            l.GetProperty("work").GetProperty("terrain").GetInt32() == 1 && l.GetProperty("work").GetProperty("buildings").GetInt32() == 1 &&
+            l.GetProperty("work").GetProperty("maxInstantiated").GetInt32() == 40 && l.GetProperty("work").GetProperty("destroyed").GetInt32() == 3), "the tick sums the interval's streaming work and its stacked frames");
         var joinLines = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(File.ReadLines).Select(l => JsonDocument.Parse(l).RootElement)
             .Where(l => l.GetProperty("k").GetString() == "join-stage" || l.GetProperty("k").GetString() == "join-ready").ToArray();
         Check(joinLines.Length == 3 && joinLines.Select(l => l.GetProperty("stage").GetInt32()).SequenceEqual(new[] { 0, 4, 6 }) &&

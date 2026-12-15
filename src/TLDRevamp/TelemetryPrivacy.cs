@@ -373,7 +373,7 @@ namespace TLDRevamp
             "orphansCleared os other outBps outBytes outside over5ms overheadNs overwritten owned owner ownerChanges p p50ms " +
             "p95ms p999ms p99ms parent part particleSystems particleSystemsPlaying partsApplied partsAppliedStored " +
             "partsColOff partsKept partsOrphaned partsOrphanedNoRecord partsReported patched path peers peersDropped pending " +
-            "pendingReliable pendingShare pendingUnreliable perFrame phases physical physics physicsAllOwned physicsSkipped physicsSteps steps maxPerFrame frames4Plus mountPosCm mountRot crafted ping " +
+            "pendingReliable pendingShare pendingUnreliable perFrame phases physical physics physicsAllOwned physicsSkipped physicsSteps steps maxPerFrame frames4Plus work stackedFrames maxInstantiated maxDestroyed mountPosCm mountRot crafted ping " +
             "pingAvg pingMax player playerDeleteSync playerDeletes playerPos players poi pos posCm poseSt posesIn " +
             "posesRelayed prefab privacy probedNs probes proxy quality qualityLocal qualityRemote queueUs radio radioAm " +
             "radioOn radiusM ramMB rates ready readyAfterS rebase rebaseMoved rebound received receivedHz recording recv " +

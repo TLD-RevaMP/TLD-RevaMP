@@ -61,6 +61,8 @@ namespace TLDRevamp
         // Physics steps a frame (catch-up after a long frame): counted from the fixed clock, no hook.
         private static double _fixedTime = -1;
         private static int _fixedFrame = -2, _stepsNow, _steps, _stepsMax, _steps4;
+        // World streaming work over the interval (TelemetryHooks' per-frame counts summed), and how it bunched up.
+        private static int _wTerrain, _wRoads, _wScenery, _wBuildings, _wInstantiated, _wDestroyed, _wActivated, _wMaxInstantiated, _wMaxDestroyed, _wStacked;
         /// GC.GetAllocatedBytesForCurrentThread counts here (it returns 0 in the beta's Mono/Boehm runtime).
         internal static bool AllocCounter;
         private static TelemetryCounters _fixes;
@@ -168,6 +170,7 @@ namespace TLDRevamp
         {
             var ev = TelemetryHooks.Previous;
             CountSteps();
+            CountWork(work);
             long heap = GC.GetTotalMemory(false); _alloc += Math.Max(0, heap - _heap); _heap = heap;
             int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
             int d0 = g0 - LastGc[0], d1 = g1 - LastGc[1], d2 = g2 - LastGc[2];
@@ -264,8 +267,20 @@ namespace TLDRevamp
             _fixedTime = fixedTime; _fixedFrame = frame;
             _steps += _stepsNow; if (_stepsNow > _stepsMax) _stepsMax = _stepsNow; if (_stepsNow >= 4) _steps4++;
         }
+        /// The streaming work of one frame into the interval's sums. The game's stages (terrain tiles, road batches,
+        /// scenery chunks, buildings) each have their own pacing and no shared budget: a frame in which two or more
+        /// kinds finished something is a "stacked" frame.
+        private static void CountWork(TelemetryHooks.Events w)
+        {
+            _wTerrain += w.Terrain; _wRoads += w.Roads; _wScenery += w.Scenery; _wBuildings += w.Buildings;
+            _wInstantiated += w.Instantiated; _wDestroyed += w.Destroyed; _wActivated += w.Activated;
+            if (w.Instantiated > _wMaxInstantiated) _wMaxInstantiated = w.Instantiated;
+            if (w.Destroyed > _wMaxDestroyed) _wMaxDestroyed = w.Destroyed;
+            if ((w.Terrain > 0 ? 1 : 0) + (w.Roads > 0 ? 1 : 0) + (w.Scenery > 0 ? 1 : 0) + (w.Buildings > 0 ? 1 : 0) >= 2) _wStacked++;
+        }
         private static void ResetInterval(double now)
         {
+            _wTerrain = _wRoads = _wScenery = _wBuildings = _wInstantiated = _wDestroyed = _wActivated = _wMaxInstantiated = _wMaxDestroyed = _wStacked = 0;
             _steps = _stepsMax = _steps4 = 0;
             Array.Clear(Hist, 0, Hist.Length); _frames = _alloc = 0; _hitches = _dropped = 0; _max = 0; _intervalStart = now;
             _heap = GC.GetTotalMemory(false); _intervalCost = _intervalBytes = 0;
@@ -295,6 +310,10 @@ namespace TLDRevamp
              .Append(",\"frames\":").Append(_frames).Append(",\"hitches50\":").Append(_hitches).Append(",\"hitchesDropped\":").Append(_dropped);
             b.Append(",\"longHitchesDropped\":").Append(_longHitchesDropped);
             b.Append(",\"physics\":{\"steps\":").Append(_steps).Append(",\"maxPerFrame\":").Append(_stepsMax).Append(",\"frames4Plus\":").Append(_steps4).Append('}');
+            b.Append(",\"work\":{\"terrain\":").Append(_wTerrain).Append(",\"roads\":").Append(_wRoads).Append(",\"scenery\":").Append(_wScenery)
+             .Append(",\"buildings\":").Append(_wBuildings).Append(",\"stackedFrames\":").Append(_wStacked)
+             .Append(",\"instantiated\":").Append(_wInstantiated).Append(",\"destroyed\":").Append(_wDestroyed).Append(",\"activated\":").Append(_wActivated)
+             .Append(",\"maxInstantiated\":").Append(_wMaxInstantiated).Append(",\"maxDestroyed\":").Append(_wMaxDestroyed).Append('}');
             b.Append(",\"physicsAllOwned\":").Append(Net.Entities.TelemetryAllOwnedPhysics ? "true" : "false").Append(",\"physicsSkipped\":").Append(Net.Entities.TelemetryPhysicsSkipped);
             for (int i = 0; i < 3; i++) b.Append(",\"gc").Append(i).Append("\":").Append(IntervalGc[i]);
             b.Append(",\"allocKBps\":").Append(Json.Num(_alloc / 1024.0 / Math.Max(.001, now - _intervalStart)))
