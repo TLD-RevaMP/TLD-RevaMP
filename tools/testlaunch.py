@@ -526,7 +526,15 @@ def desktopless(spec):
     return True
 
 
-def launch(spec, root):
+def launch(spec, root, relock=None):
+    """Dispatch the game, then wait for its proof. relock: how the proof wait takes the registry for each check (the
+    caller's lock is released between them, see operate); None: the caller holds it throughout (the unit tests)."""
+    started = dispatch(spec, root)
+    return prove(spec, started, relock or (lambda: contextlib.nullcontext(root)))
+
+
+def dispatch(spec, root):
+    """Under the registry lock: the identity checks, the lease, and the hidden dispatch. Returns what prove needs."""
     bare = desktopless(spec)
     env = os.environ.copy() if bare else testdisplay.hypr_env()
     args = bridge_args(spec.get('args', []), spec['port'])
@@ -535,6 +543,10 @@ def launch(spec, root):
         if any(other[k] == spec[k] for k in ('game', 'compat', 'port')):
             if any(other[k] != spec[k] for k in ('game', 'compat', 'port')):
                 raise RuntimeError('game directory, prefix and port are permanently bound to another identity')
+            # the same copy still proving an earlier launch (the registry is free during that wait): its processes
+            # may not exist yet, so the running check below can't see it
+            if float(other.get('proving_until', 0)) > time.time():
+                raise RuntimeError('a launch of this copy is still starting')
     if matching(spec, processes()):
         raise RuntimeError('already-running resources refused')
     free_port(spec['port'], spec.get('desktop'))
@@ -548,7 +560,11 @@ def launch(spec, root):
     # not pass the caller's environment on, so the launch token is set inside the
     # command line, not in the dispatcher's environment.
     outer = compose(spec, token, env)
-    lease = dict(spec, token=token, pids=[])
+    # Proton needs longer than the dispatch itself on a loaded machine: the real guarded smoke returned
+    # "proof timed out" after 20 s while the launch had in fact succeeded. The timeout is a bound on the WAIT,
+    # not a licence to reuse a copy: the lease is retained and the fail-closed refusal is unchanged.
+    timeout = float(os.environ.get('TLD_LAUNCH_PROOF_TIMEOUT', '120'))
+    lease = dict(spec, token=token, pids=[], proving_until=time.time() + timeout + 15)
     path = root / (key(spec) + '.json')
     path.write_text(json.dumps(lease))
     try:
@@ -562,44 +578,67 @@ def launch(spec, root):
             result = subprocess.run(wrapped, shell=True, env=env, capture_output=True, text=True, timeout=15)
             if result.returncode or result.stdout.strip() != 'ok':
                 raise RuntimeError('hidden dispatch failed; inspect the reserved copy, no fallback permitted')
-        # Proton needs longer than the dispatch itself on a loaded machine: the real guarded smoke returned
-        # "proof timed out" after 20 s while the launch had in fact succeeded. The timeout is a bound on the WAIT,
-        # not a licence to reuse a copy: the lease is retained and the fail-closed refusal is unchanged.
-        deadline = time.monotonic() + float(os.environ.get('TLD_LAUNCH_PROOF_TIMEOUT', '120'))
-        while time.monotonic() < deadline:
-            have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
-            lease['pids'] = [[p['pid'], p['start']] for p in have]
-            path.write_text(json.dumps(lease))
-            try:
-                validate(spec, root)
-                return {'launched': True}
-            except RuntimeError:
-                # The dispatch returns before the broker decided: an admission refusal
-                # is a refusal, not a slow start.
-                verdict = read_verdict(exitfile)
-                if verdict is not None and verdict != 0:
-                    raise RuntimeError('the admission broker refused the launch')
-                time.sleep(.25)
+    except Exception:
+        recover(spec, root, token, lease, path)
+        raise
+    return {'spec': spec, 'token': token, 'lease': lease, 'path': path, 'exitfile': exitfile,
+            'deadline': time.monotonic() + timeout}
+
+
+def prove(spec, started, relock):
+    """Wait for the hidden PID/window/listener proof. The registry is taken for each check only: held for the whole
+    wait (10-20 s, up to TLD_LAUNCH_PROOF_TIMEOUT), it stopped every other session's guarded bridge call (bench.Bridge
+    verifies through this registry every 5 s): their commands waited 13-20 s while their own game ran (2026-12-15,
+    another session launching a game every ~38 s)."""
+    spec, token, lease, path = started['spec'], started['token'], started['lease'], started['path']
+    try:
+        while time.monotonic() < started['deadline']:
+            with relock() as root:
+                have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
+                lease['pids'] = [[p['pid'], p['start']] for p in have]
+                path.write_text(json.dumps(lease))
+                try:
+                    validate(spec, root)
+                    lease.pop('proving_until', None)
+                    path.write_text(json.dumps(lease))
+                    return {'launched': True}
+                except RuntimeError:
+                    # The dispatch returns before the broker decided: an admission refusal
+                    # is a refusal, not a slow start.
+                    verdict = read_verdict(started['exitfile'])
+                    if verdict is not None and verdict != 0:
+                        raise RuntimeError('the admission broker refused the launch')
+            time.sleep(.25)
         raise RuntimeError('hidden PID/window/listener proof timed out; lease retained, no reuse allowed')
     except Exception:
-        # Recover only this dispatch's exact token + directory + prefix identities, then signal via pidfds.
-        have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
-        lease['pids'] = [[p['pid'], p['start']] for p in have]
-        path.write_text(json.dumps(lease))
-        try:
-            signal_owned(spec, root, 'cleanup')
-        except (OSError, RuntimeError):
-            pass  # retain the lease for review; never broaden cleanup to another process
+        with relock() as root:
+            recover(spec, root, token, lease, path)
         raise
+
+
+def recover(spec, root, token, lease, path):
+    """Recover only this dispatch's exact token + directory + prefix identities, then signal via pidfds. The launch is
+    over: no longer "starting" (the launcher retries a broker refusal, and the retry was refused as still starting)."""
+    have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
+    lease['pids'] = [[p['pid'], p['start']] for p in have]
+    lease.pop('proving_until', None)
+    path.write_text(json.dumps(lease))
+    try:
+        signal_owned(spec, root, 'cleanup')
+    except (OSError, RuntimeError):
+        pass  # retain the lease for review; never broaden cleanup to another process
 
 
 def operate(spec, action):
     spec = identity(spec)
     if action == 'identity':
         return {'spec': spec}
+    if action == 'launch':
+        # the registry for the checks and the dispatch, then let go while the game starts (prove)
+        with registry() as root:
+            started = dispatch(spec, root)
+        return prove(spec, started, registry)
     with registry() as root:
-        if action == 'launch':
-            return launch(spec, root)
         if action == 'status':
             procs = processes()
             have = matching(spec, procs)

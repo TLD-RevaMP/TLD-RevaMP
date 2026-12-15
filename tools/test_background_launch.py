@@ -327,6 +327,66 @@ class SafetyTests(unittest.TestCase):
             self.assertNotIn('steam -applaunch',cmd)
             free.assert_called_once_with(28101, None)
 
+    def test_the_proof_wait_lets_other_sessions_use_the_registry(self):
+        # 2026-12-15: a launch held the machine-wide registry for its whole proof wait, so every other session's
+        # guarded bridge call (bench.Bridge verifies every 5 s) waited 13-20 s while its own game ran
+        self.settings()
+        held = {'now': False, 'slept_holding': 0, 'checks': 0}
+        @contextlib.contextmanager
+        def relock():
+            held['now'] = True
+            try: yield self.root/'registry'
+            finally: held['now'] = False
+        tries = iter([RuntimeError('not yet'), RuntimeError('not yet'), []])
+        def validate(spec, root):
+            held['checks'] += 1
+            self.assertTrue(held['now'], 'each proof check runs with the registry taken')
+            r = next(tries)
+            if isinstance(r, Exception): raise r
+            return r
+        def sleep(s):
+            if held['now']: held['slept_holding'] += 1
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',side_effect=validate), patch.object(target.time,'sleep',side_effect=sleep), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(self.spec, self.root/'registry', relock), {'launched': True})
+        self.assertEqual(held['checks'], 3)
+        self.assertEqual(held['slept_holding'], 0, 'the wait between checks must not hold the registry')
+        lease = json.loads((self.root/'registry'/(target.key(self.spec)+'.json')).read_text())
+        self.assertNotIn('proving_until', lease, 'a proven launch is no longer "starting"')
+
+    def test_a_copy_still_starting_refuses_a_second_launch(self):
+        # with the registry free during the proof wait, the running check can't see a game whose processes don't
+        # exist yet: the lease says it is starting
+        path = self.root/'registry'/(target.key(self.spec)+'.json')
+        path.write_text(json.dumps(dict(self.lease, proving_until=time.time() + 60)))
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(target,'processes',return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, 'still starting'): target.launch(self.spec, self.root/'registry')
+        path.write_text(json.dumps(dict(self.lease, proving_until=time.time() - 1)))   # an old, expired start: not in the way
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(self.spec, self.root/'registry'), {'launched': True})
+
+    def test_a_refused_launch_can_be_retried_at_once(self):
+        # the launcher retries an admission refusal: the failed launch must not leave the copy "starting"
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',side_effect=RuntimeError('not yet')), patch.object(target,'read_verdict',return_value=1), patch.object(target,'signal_owned'), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            with self.assertRaisesRegex(RuntimeError, 'admission broker refused'): target.launch(self.spec, self.root/'registry')
+        lease = json.loads((self.root/'registry'/(target.key(self.spec)+'.json')).read_text())
+        self.assertNotIn('proving_until', lease)
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(self.spec, self.root/'registry'), {'launched': True})
+
+    def test_operate_launch_releases_the_registry_after_the_dispatch(self):
+        taken = []
+        @contextlib.contextmanager
+        def registry():
+            taken.append('take')
+            try: yield self.root/'registry'
+            finally: taken.append('free')
+        with patch.object(target, 'identity', side_effect=lambda s: s), patch.object(target, 'registry', registry), \
+             patch.object(target, 'dispatch', side_effect=lambda spec, root: (self.assertEqual(taken, ['take']), {'x': 1})[1]), \
+             patch.object(target, 'prove', side_effect=lambda spec, started, relock: (self.assertEqual(taken, ['take', 'free']), self.assertIs(relock, registry), {'launched': True})[2]):
+            self.assertEqual(target.operate(self.spec, 'launch'), {'launched': True})
+
     def test_failed_dispatch_no_fallback(self):
         self.settings()
         with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(subprocess,'run',return_value=Mock(returncode=1,stdout='')) as run:
