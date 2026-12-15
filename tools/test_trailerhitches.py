@@ -10,6 +10,8 @@ import unittest
 from unittest.mock import patch
 from types import SimpleNamespace
 
+import sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # the tools under test, from any working folder
 import trailerhitches as hitch
 
 
