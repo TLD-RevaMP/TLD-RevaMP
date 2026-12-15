@@ -91,6 +91,16 @@ namespace TLDRevamp.Net
             _dialog.transform.SetAsLastSibling(); _dialog.SetActive(true);
         }
 
+        /// The question card's buttons as shown: label, shown, x (the bridge's `mods card`, tests).
+        internal static List<(string Label, bool Shown, float X)> CardButtons()
+        {
+            var list = new List<(string, bool, float)>();
+            if (_dialogYes == null) return list;
+            foreach (var btn in new[] { _dialogYes, _dialogNo, _dialogThird })
+                list.Add((btn.GetComponentInChildren<TextMeshProUGUI>(true).text, btn.gameObject.activeSelf, ((RectTransform)btn.transform).anchoredPosition.x));
+            return list;
+        }
+
         /// Labels, colours and places of the card's buttons: one centred, two at ±170, three side by side.
         private static void Choices(params (string Label, Color Colour)[] shown)
         {

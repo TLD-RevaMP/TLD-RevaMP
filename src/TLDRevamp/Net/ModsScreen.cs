@@ -167,7 +167,7 @@ namespace TLDRevamp.Net
         }
 
         /// A question on the list (StartupCheck opens it first; nothing is asked if it could not open).
-        private static void Ask(string question, Action yes, Action no = null)
+        internal static void Ask(string question, Action yes, Action no = null)
         {
             if (ListOpen) AskList(question, yes, no);
         }

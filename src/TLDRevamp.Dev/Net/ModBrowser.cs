@@ -77,8 +77,25 @@ namespace TLDRevamp.Net
             return "{\"ui\":" + Json.Str(sb.ToString()) + "}";
         }
 
+        internal static string CardAnswer = "";
+        static string Card()
+        {
+            var rows = new List<string>();
+            foreach (var (label, shown, x) in ModsScreen.CardButtons())
+                rows.Add("{\"label\":" + Json.Str(label) + ",\"shown\":" + (shown ? "true" : "false") + ",\"x\":" + x.ToString("F0", System.Globalization.CultureInfo.InvariantCulture) + "}");
+            return "{\"listOpen\":" + (ModsScreen.ListOpen ? "true" : "false") + ",\"question\":" + Json.Str(ModsScreen.Question ?? "") +
+                   ",\"answered\":" + Json.Str(CardAnswer) + ",\"buttons\":[" + string.Join(",", rows) + "]}";
+        }
+
         internal static string Bridge(string arg)
         {
+            // `mods needed demo` (tests): the required-mods screen for a made-up host that needs Head Unit
+            if (arg.Trim() == "needed demo")
+            {
+                var list = new ModsNeeded.List { Host = "Bridge test host" };
+                list.Mods.Add(new ModsNeeded.Entry { Id = "tldrevamp.headunit", Name = "Head Unit", Version = "0.4.0", Hash = new string('0', 64) });
+                return "{\"open\":" + (ModsScreen.OpenNeeded(list) ? "true" : "false") + "}";
+            }
             if (arg.Trim() == "needed" || arg.StartsWith("needed ", StringComparison.Ordinal)) return Needed(arg.Trim());
             var parts = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 2 && (parts[0] == "enable" || parts[0] == "disable" || parts[0] == "remove"))
@@ -87,6 +104,19 @@ namespace TLDRevamp.Net
                 return "{\"ok\":true}";
             }
             if (arg.Trim() == "check") { ModsScreen.CheckNow(); return "{\"ok\":true}"; }
+            // the question card, for tests: `mods ask yesno|three` raises one (the list's own Yes/No, or the updater's three
+            // buttons), `mods card` reports it, `mods answer <i>` presses button i
+            if (parts.Length == 2 && parts[0] == "ask")
+            {
+                if (!ModsScreen.ListOpen) ModsScreen.Open(null, false);
+                CardAnswer = "";
+                if (parts[1] == "yesno") ModsScreen.Ask("Bridge test: a Yes/No question?", () => CardAnswer = "yes", () => CardAnswer = "no");
+                else ModsScreen.AskChoice("Bridge test: three answers?", ("One", UnityEngine.Color.green, () => CardAnswer = "one"),
+                    ("Two", UnityEngine.Color.grey, () => CardAnswer = "two"), ("Three", UnityEngine.Color.red, () => CardAnswer = "three"));
+                return Card();
+            }
+            if (arg.Trim() == "card") return Card();
+            if (parts.Length == 2 && parts[0] == "answer") { ModsScreen.AnswerChoice(int.Parse(parts[1])); return Card(); }
             if (arg.Trim() == "open") { ModsScreen.Open(null); return "{\"open\":" + (ModsScreen.IsOpen ? "true" : "false") + "}"; }
             if (arg.Trim() == "close") { ModsScreen.Close(); return "{\"open\":false}"; }
             if (parts.Length == 2 && parts[0] == "settings" && parts[1].IndexOf('=') < 0 && parts[1] != "close")
