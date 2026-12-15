@@ -118,6 +118,7 @@ namespace TLDRevamp.Net
     static class WorldCheck { internal static void SetScenery(bool on) { } internal static void SetObjGen(bool on) { } }
     static class ModCatalog { internal static bool CheckAtStart; internal const string DefaultUrl = "https://example.invalid/mods.json";
         internal static BepInEx.Configuration.ConfigEntry<bool> ShowUnverified; internal static BepInEx.Configuration.ConfigEntry<string> Url; }
+    static class ModSyncHost { internal static BepInEx.Configuration.ConfigEntry<string> MirrorUrl; }
 }
 namespace TLDRevamp.VR.Native
 {
