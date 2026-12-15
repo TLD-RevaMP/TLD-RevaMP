@@ -235,6 +235,12 @@ static class TelemetryPrivacyTest
         foreach (string excluded in new[] { "screenshot.png", "LogOutput.log", "Player.log", "BepInEx.cfg" })
             File.WriteAllText(Path.Combine(directory, excluded), Private);
         SessionLog.Registries = () => "{\"rebase\":12000,\"underMap\":9000,\"underMapImportant\":40,\"lods\":300,\"lights\":880,\"grass\":5}";
+        // (the window hidden: two one-second frames in a row while not focused; the second is "held")
+        Call("RecordFrame", 106.5d, 16f, telemetry.Breakdown, default(TelemetryHooks.Events), new TrafficCount[256]);
+        UnityEngine.Application.isFocused = false;
+        Call("RecordFrame", 107d, 1000f, telemetry.Breakdown, default(TelemetryHooks.Events), new TrafficCount[256]);
+        Call("RecordFrame", 108d, 1000f, telemetry.Breakdown, default(TelemetryHooks.Events), new TrafficCount[256]);
+        UnityEngine.Application.isFocused = true;
         // (a frame in which a terrain tile and a building finished, with 40 objects made: one stacked frame in the next tick)
         Call("RecordFrame", 110d, 16f, telemetry.Breakdown, new TelemetryHooks.Events { Terrain = 1, Buildings = 1, Instantiated = 40, Destroyed = 3 }, new TrafficCount[256]);
         UnityEngine.Time.realtimeSinceStartupAsDouble = 112;
@@ -257,6 +263,10 @@ static class TelemetryPrivacyTest
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("buildSpawn").GetProperty("n").GetInt32() == 1 &&
             Math.Abs(l.GetProperty("buildSpawn").GetProperty("ms").GetDouble() - 250) < .01 && Math.Abs(l.GetProperty("buildSpawn").GetProperty("maxMs").GetDouble() - 250) < .01), "the tick has the interval's building spawns and their time");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.TryGetProperty("lists", out var lists) && lists.GetProperty("rebase").GetInt32() == 12000 && lists.GetProperty("grass").GetInt32() == 5), "the tick has the game's registry sizes the plugin supplies");
+        var hitchLines = playLines.Where(l => l.GetProperty("k").GetString() == "hitch").ToArray();
+        Check(hitchLines.Count(l => l.TryGetProperty("focused", out var focused) && !focused.GetBoolean()) == 2 && hitchLines.Count(l => l.TryGetProperty("held", out var held) && held.GetBoolean()) == 1 &&
+            hitchLines.Any(l => !l.TryGetProperty("focused", out _) && !l.TryGetProperty("held", out _)), "hitch lines mark frames out of focus, and the held ones among them; focused frames carry neither mark");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.TryGetProperty("unfocusedFrames", out var unfocused) && unfocused.GetInt32() == 2 && l.GetProperty("heldFrames").GetInt32() == 1), "the tick counts the frames out of focus and the held ones");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("work").GetProperty("stackedFrames").GetInt32() == 1 &&
             l.GetProperty("work").GetProperty("terrain").GetInt32() == 1 && l.GetProperty("work").GetProperty("buildings").GetInt32() == 1 &&
             l.GetProperty("work").GetProperty("maxInstantiated").GetInt32() == 40 && l.GetProperty("work").GetProperty("destroyed").GetInt32() == 3), "the tick sums the interval's streaming work and its stacked frames");

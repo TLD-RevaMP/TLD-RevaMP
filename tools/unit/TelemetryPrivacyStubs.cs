@@ -76,7 +76,7 @@ namespace UnityEngine
     enum LogType { Warning, Error, Exception, Assert }
     static class Application
     {
-        internal static bool isFocused => true;
+        internal static bool isFocused = true;
         internal static int targetFrameRate => 60;
         internal static string unityVersion => "2021.3";
         internal static event Action<string, string, LogType> logMessageReceivedThreaded;

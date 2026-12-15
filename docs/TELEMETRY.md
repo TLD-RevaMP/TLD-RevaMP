@@ -54,11 +54,11 @@ renames notes by `sid`, `momentSt` and origin. The legacy transfer sender-name s
 | Head `settings` | `width`, `height`, `fullscreen`, `quality`, `vsync`, `targetFps`, optional `viewDistance`, `revamp` | Keep: quality index and numeric live RevaMP `key:value` entries. Remove runtime quality-name text. |
 | Head `hw` | `cpu`, `cores`, `ramMB`, `gpu`, `vramMB`, `os` | Keep: cleaned CPU/GPU models, capacity/counts, OS family/major (`Windows 10`, `Linux`, `macOS`, or unknown). Remove full OS/build/kernel description. |
 | Head `telemetry` | `scriptTimers`, `timerAlloc`, `timerColumns`, `coarseTimers`, `coarseCallLimit`, `spawnMethods`, `spawnSkipped`, `physicsAllOwned`, `allocCounter` | Keep: numeric/boolean recorder configuration. |
-| Play `tick` | `p50ms`, `p95ms`, `p99ms`, `maxms`, `frames`, `hitches50`, `hitchesDropped`, `longHitchesDropped`, `gc0/1/2`, `allocKBps`, `managedMB`, `unityAllocMB`, `unityReservedMB`, `pos`, `speedKmh`, `driving`, `physics` (`steps`, `maxPerFrame`, `frames4Plus`), `work` (`terrain`, `roads`, `scenery`, `buildings`, `stackedFrames`, `instantiated`, `destroyed`, `activated`, `maxInstantiated`, `maxDestroyed`), `buildSpawn` (`n`, `ms`, `maxMs`), `lists` (`rebase`, `underMap`, `underMapImportant`, `lods`, `lights`, `grass`), `physicsAllOwned`, `physicsSkipped`, `selfMs`, `selfAllocBytesPerFrame`, `handoffs` | Keep: measurements, global game position and scope/counter information. |
+| Play `tick` | `p50ms`, `p95ms`, `p99ms`, `maxms`, `frames`, `hitches50`, `hitchesDropped`, `longHitchesDropped`, `gc0/1/2`, `allocKBps`, `managedMB`, `unityAllocMB`, `unityReservedMB`, `pos`, `speedKmh`, `driving`, `physics` (`steps`, `maxPerFrame`, `frames4Plus`), `work` (`terrain`, `roads`, `scenery`, `buildings`, `stackedFrames`, `instantiated`, `destroyed`, `activated`, `maxInstantiated`, `maxDestroyed`), `buildSpawn` (`n`, `ms`, `maxMs`), `lists` (`rebase`, `underMap`, `underMapImportant`, `lods`, `lights`, `grass`), optional `unfocusedFrames`, `heldFrames`, `physicsAllOwned`, `physicsSkipped`, `selfMs`, `selfAllocBytesPerFrame`, `handoffs` | Keep: measurements, global game position and scope/counter information. |
 | Tick/hitch `gen`, `genDone`, `counts` | `terrain`, `roads`, `buildings`, `buildingsDeferred`, `scenery`, `items`, `sampleAgeS`; completed terrain/roads/scenery/buildings; `items`, `carsNearby`, `awakeRigidbodies` | Keep: numeric backlog/completion/object counts. |
 | Tick/hitch performance | `bound.cpu/gpu`; `frame.busyMs/mainThreadMs/renderThreadMs/gpuMs`; `render.drawCalls/batches/setPass/trianglesK/shadowCasters`; `scripts.frames/totalMsPerFrame/top` with `m`, `msPerFrame`, `callsPerFrame`, `maxMs`, optional `kbPerS`; `loop.frames/top` with `p`, `msPerFrame`; hitch method/phase-to-ms dictionaries | Keep: numeric measurements and compiled method/phase labels. |
 | Tick multiplayer | `network`, `net`, `mp`, `ai`, `combat`, `fixes` | Keep: traffic described below, filtered `net stats`, `mp.remotePlayers/statesIn/statesSent/stale/spawned/ownerChanges`, filtered AI/combat counters (bridge table below), numeric `FixType.Field` deltas. Remove transport summary/rejection/event strings. |
-| Play `hitch` | `ms`, `phases`, `gc`, `rebase`, `stream`, `saving`, `loading`, `gen`, `genDone`, `speedKmh`, `physicsSteps`, optional `buildMs`, `gpuBound`, `frame`, `render`, optional `scripts`, `loop`, `long`, `longFailed` | Keep: frame measurements and flags; `phases` uses compiled marker labels. |
+| Play `hitch` | `ms`, `phases`, `gc`, `rebase`, `stream`, `saving`, `loading`, `gen`, `genDone`, `speedKmh`, `physicsSteps`, optional `focused`, `held`, `buildMs`, `gpuBound`, `frame`, `render`, optional `scripts`, `loop`, `long`, `longFailed` | Keep: frame measurements and flags; `phases` uses compiled marker labels. |
 | Hitch `scene` | `rigidbodies`, `rigidbodiesDynamic`, `rigidbodiesAwake`, `renderers`, `renderersVisible`, `lights`, `shadowLights`, `particleSystems`, `particleSystemsPlaying`, `cars`, `carCopies`, `scanMs`, `sampleSt`, `ageS` | Keep: numeric scene counts and sample cost/age. |
 | Play `load`, `save` | Load `kind`, `stage`, `firstUsableS`, optional `connectS`, `worldDataS`, `firstStateS`; save `ms`, `auto`, optional `bytes` | Keep: fixed milestone labels, durations and sizes. Never the save path/name. |
 | Play `mark` | `note`, `by`, `origin`, `marksFolder` | Keep: full cleaned note (500 characters), anonymous origin index, `me`/`host`/`player`, relative session folder. |
@@ -196,12 +196,22 @@ line, flushed per line. Kinds (`k`):
   `lists`: the lengths of the game's global lists that every destroyed object is searched in (the floating-origin
   list, the two under-the-map lists, LOD groups, street lights, grass): unloading costs more the longer they are.
   Six field reads a tick, no scan; -1 for a list the game has not made.
+  `unfocusedFrames`, `heldFrames` (only when the game was out of focus in the interval): frames while the game was
+  not the focused window, and those of them the window system held back (see `held` under hitch).
 - `"hitch"`: one per frame over 50 ms (at most 2 per second; further ones counted in the next tick's `hitchesDropped`):
   `ms`, `phases` (that frame's FrameBreakdown phases in ms, non-zero only), `gc` (gen0/1/2 GC evidence that frame),
   `rebase` (bool: the floating-origin shift ran this frame), `saving` (bool), `loading` (bool), `stream` (the game's
   item streaming pass ran: bool), `gen` (backlog at that frame), `genDone` (terrain tiles / road batches / scenery
-  chunks / buildings finished this frame), `speedKmh`, `physicsSteps` (physics steps run in this frame), `buildMs` (only when a building spawned in this frame: the ms inside the game's spawn call), `gpuBound`, `frame`, `render`, `scene`, and with the script
+  chunks / buildings finished this frame), `speedKmh`, `physicsSteps` (physics steps run in this frame), `buildMs` (only when a building spawned in this frame: the ms inside the game's spawn call),
+  `focused` (only `false`: the game was not the focused window), `held` (only `true`, see below), `gpuBound`, `frame`, `render`, `scene`, and with the script
   timers `scripts` and `loop` (see Performance telemetry).
+  **Frames of a hidden window are not hitches.** A hidden game window is shown once a second by the window system
+  (seen on Linux: frames of about 1000 ms, all of it `TimeUpdate.WaitForLastPresentationAndUpdateTime` in `loop`, with
+  the scene's full draw calls): one 55-minute play log held 1,337 of them. A hitch with `held: true` is such a frame:
+  the game was out of focus and this frame and the one before both took half a second or more. Leave held hitches out
+  when counting stutter; the first frame after the window is hidden is not marked. `focused: false` alone says only
+  that the game was not the focused window (test runs are, all the time): such a frame can still be a real hitch.
+  Logs from before these marks: leave out hitches of 950-1100 ms whose `loop` or `phases` show nothing but waiting.
 - `"load"`: world load milestones from pressing Start/Load or joining: `kind` (new, load, join), `firstUsableS`,
   and for a join the client's stages (connect, world data, first state) when known.
 - `"save"`: each save: `ms` (duration of the game's save), `auto` (bool), `bytes` if known.
