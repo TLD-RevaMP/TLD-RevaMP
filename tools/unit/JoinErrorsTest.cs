@@ -17,6 +17,7 @@ static class P {
   }
   static int Main(string[] args) {
     if (args.Length > 0 && args[0] == "--doc") { Console.Write(Doc()); return 0; }
+    if (args.Length > 0 && args[0] == "--codes") { Console.Write("[\"" + string.Join("\",\"", JoinErrors.All) + "\"]"); return 0; }   // tools/joinerrors.py
     // every code: a title, what happened, a full stop, its own code; no jargon in the main text; titles short
     foreach (var code in JoinErrors.All) {
       var e = JoinErrors.Make(code, A("host", "0.69.6", "you", "0.69.5", "hostName", "client 1", "name", "client 2", "max", "16", "address", "203.0.113.5:27070", "mod", "Some Landscape", "command", "download_depot 1 2 3", "details", "Steam end reason 5003: x"));
@@ -117,6 +118,11 @@ static class P {
     var r7 = new NetReader(); r7.Buf = w7.Buf; r7.Pos = 0; r7.End = w7.Len;
     Check("wire: long details clipped", JoinErrors.Read(r7, "").Details.Length == JoinErrors.MaxArgText);
 
+    // the mod download prompt's header (mod sync)
+    var mh = JoinErrors.ModsHeader("client 1", 3);
+    Check("mods header: host and count", mh.Code == JoinErrors.Mods && mh.What.StartsWith("client 1 plays with 3 mods you don't have"));
+    Check("mods header: one mod", JoinErrors.ModsHeader("client 1", 1).What.Contains("1 mod you don't"));
+    Check("mods header: no count, the general text", JoinErrors.ModsHeader("client 1", 0).What.Contains("yours differ"));
     // misc
     Check("port of an address", JoinErrors.PortOf("1.2.3.4:27111") == "27111" && JoinErrors.PortOf("1.2.3.4") == "" && JoinErrors.PortOf("[::1]:5") == "5");
     Check("a kick's own words", JoinErrors.Make(JoinErrors.Kicked, A("reason", "spawning cars")).What.Contains("spawning cars"));

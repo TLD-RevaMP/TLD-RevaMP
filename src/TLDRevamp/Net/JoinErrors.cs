@@ -159,13 +159,18 @@ namespace TLDRevamp.Net
                     e.HostLine = name + " couldn't join: their Steam account is already in the game.";
                     break;
                 case Mods:
+                {
+                    int.TryParse(e.Arg("count"), out int count);
                     e.Title = "Mods don't match";
-                    e.What = hostName + " plays with mods that everyone in the game must have in the same version, and yours differ.";
+                    e.What = count > 0
+                        ? hostName + " plays with " + count + (count == 1 ? " mod" : " mods") + " you don't have in the same version. Everyone in the game needs the same ones."
+                        : hostName + " plays with mods that everyone in the game must have in the same version, and yours differ.";
                     e.Fix = "Install, update or remove the mods listed under Details (the Mods screen installs listed ones), then join again.";
                     e.Remedy = Remedy.Mods;
                     e.HostLine = name + " couldn't join: their mods differ from yours.";
                     e.Details = details;
                     break;
+                }
                 case LoaderMods:
                     e.Title = "TLD Loader mods don't match";
                     e.What = "The mods in your BepInEx/TLDLoaderMods folder differ from the host's. Their items only work when everyone has the same ones.";
@@ -314,6 +319,11 @@ namespace TLDRevamp.Net
         }
 
         // ---- how the failures are found
+
+        /// The mod download prompt's header and intro (the mod-sync prompt, MP-MODS): host's name and how many mods the
+        /// joiner lacks or has in another version. The prompt's own rows keep their words (ModSync.Words).
+        public static JoinError ModsHeader(string host, int count, string details = null) =>
+            Make(JoinErrors.Mods, new Dictionary<string, string> { ["hostName"] = host ?? "", ["count"] = count.ToString(CultureInfo.InvariantCulture), ["details"] = details ?? "" });
 
         /// The host's Hello check (JoinChecks.HelloRefusal's order): the version first, then the protocol, then a
         /// message it couldn't read. Null: no refusal here.

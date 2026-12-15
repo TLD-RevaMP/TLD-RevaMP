@@ -473,7 +473,7 @@ namespace TLDRevamp.Net
             var c = Mp.Client;
             return "{\"inGame\":" + (InGame ? "true" : "false") + ",\"players\":[" + string.Join(",", rows) + "],\"lines\":[" + string.Join(",", lines) + "]" +
                    ",\"shown\":" + ChatShown + ",\"endReason\":" + Json.Str(EndReason) + ",\"endCode\":" + EndCode +
-                   ",\"error\":" + Json.Str(LastError?.Code) + ",\"errorTitle\":" + Json.Str(LastError?.Title) + ",\"errorShown\":" + (LastError != null && PendingError == null ? "true" : "false") +
+                   ",\"joinError\":" + Json.Str(LastError?.Code) + ",\"joinErrorTitle\":" + Json.Str(LastError?.Title) + ",\"joinErrorShown\":" + (LastError != null && PendingError == null ? "true" : "false") +
                    ",\"password\":" + (Mp.Server != null ? (Mp.Server.Password.Length > 0 ? "true" : "false") : "null") +
                    ",\"relayed\":" + (Mp.Server != null ? Mp.Server.ChatRelayed : 0) + ",\"dropped\":" + (Mp.Server != null ? Mp.Server.ChatDropped : 0) +
                    ",\"reject\":" + Json.Str(c != null ? c.RejectReason : null) + ",\"rejectCode\":" + (c != null ? c.RejectCode : 0) + ",\"presence\":" + Json.Str(_presence) + "}";

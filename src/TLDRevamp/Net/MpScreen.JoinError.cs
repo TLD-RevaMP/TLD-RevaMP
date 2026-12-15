@@ -43,13 +43,14 @@ namespace TLDRevamp.Net
             _errHeader = ErrText("Header", 24f, TextAlignmentOptions.Center, -30f, 36f); _errHeader.color = Muted;
             _errTitle = ErrText("Title", 44f, TextAlignmentOptions.Center, -64f, 64f);
             _errTitle.enableAutoSizing = true; _errTitle.fontSizeMin = 28f; _errTitle.fontSizeMax = 44f; _errTitle.enableWordWrapping = false;
-            _errWhat = ErrText("What", 27f, TextAlignmentOptions.TopLeft, -146f, 150f);
-            _errFixHead = ErrText("FixHead", 24f, TextAlignmentOptions.TopLeft, -306f, 34f); _errFixHead.color = Accent; _errFixHead.text = "What you can do";
-            _errFix = ErrText("Fix", 27f, TextAlignmentOptions.TopLeft, -344f, 190f);
+            _errWhat = ErrText("What", 27f, TextAlignmentOptions.TopLeft, -138f, 100f);   // between the band and the card's first ruled line
+            // just under that line: a line through the text read as crossed out
+            _errFixHead = ErrText("FixHead", 24f, TextAlignmentOptions.TopLeft, -252f, 34f); _errFixHead.color = Accent; _errFixHead.text = "What you can do";
+            _errFix = ErrText("Fix", 27f, TextAlignmentOptions.TopLeft, -288f, 180f);
             foreach (var x in new[] { _errWhat, _errFix }) { x.enableAutoSizing = true; x.fontSizeMin = 18f; x.fontSizeMax = 27f; }
             _errDetails = ErrText("Details", 19f, TextAlignmentOptions.TopLeft, -146f, 390f);
             _errDetails.enableAutoSizing = true; _errDetails.fontSizeMin = 12f; _errDetails.fontSizeMax = 20f;
-            _errCode = ErrText("Code", 20f, TextAlignmentOptions.Center, -548f, 34f);
+            _errCode = ErrText("Code", 20f, TextAlignmentOptions.Center, -604f, 34f);   // on the blue band, above the buttons
             _errCode.color = new Color32(0xFF, 0xF6, 0xDC, 0xFF);   // on the card's blue band, as the settings note
 
             _errDetailsButton = ErrButton("Details", () => { _errShowDetails = !_errShowDetails; RefreshJoinError(); });
@@ -154,6 +155,16 @@ namespace TLDRevamp.Net
             catch (Exception ex) { Plugin.Log.LogWarning("join error copy: " + ex.Message); }
         }
 
+        /// The panel's texts that don't fit (cut off with "…"), for the tests: "" when all fit.
+        private static string Overflowing()
+        {
+            if (_errPanel == null || !_errPanel.activeSelf) return "";
+            var names = new System.Collections.Generic.List<string>();
+            foreach (var x in new[] { _errTitle, _errWhat, _errFix, _errDetails, _errCode })
+                if (x != null && x.gameObject.activeSelf) { x.ForceMeshUpdate(); if (x.isTextOverflowing) names.Add(x.name.Replace("TLDRevampJoinError", "")); }
+            return string.Join(",", names);
+        }
+
         /// Test (bridge `mp error [details|ok|copy]`): the panel's state, or press its buttons.
         public static string JoinErrorProbe(string action)
         {
@@ -164,6 +175,7 @@ namespace TLDRevamp.Net
             return "{\"open\":" + (e != null ? "true" : "false") + ",\"code\":" + Json.Str(e?.Code) + ",\"title\":" + Json.Str(e?.Title) +
                    ",\"what\":" + Json.Str(e?.What) + ",\"fix\":" + Json.Str(e?.Fix) + ",\"details\":" + (_errShowDetails ? "true" : "false") +
                    ",\"extra\":" + Json.Str(_errExtra != null && _errExtra.gameObject.activeSelf ? _errExtra.GetComponentInChildren<TextMeshProUGUI>(true)?.text : null) +
+                   ",\"overflow\":" + Json.Str(Overflowing()) +
                    ",\"pending\":" + Json.Str(Session.PendingError?.Code) + ",\"screen\":" + (IsOpen ? "true" : "false") + "}";
         }
     }
