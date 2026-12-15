@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import unittest
 
 ROOT = Path(__file__).resolve().parent
 CORE_SOURCE = (ROOT / 'tld_admit_core.c').read_text()
@@ -243,6 +244,15 @@ def main():
         print('killed mutation: private runtime writes live state', flush=True)
 
     print(f'{len(MUTATIONS) + 2} safety mutations detected')
+
+
+class SafetyMutations(unittest.TestCase):
+    """The same run under `python3 -m unittest` (as a script it found no tests there and reported 0 run)."""
+
+    def test_every_safety_mutation_is_detected(self):
+        if shutil.which(os.environ.get('CC', 'cc')) is None:
+            self.skipTest('no C compiler (cc, or $CC): the broker variants cannot be built')
+        main()   # every check is an assert: a surviving mutation or a broken baseline raises here
 
 
 if __name__ == '__main__':
