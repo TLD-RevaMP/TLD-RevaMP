@@ -365,7 +365,17 @@ namespace TLDRevamp
         /// The Mods list's Settings button on TLD Revamp's own row (2026-12-14, Volkan: RevaMP's settings belong in one
         /// place): the game's Settings, on the Revamp tab, at its Mods page. The menu showing (main or pause menu) has a
         /// Settings button; a click on it opens the game's settings as the player's own would. False: none showing.
-        internal static bool OpenModsPage()
+        /// A section is shown unless its header row hides it (RevampSettings.Entry.Visible: Updates, while updates are off).
+        static bool SectionShown(string label)
+        {
+            var h = RevampSettings.Entries.Find(e => e.Kind == RevampSettings.Kind.Header && e.Label == label);
+            return h == null || h.Visible == null || h.Visible();
+        }
+
+        internal static bool OpenModsPage() => OpenPage("Mods");
+
+        /// Settings > Revamp > <paramref name="section"/> (the Mods list's Settings button; the bridge, for tests).
+        internal static bool OpenPage(string section)
         {
             Button settingsButton = null;
             foreach (var b in Object.FindObjectsOfType<Button>())
@@ -375,7 +385,7 @@ namespace TLDRevamp
             var s = settingsscript.s;
             if (s == null) return false;
             s.PressedTab(TabIndex);
-            if (Uis.TryGetValue(s, out var ui) && ui.Tab != null && ui.SectionButtons.Exists(kv => kv.Key == "Mods")) ShowPage(ui, "Mods");
+            if (Uis.TryGetValue(s, out var ui) && ui.Tab != null && ui.SectionButtons.Exists(kv => kv.Key == section)) ShowPage(ui, section);
             return true;
         }
 
@@ -400,7 +410,7 @@ namespace TLDRevamp
             foreach (var kv in ui.SectionButtons)
             {
                 if (kv.Value == null) continue;
-                bool show = main;
+                bool show = main && SectionShown(kv.Key);
                 if (kv.Value.activeSelf != show) kv.Value.SetActive(show);
                 if (!show) continue;
                 Place(kv.Value, (n % 2) * 460f, y - (n / 2) * 100f, 440f, 80f);

@@ -32,6 +32,11 @@ namespace TLDRevamp.Updater
         static string _offerSig;
         static bool _offerFromFile, _asked, _menuSeen, _busy;
         static string _notice, _done;
+        /// a host refused this game for an older version and plays this newer one (JoinRefused)
+        static string _hostWants;
+        /// this version was withdrawn and the one before it is kept: the question offers to go back
+        static UpdateSwap.Previous _withdrawn;
+        static DateTime _lastCheck;
         static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         internal static void Awake(ConfigFile cfg)
@@ -54,8 +59,84 @@ namespace TLDRevamp.Updater
                 string notice = Path.Combine(_upd, "notice.txt");
                 if (File.Exists(notice)) { _notice = File.ReadAllText(notice).Trim(); File.Delete(notice); }
                 Status = "waiting for the main menu";
+                // a dedicated server never shows the main menu or asks: it checks now and only says so in its log
+                if (DedicatedServer.Enabled) Check();
             }
             catch (Exception e) { Status = "error: " + e.Message; Plugin.Log.LogWarning("updates: " + e); }
+        }
+
+        /// The host refused the join (Mp.MessageReject). When it plays a newer RevaMP, read the manifest again and ask about
+        /// that version (even if it was skipped), in place of the multiplayer screen. An older host: nothing to install here.
+        internal static void JoinRefused(string reason)
+        {
+            try { HostNeeds(JoinChecks.HostVersionOfRefusal(reason)); }
+            catch (Exception e) { Plugin.Log.LogWarning("updates: " + e.Message); }
+        }
+
+        /// A host plays RevaMP <paramref name="host"/> (the bridge calls this directly in tools/updater_test.py).
+        internal static void HostNeeds(string host)
+        {
+            try
+            {
+                if (_upd == null || Enabled == null || !Enabled.Value || DedicatedServer.Enabled) return;
+                if (host == null || !UpdateManifest.Newer(host, Plugin.Version)) return;
+                _hostWants = host; _asked = false;
+                Plugin.Log.LogInfo("updates: the host plays RevaMP " + host + ": checking for it");
+                if (!_busy) Check();
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("updates: " + e.Message); }
+        }
+
+        static void RequestGoBack(bool on)
+        {
+            try { UpdateSwap.RequestGoBack(BepInEx.Paths.GameRootPath, on); Status = on ? "going back at the next start" : "staying on " + Plugin.Version; }
+            catch (Exception e) { Status = "go back: " + e.Message; }
+        }
+
+        static bool On() => Enabled != null && Enabled.Value;
+
+        /// Settings > Revamp > Updates (RevampSettings): shown only while updates are on ([Updates] Enabled in
+        /// tldrevamp.core.cfg; off for players until the first updater release).
+        internal static void SettingsRows()
+        {
+            var rows = RevampSettings.Entries;
+            RevampSettings.Header("Updates", "RevaMP's own updates. The game checks once the main menu shows and always asks before " +
+                "anything is downloaded; a new version installs the next time you start the game, and the one before it is kept.");
+            rows[rows.Count - 1].Visible = On;
+            RevampSettings.ConfigToggle("updatesEnabled", "Check for RevaMP updates", 0, () => Enabled,
+                "When the main menu shows, read which RevaMP release is the newest (from GitHub, signed by a RevaMP maintainer) and " +
+                "ask whether to install it: Update, Later or Skip this version. Nothing is sent but the request itself.\n\n" +
+                "Off: no checks. You can still install a release by hand.");
+            rows[rows.Count - 1].Visible = On;
+            rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Check for an update now", Visible = On,
+                Help = "Read the newest release now. When there is one, the question shows on the main menu.",
+                Text = () => _busy ? "Downloading" : Status.StartsWith("checking") ? "Checking"
+                    : Status.StartsWith("offer") || Status.StartsWith("asked") ? (_offer != null ? _offer.Newest.Version + " available" : "Available")
+                    : Status.StartsWith("skipped ") ? Status.Substring(8) + " skipped"
+                    : Status.StartsWith("staged ") ? Status.Substring(7) + " at next start"
+                    : Status.StartsWith("withdrawn") ? "This version was withdrawn"
+                    : _lastCheck == default ? "Check now" : "Up to date, " + _lastCheck.ToString("HH:mm"),
+                Click = () => { if (!_busy && _upd != null) { _asked = false; Check(); } } });
+            rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Go back to the previous version",
+                Help = "Put the RevaMP version you had before the last update back, the next time you start the game. The version " +
+                    "you leave won't be offered again. Not possible when the update changed the save format.",
+                Visible = () => On() && CanGoBack() != null,
+                Text = () => UpdateSwap.GoBackRequested(BepInEx.Paths.GameRootPath) ? "At next start (undo)" : "Go back to " + (CanGoBack()?.Version ?? ""),
+                Click = () => RequestGoBack(!UpdateSwap.GoBackRequested(BepInEx.Paths.GameRootPath)) });
+            rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Skipped versions",
+                Help = "Versions you skipped (or that didn't start and were put back). Un-skip: they are offered again at the next check.",
+                Visible = () => On() && _upd != null && UpdateSwap.ReadState(_upd).Skipped.Count > 0,
+                Text = () => "Un-skip " + string.Join(", ", UpdateSwap.ReadState(_upd).Skipped),
+                Click = () => { var st = UpdateSwap.ReadState(_upd); st.Skipped.Clear(); UpdateSwap.WriteState(_upd, st); Status = "skips cleared"; } });
+        }
+
+        /// The kept previous version when going back is possible now, or null.
+        static UpdateSwap.Previous CanGoBack()
+        {
+            if (_upd == null) return null;
+            var p = UpdateSwap.ReadPrevious(_upd);
+            return p != null && !p.SavesChanged && p.Replacement == Plugin.Version && UpdateSwap.ReadTrial(_upd) == null &&
+                   !Directory.Exists(Path.Combine(_upd, "staged")) ? p : null;
         }
 
         /// For the bridge: read the manifest again now (a second request in the same run, for timings).
@@ -98,9 +179,28 @@ namespace TLDRevamp.Updater
                 var state = UpdateSwap.ReadState(_upd);
                 if (m.Seq < state.Seq) { Status = "an older manifest than one seen before: ignored"; yield break; }
                 if (m.Seq > state.Seq) { state.Seq = m.Seq; UpdateSwap.WriteState(_upd, state); }
+                _lastCheck = DateTime.Now;
                 string v = m.Newest.Version;
-                if (!UpdateManifest.Newer(v, Plugin.Version)) { Status = "up to date (" + Plugin.Version + ", newest " + v + ")"; yield break; }
-                if (state.Skipped.Contains(v)) { Status = "skipped " + v; yield break; }
+                bool newer = UpdateManifest.Newer(v, Plugin.Version) && !m.Withdrawn.Contains(v);
+                if (DedicatedServer.Enabled)
+                {
+                    Status = newer ? "server: RevaMP " + v + " is available" : "server: up to date";
+                    if (newer) Plugin.Log.LogWarning("updates: RevaMP " + v + " is available (this server runs " + Plugin.Version +
+                        "). A dedicated server is not updated by itself: install the release by hand. Players on " + v + " can't join until then.");
+                    yield break;
+                }
+                if (!newer && m.Withdrawn.Contains(Plugin.Version))
+                {
+                    var prev = UpdateSwap.ReadPrevious(_upd);
+                    bool canGoBack = prev != null && !prev.SavesChanged && prev.Replacement == Plugin.Version && !UpdateSwap.GoBackRequested(BepInEx.Paths.GameRootPath);
+                    if (canGoBack) _withdrawn = prev;
+                    Status = "withdrawn " + Plugin.Version + (canGoBack ? ": asking to go back" : ": no previous version kept");
+                    Plugin.Log.LogWarning("updates: RevaMP " + Plugin.Version + " was withdrawn by its maintainers");
+                    yield break;
+                }
+                if (!newer) { Status = "up to date (" + Plugin.Version + ", newest " + v + ")"; yield break; }
+                // a version the host needs is asked about even when it was skipped: the player wants to join
+                if (state.Skipped.Contains(v) && v != _hostWants) { Status = "skipped " + v; yield break; }
                 if (UpdateSwap.ReadTrial(_upd) != null || Directory.Exists(Path.Combine(_upd, "staged"))) { Status = "an update is already waiting for the next start"; yield break; }
                 _offer = m; _offerJson = json; _offerSig = sigHex; _offerFromFile = file;
                 Status = "offer " + v;
@@ -122,16 +222,30 @@ namespace TLDRevamp.Updater
                 if (!DedicatedServer.Enabled) Check();
             }
             if (DedicatedServer.Enabled) return;
+            // a refused join to a newer host: the question replaces the multiplayer screen, which only shows the refusal
+            if (_offer != null && !_asked && _offer.Newest.Version == _hostWants && MpScreen.IsOpen) MpScreen.Close();
             if (_notice != null) { if (ModsScreen.AskOverMenu(_notice, ("OK", Grey, null))) _notice = null; return; }
             if (_done != null) { if (ModsScreen.AskOverMenu(_done, ("Quit now", Orange, Application.Quit), ("OK", Grey, null))) _done = null; return; }
+            if (_withdrawn != null && !_busy)
+            {
+                var p = _withdrawn;
+                string to = p.Version.Length > 0 ? "RevaMP " + p.Version : "the previous version";
+                if (ModsScreen.AskOverMenu("RevaMP " + Plugin.Version + " was withdrawn by its maintainers. Go back to " + to + "? It happens the next time you start the game.",
+                        ("Go back", Orange, () => { RequestGoBack(true); _done = "RevaMP goes back to " + to + " the next time you start the game."; }), ("Later", Grey, null)))
+                    _withdrawn = null;
+                return;
+            }
             if (_offer == null || _asked || _busy) return;
             var r = _offer.Newest;
             string notes = string.IsNullOrEmpty(r.Notes) ? "" : "\n" + r.Notes.Trim() + "\n";
             string saves = r.SavesChanged ? "\nIt changes the save format: going back to " + Plugin.Version + " afterwards won't work." : "";
-            string q = "RevaMP " + r.Version + " is available (you have " + Plugin.Version + ")." + notes + saves +
+            bool forHost = r.Version == _hostWants;
+            string q = (forHost ? "The host plays RevaMP " + r.Version + "; you have " + Plugin.Version + ". Update to join?"
+                                : "RevaMP " + r.Version + " is available (you have " + Plugin.Version + ").") + notes + saves +
                        "\nUpdate downloads it now; it installs the next time you start the game.";
-            if (ModsScreen.AskOverMenu(q, ("Update", Green, StartDownload), ("Later", Grey, Later), ("Skip this version", Orange, Skip)))
-            { _asked = true; Status = "asked " + r.Version; }
+            bool shown = forHost ? ModsScreen.AskOverMenu(q, ("Update", Green, StartDownload), ("Later", Grey, Later))
+                                 : ModsScreen.AskOverMenu(q, ("Update", Green, StartDownload), ("Later", Grey, Later), ("Skip this version", Orange, Skip));
+            if (shown) { _asked = true; Status = "asked " + r.Version + (forHost ? " (for the host)" : ""); }
         }
 
         static readonly Color Green = new Color32(0x4F, 0xB8, 0x1E, 0xFF), Grey = new Color32(0x82, 0x82, 0x82, 0xFF), Orange = new Color32(0xFF, 0x64, 0x00, 0xFF);
@@ -189,6 +303,7 @@ namespace TLDRevamp.Updater
                     Directory.CreateDirectory(Path.GetDirectoryName(to));
                     File.WriteAllBytes(to, bytes);
                 }
+            File.WriteAllText(Path.Combine(part, "from.txt"), Plugin.Version);   // the version Go back returns to
             File.WriteAllBytes(Path.Combine(part, "update.json"), _offerJson);
             File.WriteAllText(Path.Combine(part, "update.json.sig"), _offerSig);
             if (Directory.Exists(staged)) Directory.Delete(staged, true);

@@ -428,6 +428,7 @@ namespace TLDRevamp
                     "RevaMP's own catalog on GitHub.",
                 GetText = () => Net.ModCatalog.Url != null ? Net.ModCatalog.Url.Value : Net.ModCatalog.DefaultUrl,
                 SetText = text => { if (Net.ModCatalog.Url != null) Net.ModCatalog.Url.Value = CatalogAddressTyped(text); } });
+            Updater.UpdateCheck.SettingsRows();   // Updates: shown only while [Updates] Enabled is on
             Header("Debugging", "Performance measurements and player bug reports.");
             Toggle("overlay", "Performance overlay", 1,
                 "The small FPS graph in the top left corner (also Page Up).",

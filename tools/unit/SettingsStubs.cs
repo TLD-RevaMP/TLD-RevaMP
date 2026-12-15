@@ -142,3 +142,6 @@ namespace TLDRevamp.Replay
         internal static string End(string reason) { Active = false; return ""; }
     }
 }
+
+// Settings > Revamp > Updates comes from the updater (src/TLDRevamp/Updater/UpdateCheck.cs); these tests don't build it
+namespace TLDRevamp.Updater { static class UpdateCheck { internal static void SettingsRows() { } } }

@@ -1291,6 +1291,7 @@ namespace TLDRevamp.Net
         private void MessageReject(NetReader r)
         {
             RejectReason = r.Str(); RejectCode = r.Remaining > 0 ? r.U8() : Protocol.RejectOther;
+            Updater.UpdateCheck.JoinRefused(RejectReason);   // a newer host: offer that release (when updates are on)
         }
 
         private void MessageChat(NetReader r)
