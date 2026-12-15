@@ -15,6 +15,9 @@ the main menu), E 0.69.8 (good). The manifest and zips are files (file:// URLs);
   8  B: nothing asked (E skipped); an older manifest and one signed by another key are ignored
   9  HTTPS timings: the manifest URL pointed at raw.githubusercontent.com, read twice in one run, then another host
   10 HTTPS timing: the first request of a run made from the main menu instead of while the game loads
+  11 a newer host's refusal (0.69.9) offers that version over the multiplayer screen: Update
+  12 F 0.69.9 in place; the manifest now withdraws 0.69.9: Go back
+  13 back on 0.69.6 (the trial passed and the go-back ran in the same start), told so; 0.69.9 skipped; Settings > Revamp > Updates
 The copy gets its original DLLs and settings back at the end.
 """
 import argparse, datetime, hashlib, json, pathlib, re, shutil, subprocess, sys, time, zipfile
@@ -104,10 +107,11 @@ def main():
     updatesign.main(["keygen", str(other)])
     updatesign.main(["keygen", str(key)])
     pub = updatesign.public_key(bytes.fromhex(key.read_text().strip())).hex()
-    print("building A 0.69.5, B 0.69.6, C 0.69.7, E 0.69.8 with the test key", flush=True)
+    print("building A 0.69.5, B 0.69.6, C 0.69.7, E 0.69.8, F 0.69.9 with the test key", flush=True)
     A = build(work, "a", "0.69.5", pub); B = build(work, "b", "0.69.6", pub)
-    C = build(work, "c", "0.69.7", pub); E = build(work, "e", "0.69.8", pub)
+    C = build(work, "c", "0.69.7", pub); E = build(work, "e", "0.69.8", pub); F = build(work, "f", "0.69.9", pub)
     relB, relC, relE = release(work, "0.69.6", *B), release(work, "0.69.7", *C, broken=True), release(work, "0.69.8", *E)
+    relF = release(work, "0.69.9", *F)
     upd, cfg, log = g / "BepInEx/revamp-update", g / "BepInEx/config/tldrevamp.core.cfg", g / "BepInEx/LogOutput.log"
     keep = work / "copy-originals"; keep.mkdir()
     for rel in (PLUGIN, PRELOADER, "winhttp.dll"): shutil.copy2(g / rel, keep / pathlib.Path(rel).name)
@@ -142,7 +146,7 @@ def main():
         st = until(lambda: (s := status(b)).startswith(("staged", "download failed")) and s, 40)
         staged = sorted(str(p.relative_to(upd / "staged")) for p in (upd / "staged").rglob("*") if p.is_file()) if (upd / "staged").exists() else []
         verdict("2: Update stages the signed manifest and RevaMP's two files only", st == "staged 0.69.6" and staged ==
-                sorted(["update.json", "update.json.sig", "files/" + PLUGIN, "files/" + PRELOADER]), f"{st}; {staged}")
+                sorted(["from.txt", "update.json", "update.json.sig", "files/" + PLUGIN, "files/" + PRELOADER]), f"{st}; {staged}")
         verdict("2: the ready question offers Quit now", "is ready" in until(lambda: question(b), 10))
         b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")
         game.quit_game()
@@ -222,6 +226,53 @@ def main():
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
         late = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 1 and t, 40)
         print("  first HTTPS request of the run, from the main menu: " + str(late).lstrip("x"), flush=True)
+        game.quit_game()
+
+        # ---- M2: the settings page, a newer host, a withdrawn release
+        publish(work, 4, "0.69.9", relF, key)
+        # start 10 set the address at runtime, and BepInEx saved it: the test manifest again
+        set_cfg(cfg, "Updates", {"ManifestUrl": uri(work / "update.json")})
+        b = start("11: Updates settings; a newer host's refusal offers 0.69.9")
+        verdict("11: running 0.69.6", version(b) == "0.69.6")
+        q = until(lambda: question(b), 20)
+        if q: b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")      # the plain offer of 0.69.9: Later
+        b("mods close"); b("call TLDRevamp.Net.MpScreen.Open")
+        b("call TLDRevamp.Updater.UpdateCheck.HostNeeds 0.69.9")
+        q = until(lambda: question(b), 30)
+        verdict("11: the refusal's question replaces the multiplayer screen", "The host plays RevaMP 0.69.9" in q and
+                b("get TLDRevamp.Net.MpScreen.IsOpen")["value"] is False, q[:90])
+        card = b("mods card")
+        verdict("11: two buttons for the host's version (Update, Later)", [x["label"] for x in card["buttons"] if x["shown"]] == ["Update", "Later"], json.dumps(card["buttons"]))
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 0")
+        verdict("11: 0.69.9 staged", until(lambda: status(b) == "staged 0.69.9", 40), status(b))
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")
+        game.quit_game()
+
+        rel_w = dict(relF)
+        m = {"format": 1, "seq": 5, "issued": "2026-12-15T13:00:00Z",
+             "release": dict(version="0.69.9", protocol=64, savesChanged=False, notes="Withdrawn (test).", **rel_w), "withdrawn": ["0.69.9"]}
+        (work / "update.json").write_text(json.dumps(m) + "\n"); updatesign.main(["sign", str(key), str(work / "update.json")])
+        b = start("12: 0.69.9 in place; withdrawn: Go back")
+        verdict("12: 0.69.9 loaded", version(b) == "0.69.9")
+        q = until(lambda: question(b), 30)
+        verdict("12: asked to go back to 0.69.6", "0.69.9 was withdrawn" in q and "Go back to RevaMP 0.69.6" in q, q[:110])
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 0")
+        q = until(lambda: "goes back" in question(b) and question(b), 10)
+        verdict("12: told it goes back at the next start", "goes back to RevaMP 0.69.6" in (q or ""))
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")
+        verdict("12: the go-back request is on disk", (upd / "goback.txt").exists())
+        game.quit_game()
+
+        b = start("13: back on 0.69.6")
+        lt = log.read_text(errors="replace")
+        verdict("13: the trial passed and the go-back ran in the same start", version(b) == "0.69.6" and "trial is over" in lt and "went back to RevaMP 0.69.6" in lt)
+        q = until(lambda: question(b), 20)
+        verdict("13: the player is told", "back on RevaMP 0.69.6" in q and "0.69.9 won't be offered again" in q, q[:100])
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 0")
+        verdict("13: 0.69.9 skipped", "skip 0.69.9" in (upd / "state.txt").read_text())
+        b("mods close")
+        verdict("13: Settings > Revamp > Updates opens", b("call TLDRevamp.RevampMenu.OpenPage Updates")["value"] is True)
+        time.sleep(1); print("  " + json.dumps(b("shot updates-settings")), flush=True)
         game.quit_game()
     finally:
         if game.running(): game.quit_game()
