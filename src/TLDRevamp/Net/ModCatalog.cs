@@ -46,6 +46,10 @@ namespace TLDRevamp.Net
             [DataMember(Name = "tags")] public List<string> Tags;
             /// optional: an https picture (PNG or JPEG, at most 256 KB) the Mods list and the launcher show for the mod
             [DataMember(Name = "icon")] public string Icon;
+            /// optional (mod sync): "bepinex" (the default) or "loader" (a TLD Loader mod, BepInEx/TLDLoaderMods)
+            [DataMember(Name = "kind")] public string Kind;
+            /// optional (mod sync): "both" (the default), "client" or "server"; any other value reads as "both"
+            [DataMember(Name = "side")] public string Side;
         }
         [DataContract] public sealed class Release
         {
@@ -55,9 +59,63 @@ namespace TLDRevamp.Net
             [DataMember(Name = "sha256")] public string Hash;
             [DataMember(Name = "size")] public long Size;
             [DataMember(Name = "revamp")] public string Revamp;
+            /// optional (mod sync): every file of the release, paths as in the zip (BepInEx/plugins/... or
+            /// BepInEx/TLDLoaderMods/...). Absent: the release is the one DLL named by "file". Old games ignore this field,
+            /// so a release with files also sets "revamp" to the first version that installs them.
+            [DataMember(Name = "files")] public List<CatalogFile> Files;
             /// Not from the catalog: a newer GitHub release of the mod nobody has checked (ModUnverified). Never read
             /// from a catalog file.
             [IgnoreDataMember] public bool Unverified;
+        }
+        [DataContract] public sealed class CatalogFile
+        {
+            [DataMember(Name = "path")] public string Path;
+            [DataMember(Name = "sha256")] public string Hash;
+            [DataMember(Name = "size")] public long Size;
+        }
+
+        public const int MaxReleaseFiles = 64;
+        public const long MaxReleaseBytes = 64L << 20;
+        /// What a release's files may be: code, Unity asset bundles, pictures, sound, video and plain text. Never
+        /// programs, scripts, native libraries or shortcuts.
+        internal static readonly string[] FileTypes = { ".dll", ".bundle", ".assets", ".png", ".jpg", ".jpeg", ".ogg", ".wav", ".webm", ".json", ".txt", ".cfg" };
+        internal static readonly string[] FileRoots = { "BepInEx/plugins/", "BepInEx/TLDLoaderMods/" };
+
+        public static bool Sha256Hex(string s) => s != null && Regex.IsMatch(s, @"\A[0-9a-f]{64}\z");
+
+        /// Why a path can't be one of a mod's files, or null. The path is relative to where it is installed (a plugin
+        /// folder or TLDLoaderMods); root: also require one of FileRoots in front (a catalog release's zip path).
+        public static string FilePathProblem(string path, bool root = false)
+        {
+            if (string.IsNullOrEmpty(path) || path.Length > 200) return "Invalid file path.";
+            if (root)
+            {
+                string r = Array.Find(FileRoots, x => path.StartsWith(x, StringComparison.Ordinal));
+                if (r == null || path.Length == r.Length) return "Files must be under BepInEx/plugins or BepInEx/TLDLoaderMods.";
+                path = path.Substring(r.Length);
+            }
+            if (!SafeEntry(path) || path.EndsWith("/", StringComparison.Ordinal)) return "Unsafe file path.";
+            string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+            return Array.IndexOf(FileTypes, ext) < 0 ? "File type " + (ext.Length > 0 ? ext : "(none)") + " is not allowed." : null;
+        }
+
+        /// Why a release's file list is refused, or null (none listed is fine).
+        public static string FilesProblem(List<CatalogFile> files)
+        {
+            if (files == null || files.Count == 0) return null;
+            if (files.Count > MaxReleaseFiles) return "Too many files.";
+            long total = 0; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in files)
+            {
+                if (f == null) return "Invalid file entry.";
+                string p = FilePathProblem(f.Path, root: true);
+                if (p != null) return p;
+                if (!seen.Add(f.Path)) return "Duplicate file path.";
+                if (!Sha256Hex((f.Hash ?? "").ToLowerInvariant())) return "Invalid file hash.";
+                if (f.Size <= 0 || f.Size > MaxReleaseBytes - total) return "Files exceed the size limit.";
+                total += f.Size;
+            }
+            return null;
         }
 
         public static bool ReleaseUrl(string url)
@@ -83,7 +141,9 @@ namespace TLDRevamp.Net
             c.Mods.RemoveAll(m => m == null || string.IsNullOrEmpty(m.Id) || !ids.Add(m.Id) || m.Versions == null);
             foreach (var m in c.Mods)
             {
-                m.Versions.RemoveAll(v => v == null || !ReleaseUrl(v.Url));
+                m.Versions.RemoveAll(v => v == null || !ReleaseUrl(v.Url) || FilesProblem(v.Files) != null);
+                foreach (var v in m.Versions)
+                    if (v.Files != null) foreach (var f in v.Files) f.Hash = f.Hash.ToLowerInvariant();
                 if (!SourceUrl(m.Source)) m.Source = null;
                 if (!SourceUrl(m.Icon)) m.Icon = null;
                 // tags: at most six short words, none empty, each once
@@ -109,6 +169,9 @@ namespace TLDRevamp.Net
             if (!string.IsNullOrEmpty(v.File) && (!SafeEntry(v.File) || !v.File.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))) return "Invalid DLL path in archive.";
             string hash = (v.Hash ?? "").ToLowerInvariant();
             if (!Regex.IsMatch(hash, @"\A[0-9a-f]{64}\z")) return "Invalid catalog hash.";
+            // a release of several files installs through mod sync's content store (not built yet); this one-DLL
+            // install would leave its other files out
+            if (v.Files != null && v.Files.Count > 0) return "Needs a newer RevaMP.";
             if (revamp != null && !string.IsNullOrEmpty(v.Revamp) && Version.TryParse(v.Revamp, out var need) &&
                 Version.TryParse(revamp, out var have) && need > have) return "Needs RevaMP " + v.Revamp + ".";
             return null;
