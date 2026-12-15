@@ -396,6 +396,26 @@ Inline expected byte vectors remain ordinary assertions.
 
 Source builds deploy two BepInEx plugins: `TLDRevamp.dll` runs the game features, and `TLDRevamp.Dev.dll` holds labs, probes, diagnostic loggers, test bots, network simulation, debug panels and overlays. Build `src/TLDRevamp.Dev/TLDRevamp.Dev.csproj` to build both; `tools/build.sh` deploys both. Player releases ship without Dev. To add a lab, register its bridge commands, settings, keys and optional observations through the core hooks, and tick or draw it from the Dev runner. Core must never reference Dev.
 
+
+### Shared test machines: the quiet window
+
+Several people (or sessions) can run test games on one machine at once, except while someone measures performance:
+then the machine must be quiet. The measuring side writes one line to `~/QUIET-WINDOW` on that machine:
+
+```
+<owner> until <ISO time>
+```
+
+for example `biomes-perf until 2026-12-15T14:28:52+01:00` (a time without a zone is that machine's local time). Keep
+it short (30 minutes at most) and delete the file when done.
+
+Every guarded test launch (`tools/game.py launch` and the scripts on top of it, on either machine) refuses while the
+window holds, and says who holds it, until when, and to use the other machine or wait. It checks when the launch is
+asked for and again inside the admitted unit just before the game starts, because a launch can wait in the admission
+broker's queue for minutes. The owner's own launches pass with `TLD_QUIET_OWNER=<owner>` in the environment. A window
+whose time is past is ignored with a warning; a file that can't be read as that line holds for 30 minutes from when it
+was written. A target that can't be reached is a refusal too, not "no window".
+
 ## Release model
 
 - **Releases** are published from `main` as a GitHub release with the version tag `v<version>`. The assets are the

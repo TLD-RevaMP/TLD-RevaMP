@@ -19,8 +19,10 @@ and the launch token, and execs the game.
 No token means no launch: if the compositor applied no per-launch rule, the outer
 mode refuses and nothing is started.  No token value is ever printed.
 """
+import datetime
 import os
 import sys
+import time
 
 TOKEN_VARS = ('HL_EXEC_RULE_TOKEN', 'TLD_TEST_LAUNCH_TOKEN')
 
@@ -29,6 +31,51 @@ TOKEN_VARS = ('HL_EXEC_RULE_TOKEN', 'TLD_TEST_LAUNCH_TOKEN')
 # be set inside the command line to reach the broker at all.
 ADMIT_VARS = ('TLD_ADMIT_RUNTIME_DIR', 'TLD_ADMIT_MEMINFO', 'TLD_ADMIT_WATCHED_CGROUP',
               'TLD_ADMIT_PSI', 'TLD_ADMIT_VMSTAT', 'TLD_ADMIT_TEST_NO_WATCH')
+
+
+# A machine's quiet window: "<owner> until <ISO time>" in ~/QUIET-WINDOW while one session measures performance there.
+# No other test game starts until it ends; the owner's own launches carry TLD_QUIET_OWNER=<owner>. Checked when a launch
+# is asked for (testlaunch) and again here, inside the admitted unit just before the game starts: a launch can wait in
+# the broker's queue for minutes, and a window can open meanwhile.
+QUIET_FILE = 'QUIET-WINDOW'
+QUIET_UNREADABLE_S = 30 * 60   # a window that can't be read holds for this long from when it was written
+QUIET_EXIT = 76
+
+
+def quiet_window(home, owner=None, now=None):
+    """(refusal, warning): refusal is why no game may start now (None: it may); warning, a window ignored as expired."""
+    path = os.path.join(home, QUIET_FILE)
+    try:
+        st = os.stat(path)
+        with open(path, encoding='utf-8', errors='replace') as handle:
+            text = handle.read(4096)
+    except FileNotFoundError:
+        return None, None
+    except OSError:
+        return ('the quiet window ~/' + QUIET_FILE + ' exists but could not be read: no test game starts here now. '
+                'Use the other machine or wait.'), None
+    now = time.time() if now is None else now
+    line = next((l.strip() for l in text.splitlines() if l.strip()), '')
+    holder, until, shown = '', None, ''
+    if ' until ' in line:
+        holder, shown = (part.strip() for part in line.rsplit(' until ', 1))
+        try:
+            stamp = datetime.datetime.fromisoformat(shown.replace('Z', '+00:00'))
+            until = stamp.timestamp()   # without a zone: this machine's local time
+        except ValueError:
+            until = None
+    if not holder or until is None:
+        holder, until = '', st.st_mtime + QUIET_UNREADABLE_S
+        if now >= until:
+            return None, 'ignored ~/' + QUIET_FILE + ': unreadable and written over 30 min ago'
+    elif now >= until:
+        return None, 'ignored an expired quiet window (' + holder + ' until ' + shown + ')'
+    if holder and owner and owner.strip() == holder:
+        return None, None
+    ends = datetime.datetime.fromtimestamp(until).astimezone().isoformat(timespec='minutes')
+    who = holder if holder else 'an unreadable ~/' + QUIET_FILE + ' (held 30 min from when it was written)'
+    return ('quiet window: held by ' + who + ' until ' + ends + ' (~/' + QUIET_FILE + '), no other test game starts on '
+            'this machine now. Use the other machine or wait' + ('; its owner launches with TLD_QUIET_OWNER=' + holder if holder else '') + '.'), None
 
 
 def die(message):
@@ -131,14 +178,20 @@ def inner(argv):
     rest = argv[2:]
     cwd = None
     log = None
+    quiet_owner = None
+    quiet_reason = None
     while rest and rest[0] != '--':
-        if rest[0] in ('--cwd', '--log'):
+        if rest[0] in ('--cwd', '--log', '--quiet-owner', '--quiet-reason'):
             if len(rest) < 2:
                 die('bad invocation')
             if rest[0] == '--cwd':
                 cwd = rest[1]
-            else:
+            elif rest[0] == '--log':
                 log = rest[1]
+            elif rest[0] == '--quiet-owner':
+                quiet_owner = rest[1]
+            else:
+                quiet_reason = rest[1]
             rest = rest[2:]
             continue
         die('bad invocation')
@@ -147,6 +200,17 @@ def inner(argv):
     game = rest[1:]
     if not game:
         die('no game command')
+    # admitted: a quiet window may have opened while the launch waited in the broker's queue
+    if quiet_reason is not None:
+        refusal, _ = quiet_window(os.path.expanduser('~'), quiet_owner)
+        if refusal:
+            try:
+                with open(quiet_reason, 'w', encoding='utf-8') as handle:
+                    handle.write(refusal)
+            except OSError:
+                pass
+            sys.stderr.write('tld launch shim: ' + refusal + '\n')
+            raise SystemExit(QUIET_EXIT)
     pairs = read_pairs(tokenfile)
     for name in TOKEN_VARS:
         if not pairs.get(name):

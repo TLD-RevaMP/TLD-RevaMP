@@ -60,6 +60,9 @@ are implemented in `src/TLDRevamp/DebugBridge.cs` (and `Net/Mp.cs` for the `mp â
 
 ## Two machines
 
+While someone measures performance on a machine, `~/QUIET-WINDOW` there stops every other test launch: see
+"Shared test machines: the quiet window" in docs/DEVELOPERS.md.
+
 The multiplayer tests (`playround.py`, `copylock.py`, `anomalywatch.py`, `buglist2m.py`, `twocars.py`, `releasecheck.py`
 and most scripts importing `mplib`) need a second Linux machine with the game. It needs no checkout of this repo: everything runs from here over SSH.
 

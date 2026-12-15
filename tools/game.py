@@ -197,11 +197,18 @@ def start(args=(), admit_wait=300, cmd=None):
     deadline = time.monotonic() + admit_wait
     while True:
         result = sh(cmd or prefix_launch_cmd(args))   # cmd: another copy's own guarded launch (tools/thirdplayer.py)
-        if not result.returncode: return
+        if not result.returncode:
+            try:
+                warning = json.loads(result.stdout).get("warning")
+            except (ValueError, AttributeError):
+                warning = None
+            if warning: print("  launch: " + warning, flush=True)
+            return
         try:
             reason = json.loads(result.stdout).get("guard_error", "target unavailable")
         except ValueError:
-            reason = "target unavailable"
+            # nothing came back: the target couldn't be asked, its quiet window neither. A refusal, not "no window".
+            reason = "target unavailable (unreachable, or its guard failed): its quiet window couldn't be checked, no launch"
         if "admission broker refused" not in reason or time.monotonic() > deadline:
             raise RuntimeError("guarded hidden launch refused: " + reason)
         print("  the admission broker paused launches (memory pressure): waiting for it", flush=True)

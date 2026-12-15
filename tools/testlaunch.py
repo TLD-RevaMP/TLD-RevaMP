@@ -433,6 +433,21 @@ def shim_path():
     return path
 
 
+def quiet_args(spec):
+    """The inner shim checks the quiet window again once admitted (launchshim.quiet_window): the owner allowed through,
+    and where it says why it refused."""
+    return ['--quiet-owner', spec.get('quiet_owner') or '', '--quiet-reason', spec['tokenfile'] + '.quiet']
+
+
+def quiet_check(spec, home=None):
+    """(refusal, warning) for this machine's quiet window, from the shim's own rule (the same file on both sides)."""
+    import importlib.util
+    module_spec = importlib.util.spec_from_file_location('tld_launchshim', str(shim_path()))
+    shim = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(shim)
+    return shim.quiet_window(home or os.path.expanduser('~'), spec.get('quiet_owner'))
+
+
 def compose(spec, token, env):
     """compositor dispatch -> admission broker -> systemd unit -> the game.
 
@@ -446,7 +461,7 @@ def compose(spec, token, env):
     if spec.get('command'):
         game_command = list(spec['command'])
         inner = [sys.executable, str(shim_path()), '--inner', spec['tokenfile'],
-                 '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log', '--'] + game_command
+                 '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log'] + quiet_args(spec) + ['--'] + game_command
         broker = [str(broker_path()), 'run', '--profile', 'game', '--name', broker_name(spec, token), '--'] + inner
         assignments = ['TLD_TEST_LAUNCH_TOKEN=' + token]
         for name in ADMIT_VARS:
@@ -474,7 +489,7 @@ def compose(spec, token, env):
         # Inside the unit, so the nested compositor and its Xwayland belong to the same contained job.
         game_command = testdisplay.headless_prefix(spec['profile']) + game_command
     inner = [sys.executable, str(shim_path()), '--inner', spec['tokenfile'],
-             '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log', '--'] + game_command
+             '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log'] + quiet_args(spec) + ['--'] + game_command
     broker = [str(broker_path()), 'run', '--profile', 'game', '--name', broker_name(spec, token), '--'] + inner
     # The compositor's dispatch runs the command through its own shell and passes no
     # environment on, so everything the child needs is set inside the command line:
@@ -535,6 +550,10 @@ def launch(spec, root, relock=None):
 
 def dispatch(spec, root):
     """Under the registry lock: the identity checks, the lease, and the hidden dispatch. Returns what prove needs."""
+    # another session's quiet window (a performance measurement): no game starts here until it ends
+    refusal, warning = quiet_check(spec)
+    if refusal:
+        raise RuntimeError(refusal)
     bare = desktopless(spec)
     env = os.environ.copy() if bare else testdisplay.hypr_env()
     args = bridge_args(spec.get('args', []), spec['port'])
@@ -582,7 +601,7 @@ def dispatch(spec, root):
         recover(spec, root, token, lease, path)
         raise
     return {'spec': spec, 'token': token, 'lease': lease, 'path': path, 'exitfile': exitfile,
-            'deadline': time.monotonic() + timeout}
+            'deadline': time.monotonic() + timeout, 'warning': warning}
 
 
 def prove(spec, started, relock):
@@ -601,8 +620,14 @@ def prove(spec, started, relock):
                     validate(spec, root)
                     lease.pop('proving_until', None)
                     path.write_text(json.dumps(lease))
-                    return {'launched': True}
+                    return dict({'launched': True}, **({'warning': started['warning']} if started.get('warning') else {}))
                 except RuntimeError:
+                    # the inner shim found a quiet window once admitted (it opened while the launch was queued)
+                    quiet = pathlib.Path(spec['tokenfile'] + '.quiet')
+                    if quiet.is_file():
+                        reason = quiet.read_text(encoding='utf-8', errors='replace').strip()[:400]
+                        quiet.unlink()
+                        raise RuntimeError(reason or 'quiet window: held (found once admitted)')
                     # The dispatch returns before the broker decided: an admission refusal
                     # is a refusal, not a slow start.
                     verdict = read_verdict(started['exitfile'])

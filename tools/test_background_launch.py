@@ -387,6 +387,50 @@ class SafetyTests(unittest.TestCase):
              patch.object(target, 'prove', side_effect=lambda spec, started, relock: (self.assertEqual(taken, ['take', 'free']), self.assertIs(relock, registry), {'launched': True})[2]):
             self.assertEqual(target.operate(self.spec, 'launch'), {'launched': True})
 
+    def quiet(self, line, age_s=0):
+        """~/QUIET-WINDOW in a fake home for this test: HOME points at it."""
+        home = self.root/'home'; home.mkdir(exist_ok=True)
+        f = home/'QUIET-WINDOW'; f.write_text(line + '\n')
+        if age_s: os.utime(f, (time.time() - age_s, time.time() - age_s))
+        p = patch.dict(os.environ, {'HOME': str(home)}); p.start(); self.addCleanup(p.stop)
+        return f
+
+    def test_a_quiet_window_refuses_the_launch_before_anything_starts(self):
+        until = (time.time() + 1200)
+        import datetime
+        self.quiet('biomes-perf until ' + datetime.datetime.fromtimestamp(until).astimezone().isoformat(timespec='seconds'))
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(subprocess,'run') as run:
+            with self.assertRaisesRegex(RuntimeError, r'(?i)held by biomes-perf until .*use the other machine or wait'):
+                target.launch(self.spec, self.root/'registry')
+            run.assert_not_called()
+        self.assertFalse((self.root/'registry'/(target.key(self.spec)+'.json')).exists(), 'no lease for a refused launch')
+
+    def test_the_window_owner_launches(self):
+        self.quiet('biomes-perf until 2999-01-01T00:00:00+00:00')
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(dict(self.spec, quiet_owner='biomes-perf'), self.root/'registry'), {'launched': True})
+            with self.assertRaisesRegex(RuntimeError, 'quiet window'):   # someone else (or nobody named) is refused
+                target.launch(dict(self.spec, port=28102, quiet_owner='roadkill'), self.root/'registry')
+
+    def test_an_expired_window_is_ignored_with_a_warning(self):
+        self.quiet('biomes-perf until 2020-01-01T00:00:00+00:00')
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            r = target.launch(self.spec, self.root/'registry')
+        self.assertTrue(r['launched']); self.assertIn('expired', r['warning'])
+
+    def test_a_window_found_once_admitted_ends_the_launch_with_its_reason(self):
+        # the inner shim wrote why (a window opened while the launch waited in the broker's queue)
+        self.settings()
+        def validate(spec, root):
+            pathlib.Path(spec['tokenfile'] + '.quiet').write_text('quiet window: held by biomes-perf until 15:00. Use the other machine or wait.')
+            raise RuntimeError('no leased game process')
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',side_effect=validate), patch.object(target,'signal_owned'), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            with self.assertRaisesRegex(RuntimeError, 'held by biomes-perf'):
+                target.launch(self.spec, self.root/'registry')
+
     def test_failed_dispatch_no_fallback(self):
         self.settings()
         with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(subprocess,'run',return_value=Mock(returncode=1,stdout='')) as run:
@@ -1371,6 +1415,102 @@ class CompositionTests(unittest.TestCase):
         exitfile.write_text('75\n')
         self.assertEqual(target.read_verdict(str(exitfile)), 75)
         self.assertIsNone(target.read_verdict(str(self.root/'absent')))
+
+
+class QuietWindowTests(unittest.TestCase):
+    """~/QUIET-WINDOW: "<owner> until <ISO time>" while one session measures performance on a machine."""
+    def setUp(self):
+        import launchshim
+        self.shim = launchshim
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.home = self.tmp.name
+        self.now = 1797340000.0   # a fixed time: 2026-12-15
+
+    def window(self, text, mtime=None):
+        path = os.path.join(self.home, 'QUIET-WINDOW')
+        with open(path, 'w') as f: f.write(text)
+        if mtime is not None: os.utime(path, (mtime, mtime))
+
+    def iso(self, t):
+        import datetime
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat()
+
+    def test_no_window_no_refusal(self):
+        self.assertEqual(self.shim.quiet_window(self.home, None, self.now), (None, None))
+
+    def test_a_valid_window_refuses_and_says_who_until_when_and_what_to_do(self):
+        self.window('biomes-perf until ' + self.iso(self.now + 600) + '\n')
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIn('held by biomes-perf until ', refusal)
+        self.assertIn('Use the other machine or wait', refusal)
+        self.assertIn('TLD_QUIET_OWNER=biomes-perf', refusal)
+        self.assertIsNone(warning)
+
+    def test_the_owner_passes_nobody_else(self):
+        self.window('biomes-perf until ' + self.iso(self.now + 600))
+        self.assertEqual(self.shim.quiet_window(self.home, 'biomes-perf', self.now), (None, None))
+        self.assertIsNotNone(self.shim.quiet_window(self.home, 'roadkill', self.now)[0])
+        self.assertIsNotNone(self.shim.quiet_window(self.home, '', self.now)[0])
+
+    def test_zone_forms(self):
+        # an offset, a Z, and none (this machine's local time); now is 2026-12-15 13:06:40 UTC
+        self.window('x until 2026-12-15T14:28:52+01:00')   # 13:28:52 UTC: still on
+        self.assertIsNotNone(self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('x until 2026-12-15T12:00:00+01:00')   # 11:00 UTC: over
+        self.assertIsNone(self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('x until 2026-12-15T23:00:00Z')
+        self.assertIsNotNone(self.shim.quiet_window(self.home, None, self.now)[0])
+        import datetime
+        local = datetime.datetime.fromtimestamp(self.now + 300).replace(microsecond=0).isoformat()   # no zone: local time
+        self.window('x until ' + local)
+        self.assertIsNotNone(self.shim.quiet_window(self.home, None, self.now)[0])
+
+    def test_expired_is_ignored_with_a_warning(self):
+        self.window('biomes-perf until ' + self.iso(self.now - 1))
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIsNone(refusal)
+        self.assertIn('expired', warning)
+
+    def test_malformed_holds_30_minutes_from_its_mtime(self):
+        self.window('measuring, please wait', mtime=self.now - 60)
+        refusal, _ = self.shim.quiet_window(self.home, 'anyone', self.now)
+        self.assertIn('unreadable', refusal)
+        self.window('measuring, please wait', mtime=self.now - 31 * 60)
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIsNone(refusal); self.assertIn('over 30 min', warning)
+        self.window('biomes-perf until next tuesday', mtime=self.now - 60)   # a bad time is malformed too
+        self.assertIn('unreadable', self.shim.quiet_window(self.home, 'biomes-perf', self.now)[0])
+
+    def test_the_inner_shim_checks_again_once_admitted(self):
+        self.window('biomes-perf until 2999-01-01T00:00:00+00:00')
+        reason = os.path.join(self.home, 'tok.quiet')
+        with patch.dict(os.environ, {'HOME': self.home}), patch.object(os, 'execvpe') as run:
+            with self.assertRaises(SystemExit) as ended:
+                self.shim.inner(['--inner', os.path.join(self.home, 'tok'), '--quiet-owner', '', '--quiet-reason', reason, '--', '/bin/true'])
+            run.assert_not_called()
+        self.assertEqual(ended.exception.code, self.shim.QUIET_EXIT)
+        self.assertIn('held by biomes-perf', open(reason).read())
+
+    def test_compose_hands_the_owner_and_the_reason_file_to_the_inner_shim(self):
+        spec = {'game': '/g', 'compat': '/c', 'steam': '/s', 'proton': '/p', 'slr': '/l', 'port': 28111, 'profile': 'desktop',
+                'flags': [], 'args': [], 'tokenfile': '/r/token-x', 'exitfile': '/r/exit-x', 'command': ['/bin/true'], 'quiet_owner': 'biomes-perf'}
+        with patch.object(target, 'broker_path', return_value=pathlib.Path('/fake/tld-admit')), \
+             patch.object(target, 'shim_path', return_value=pathlib.Path('/fake/launchshim.py')):
+            outer = target.compose(spec, 'a' * 32, {})
+        inner = outer[outer.index('--inner') - 1:]
+        self.assertEqual(inner[inner.index('--quiet-owner') + 1], 'biomes-perf')
+        self.assertEqual(inner[inner.index('--quiet-reason') + 1], '/r/token-x.quiet')
+        self.assertLess(inner.index('--quiet-reason'), inner.index('--', inner.index('--inner')))
+
+    def test_the_owner_travels_in_the_spec_to_either_machine(self):
+        with patch.dict(os.environ, {'TLD_QUIET_OWNER': ' biomes-perf ', 'TLD_BRIDGE_PORT': '28111', 'TLD_REMOTE_BRIDGE_PORT': '28112'}):
+            self.assertEqual(launchguard.specification(False)['quiet_owner'], 'biomes-perf')
+            self.assertEqual(launchguard.specification(True)['quiet_owner'], 'biomes-perf')
+
+    def test_an_unreachable_target_is_a_refusal_that_says_the_window_was_not_checked(self):
+        with patch.object(game, 'sh', return_value=Mock(returncode=255, stdout='')), patch.object(game, 'prefix_launch_cmd', return_value='x'):
+            with self.assertRaisesRegex(RuntimeError, "quiet window couldn't be checked"):
+                game.start()
 
 
 if __name__ == '__main__':
