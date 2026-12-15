@@ -6,6 +6,8 @@ import pathlib
 import tempfile
 import unittest
 
+import sys
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # the tools under test, from any working folder
 import replay_repro as repro
 
 
