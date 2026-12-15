@@ -47,6 +47,9 @@ namespace TLDRevamp.Net
             /// Tests only (bridge mods view slow=<s>): a fetch counts as done no sooner than this many seconds after it
             /// started, as on a slow connection. 0 in play.
             internal static float TestDelay;
+            /// The main thread's share of the work (Poll), for the bridge: the most one frame cost, the total, frames.
+            private static readonly System.Diagnostics.Stopwatch Clock = new System.Diagnostics.Stopwatch();
+            private static double _maxFrameMs, _totalMs; private static int _busyFrames;
             /// changes when a picture arrives or fails, so what shows them draws again; IconVersion only for icons (the
             /// list's rows are made again for it, not for every screenshot)
             internal static int Version, IconVersion;
@@ -111,6 +114,8 @@ namespace TLDRevamp.Net
             /// Every frame while the Mods list is open: starts and finishes fetches, checks and decodes.
             internal static void Poll()
             {
+                bool busy = Fetching.Count + Decoding.Count + FetchQueue.Count + DecodeQueue.Count > 0;
+                Clock.Restart();
                 try
                 {
                     for (int i = Fetching.Count - 1; i >= 0; i--) PollFetch(Fetching[i]);
@@ -122,6 +127,33 @@ namespace TLDRevamp.Net
                     LimitFull();
                 }
                 catch (Exception e) { Diagnostics.QuietErrors.Once("ModImages.Poll", e); }
+                Clock.Stop();
+                if (busy || Clock.Elapsed.TotalMilliseconds > 0.2)
+                {
+                    double ms = Clock.Elapsed.TotalMilliseconds;
+                    _totalMs += ms; _busyFrames++; if (ms > _maxFrameMs) _maxFrameMs = ms;
+                }
+            }
+
+            /// For the bridge (mods images bench=<file>): what the old way, ImageConversion.LoadImage on the main thread
+            /// (with mipmaps, as the icons were), costs for that kept picture; and the loader's own main-thread numbers
+            /// since the last ask (reset=true clears them).
+            internal static string Bench(string file, bool reset)
+            {
+                string old = "";
+                if (!string.IsNullOrEmpty(file) && System.IO.File.Exists(file))
+                {
+                    var bytes = System.IO.File.ReadAllBytes(file);
+                    var sw = System.Diagnostics.Stopwatch.StartNew();
+                    var tex = new Texture2D(2, 2, TextureFormat.RGBA32, true);
+                    bool ok = ImageConversion.LoadImage(tex, bytes, true);
+                    sw.Stop();
+                    old = "LoadImage " + (ok ? tex.width + "x" + tex.height : "failed") + ": " + sw.Elapsed.TotalMilliseconds.ToString("F1") + " ms on the main thread; ";
+                    UnityEngine.Object.Destroy(tex);
+                }
+                string mine = "loader on the main thread: max " + _maxFrameMs.ToString("F2") + " ms in one frame, " + _totalMs.ToString("F1") + " ms over " + _busyFrames + " frames";
+                if (reset) { _maxFrameMs = 0; _totalMs = 0; _busyFrames = 0; }
+                return old + mine;
             }
 
             private static void StartFetch(Pic p, bool mirror)

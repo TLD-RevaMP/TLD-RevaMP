@@ -231,9 +231,18 @@ namespace TLDRevamp.Net
             {
                 // mods images [slow=<seconds>]: the Mods list's picture textures alive now (none once the list is closed),
                 // and a test delay on every picture fetch (0: none), as on a slow connection
+                // mods images [bench=<kept file>] [reset]: the old main-thread decode of that file timed, and the loader's
+                // own main-thread time since the last reset
                 foreach (var p in arg.Substring(6).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                     if (p.StartsWith("slow=", StringComparison.Ordinal) && float.TryParse(p.Substring(5), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d))
                         ModsScreen.ModImages.TestDelay = Math.Max(0f, d);
+                string bench = null; bool reset = false;
+                foreach (var p in arg.Substring(6).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                {
+                    if (p.StartsWith("bench=", StringComparison.Ordinal)) bench = p.Substring(6);
+                    else if (p == "reset") reset = true;
+                }
+                if (bench != null || reset) return "{\"images\":" + Json.Str(ModsScreen.ModImages.Bench(bench, reset)) + "}";
                 return "{\"images\":" + Json.Str(ModsScreen.ModImages.Live() + " | open: " + ModsScreen.IsOpen + " | test delay " + ModsScreen.ModImages.TestDelay + " s") + "}";
             }
             if (arg.StartsWith("view", StringComparison.Ordinal))
