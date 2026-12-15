@@ -33,7 +33,7 @@ namespace TLDRevamp.Updater
         static string _offerSig;
         static bool _offerFromFile, _asked, _menuSeen, _busy;
         static string _notice, _done;
-        /// a host refused this game for an older version and plays this newer one (JoinRefused)
+        /// the version a host plays that the player asked to update to ("Update to join" on the join-error panel)
         static string _hostWants;
         /// this version was withdrawn and the one before it is kept: the question offers to go back
         static UpdateSwap.Previous _withdrawn;
