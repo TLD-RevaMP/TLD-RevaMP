@@ -17,7 +17,9 @@ the main menu), E 0.69.8 (good). The manifest and zips are files (file:// URLs);
   10 HTTPS timing: the first request of a run made from the main menu instead of while the game loads
   11 a newer host's refusal (0.69.9) offers that version over the multiplayer screen: Update
   12 F 0.69.9 in place; the manifest now withdraws 0.69.9: Go back
-  13 back on 0.69.6 (the trial passed and the go-back ran in the same start), told so; 0.69.9 skipped; Settings > Revamp > Updates
+  13 back on 0.69.6 (the trial passed and the go-back ran in the same start), told so; 0.69.9 skipped; a skipped version
+     stays quiet at start but Check for an update now offers it; Settings > Revamp > Updates
+  14 the check at start switched off: nothing at start, Check for an update now still offers the newest
 The copy gets its original DLLs and settings back at the end.
 """
 import argparse, datetime, hashlib, json, pathlib, re, shutil, subprocess, sys, time, zipfile
@@ -270,9 +272,28 @@ def main():
         verdict("13: the player is told", "back on RevaMP 0.69.6" in q and "0.69.9 won't be offered again" in q, q[:100])
         b("call TLDRevamp.Net.ModsScreen.AnswerChoice 0")
         verdict("13: 0.69.9 skipped", "skip 0.69.9" in (upd / "state.txt").read_text())
+        publish(work, 6, "0.69.8", relE, key)
+        b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
+        verdict("13: the check at start stays quiet about the skipped 0.69.8", until(lambda: status(b) == "skipped 0.69.8", 20) and not question(b), status(b))
+        b("call TLDRevamp.Updater.UpdateCheck.CheckByPlayer")
+        q = until(lambda: question(b), 20)
+        verdict("13: Check for an update now offers it anyway", "0.69.8 is available" in q, q[:80])
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")
         b("mods close")
         verdict("13: Settings > Revamp > Updates opens", b("call TLDRevamp.RevampMenu.OpenPage Updates")["value"] is True)
         time.sleep(1); print("  " + json.dumps(b("shot updates-settings")), flush=True)
+        game.quit_game()
+
+        set_cfg(cfg, "Updates", {"Enabled": "false"})
+        b = start("14: the check at start off; Check for an update now still works")
+        verdict("14: nothing checked or asked at start", status(b) == "the check at start is off" and not until(lambda: question(b), 8), status(b))
+        b("call TLDRevamp.Updater.UpdateCheck.CheckByPlayer")
+        q = until(lambda: question(b), 20)
+        verdict("14: Check for an update now offers the newest (0.69.8)", "0.69.8 is available" in q, q[:80])
+        b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")
+        b("mods close")
+        verdict("14: Settings > Revamp > Updates is there with the switch off", b("call TLDRevamp.RevampMenu.OpenPage Updates")["value"] is True)
+        time.sleep(1); print("  " + json.dumps(b("shot updates-settings-off")), flush=True)
         game.quit_game()
     finally:
         if game.running(): game.quit_game()
