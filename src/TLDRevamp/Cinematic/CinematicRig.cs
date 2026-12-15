@@ -55,6 +55,7 @@ namespace TLDRevamp.Cinematic
                 mirror.backgroundColor = source.backgroundColor;
                 mirror.nearClipPlane = source.nearClipPlane;
                 mirror.farClipPlane = source.farClipPlane;
+                MatchRendering?.Invoke(source, mirror, _fromSource);   // its post-processing, flare, sky components
                 _sourceAt = source.transform.position;
                 if (mirror.enabled != rigEnabled) mirror.enabled = rigEnabled;
             }
@@ -94,6 +95,10 @@ namespace TLDRevamp.Cinematic
             }
         }
 
+        /// Makes a rig camera render like the game camera it mirrors (game, rig, sky): CinematicRendering.Match, set by
+        /// CinematicCamera. A hook, so the rig's isolation test builds the rig without Unity's rendering types.
+        internal static Action<Camera, Camera, bool> MatchRendering;
+
         private readonly Mirror _far = new Mirror("TLDRevampCinematicFarCamera", 49f, false);
         private readonly Mirror _sky = new Mirror("TLDRevampCinematicSkyCamera", 48f, true);
         private bool _enabled;
@@ -117,6 +122,9 @@ namespace TLDRevamp.Cinematic
         public int ExtraLayerMask;
 
         public bool Built => _go != null && _camera != null;
+
+        /// The rig's cameras (null where not built): its own, the far mirror, the sky mirror. For the diagnostics.
+        public Camera[] Cameras => new[] { _camera, _far.Cam, _sky.Cam };
 
         /// Whether the far-layer mirror is in use (the game's far camera is on).
         public bool FarMirrored => _far.Wanted && _far.Built;
@@ -158,6 +166,7 @@ namespace TLDRevamp.Cinematic
             cam.backgroundColor = gameplay.backgroundColor;
             cam.nearClipPlane = NearClipPlane;
             cam.farClipPlane = FarClipPlane;
+            MatchRendering?.Invoke(gameplay, cam, false);   // post-processing, flare, the fog rule: the player camera's look
         }
 
         /// Copies the game's camera stack: the gameplay camera's setup, and the far and sky cameras' when they are
