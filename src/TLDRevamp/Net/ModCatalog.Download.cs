@@ -174,7 +174,7 @@ namespace TLDRevamp.Net
                 if (_download.Exceeded) throw new InvalidDataException("Download exceeds the size limit.");
                 if (_request.result != UnityWebRequest.Result.Success) throw new IOException(_request.error ?? "Request failed");
                 var bytes = _download.Bytes;
-                if (_mod == null) { _parsed = Parse(bytes); _catalogBytes = bytes; _catalogUrl = _url; sigNext = true; }
+                if (_mod == null) { _parsed = Parse(bytes, _request.url); _catalogBytes = bytes; _catalogUrl = _url; sigNext = true; }
                 else
                 {
                     var dll = _release.Unverified ? ModUnverified.Extract(_release, bytes, ModInstall.MaxBytes)
