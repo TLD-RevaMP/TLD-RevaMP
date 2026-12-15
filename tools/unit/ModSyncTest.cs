@@ -199,8 +199,8 @@ static class ModSyncTest
         Check("the same mods: same", ModSync.Compare(host, new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("hand.mod", "2.0", H('f')) }, loader: true).Same);
         Check("an asset file alone never counts as a mod", ModSync.Compare(List(Mod("art", ModSync.FromCatalog, ModSync.Kind.BepInEx, ("art/a.bundle", H('9'), 5))), new List<ModSync.Local>(), true).Same);
 
-        // ---- ModSync.StrictPlugins: off (the default) refuses as before; on, every plugin counts
-        Check("StrictPlugins is off by default", !ModSync.StrictPlugins);
+        // ---- ModSync.StrictPlugins: on (the default), every plugin counts; off (tests), refusals as before mod sync
+        Check("StrictPlugins is on by default (Volkan 2026-12-15)", ModSync.StrictPlugins);
         var onlyPlain = ModSync.Compare(host, new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("own.extra", "3.0", H('8')) }, loader: true);
         Check("off: a differing plain plugin alone doesn't refuse", !ModSync.Refuse(apiSame: true, onlyPlain, strict: false));
         Check("off: the multiplayer API's mods still refuse", ModSync.Refuse(apiSame: false, onlyPlain, strict: false));
@@ -220,13 +220,27 @@ static class ModSyncTest
         Check("row names the version the joiner has", ModSync.Words.Row(plan.Rows[0]) == "Mod A 1.2.0 (you have 1.1.0)");
         Check("third-party label shows the domain", ModSync.Words.LabelText(plan.Rows[1].Mod) == "Third party \u00b7 mods.example.net");
         Check("official label", ModSync.Words.LabelText(plan.Rows[0].Mod) == "Official RevaMP");
-        string blocked = ModSync.Words.Blocked(plan.Blocked[0], "Client 1");
-        Check("no-source refusal names the mod, its version and the host's mirror", blocked == "Hand Mod 2.0 can't be downloaded: Client 1 has no download source for it. Ask Client 1 to add it to their mod mirror.");
-        Check("refusal for unknown catalog bytes", ModSync.Words.Blocked(new ModSync.Row { Mod = ModSync.LabelOf(claims, catalog, true) }, "Client 1").Contains("isn't in RevaMP's mod list"));
-        Check("host log says where the mirror is set", ModSync.Words.HostLog(host.Mods[2]).Contains("Hand Mod 2.0") && ModSync.Words.HostLog(host.Mods[2]).Contains("Mod mirror"));
+        var hand = ModSync.Words.HandFiles(plan.Rows);
+        Check("a mod with no source gives its file, folder, version, size and hash", hand.Count == 1 && hand[0].Name == "Hand.dll" &&
+            hand[0].Folder == "BepInEx/plugins/Hand/" && hand[0].Version == "2.0" && hand[0].Size == 300 && hand[0].Sha256 == H('f'));
+        string blocked = ModSync.Words.Unavailable(hand, "Client 1");
+        Check("one file: Volkan's wording, with a fingerprint", blocked == "Client 1 uses mods you don't have that can't be downloaded: Hand.dll (2.0, 1 KB, ffffffff). " +
+            "Ask Client 1 to send you the file and put it in BepInEx/plugins/Hand/, then join again.");
+        var two = new List<ModSync.Words.HandFile> { hand[0], new ModSync.Words.HandFile { Name = "Other.dll", Folder = "BepInEx/TLDLoaderMods/", Version = "", Sha256 = H('7'), Size = 2048 } };
+        string several = ModSync.Words.Unavailable(two, "Client 1");
+        Check("several files: one line each with its folder", several.Contains("\n  Hand.dll (2.0, 1 KB, ffffffff) in BepInEx/plugins/Hand/") &&
+            several.Contains("\n  Other.dll (2 KB, 77777777) in BepInEx/TLDLoaderMods/") && several.EndsWith("put each in its folder, then join again."));
+        Check("copy list: full paths, sizes and hashes", ModSync.Words.CopyList(two) ==
+            "BepInEx/plugins/Hand/Hand.dll  2.0  300 bytes  sha256 " + H('f') + "\nBepInEx/TLDLoaderMods/Other.dll  -  2048 bytes  sha256 " + H('7'));
+        var loaderHand = new ModSync.Row { Mod = ModSync.LabelOf(Mod("L", ModSync.NoSource, ModSync.Kind.Loader, ("L.dll", H('3'), 5)), catalog, true) };
+        Check("a TLD Loader mod's file goes in TLDLoaderMods", ModSync.Words.HandFiles(new[] { loaderHand }).Single().Path == "BepInEx/TLDLoaderMods/L.dll");
+        Check("unknown catalog bytes are named the same way", ModSync.Words.HandFiles(new[] { new ModSync.Row { Mod = ModSync.LabelOf(claims, catalog, true) } }).Single().Name == "x.dll");
+        Check("host log names the files by path", ModSync.Words.HostLog(host.Mods[2]).Contains("BepInEx/plugins/Hand/Hand.dll") && ModSync.Words.HostLog(host.Mods[2]).Contains("Hand Mod 2.0"));
+        Check("host chat names the files", ModSync.Words.HostChat("Client 2", new List<string> { "Hand.dll" }) == "Client 2 needs a file you installed by hand: Hand.dll. Send it to Client 2.");
+        Check("with no third-party mod the legend says only what Official means", ModSync.Words.Legend("Client 1", false) == "Official: checked by RevaMP.");
         Check("warning is one plain line", ModSync.Words.Warning("Client 1") == "Third-party mods are someone else's code running on your PC. Install them only if you trust Client 1.");
         Check("sizes", ModSync.Words.Size(40960) == "40 KB" && ModSync.Words.Size(1153434) == "1.1 MB" && ModSync.Words.Size(1) == "1 KB");
-        foreach (var line in new[] { ModSync.Words.Title("Client 1", 3), ModSync.Words.Legend("Client 1"), ModSync.Words.Warning("Client 1"), ModSync.Words.Set("Client 1"), blocked })
+        foreach (var line in new[] { ModSync.Words.Title("Client 1", 3), ModSync.Words.Legend("Client 1"), ModSync.Words.Warning("Client 1"), ModSync.Words.Set("Client 1") })
             Check("short line (" + line.Split(' ').Length + " words)", line.Split(' ').Length <= 25);
 
         // ---- the catalog's optional fields

@@ -218,14 +218,16 @@ The required-mods screen recognizes the multiplayer registration id even when it
 the browser records that association when queuing a change. No wire fields were added (protocol 45).
 
 - **Mod sync (protocol 65):** the joiner's Hello lists every mod it runs (BepInEx plugins and TLD Loader mods, each
-  with its DLL's SHA-256); RevaMP's own folder is left out. The join is refused as before (this API's mods; TLD Loader
-  mods while `Mods.LoaderModsMustMatch` is on); with the switch `ModSync.StrictPlugins` (off until third-party mirrors
-  exist and a two-player run passes) every plain plugin counts too, otherwise a differing one is only logged. With a
-  refusal the host sends `ModsNeeded` with its list (`Net/ModSync.cs`: hashes and download sources, never files).
+  with its DLL's SHA-256); RevaMP's own folder is left out. Every mod must match (`ModSync.StrictPlugins`, on; TLD
+  Loader mods while `Mods.LoaderModsMustMatch` is on). With a refusal the host sends `ModsNeeded` with its list
+  (`Net/ModSync.cs`: hashes and download sources, never files) and names, in its log and chat, files it installed by
+  hand that the joiner lacks.
   The joiner gets one question (`Net/ModSyncPrompt.cs`): the mods it lacks, labelled Official RevaMP (every file in the
   joiner's own catalog) or Third party, downloaded only from the stated source, checked against the host's and the
   catalog's hashes, and put in a mod set for that host that the preloader uses for one start (`Net/ModSets.cs`). The
-  player's own mods are back at the next start.
+  player's own mods are back at the next start. A file with no download source is named on the same screen: its file
+  name, the folder it goes in, version, size and the first 8 digits of its hash (Copy list gives full paths and
+  hashes), for the joiner to get from the host and put there; the next join takes it from there.
 - **The joiner has a mod the host doesn't:** a difference too; the host's set leaves it out, and the host logs
   `[anomaly] mods differ`.
 

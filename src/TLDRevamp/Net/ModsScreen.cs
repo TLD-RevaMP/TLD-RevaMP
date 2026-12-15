@@ -109,6 +109,10 @@ namespace TLDRevamp.Net
         /// question is open.
         internal static void Retext(string question) { if (Question != null) _dialogText.text = Esc(question); }
 
+        /// Lets the open question's text shrink further to fit the card (mod sync's lists run longer than one question):
+        /// the card already shrinks text from 40 down to 20; this allows down to 13 for this question, then back to 20.
+        internal static void FitLong(bool on) { if (_dialogText != null) _dialogText.fontSizeMin = on ? 13f : 20f; }
+
         /// For the bridge and tests: press the question's button <paramref name="index"/> (0 = the first).
         internal static bool AnswerChoice(int index)
         {

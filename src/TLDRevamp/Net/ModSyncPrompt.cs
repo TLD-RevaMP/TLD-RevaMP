@@ -67,7 +67,14 @@ namespace TLDRevamp.Net
                 }
             }
             if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f) { _rejoinChecked = true; Rejoin(); }
-            if (_question != null && ModsScreen.AskOverMenu(_question, _choices)) _question = null;
+            if (_question != null)
+            {
+                // the card's text may shrink further for mod sync's lists; any other question gets the usual floor back
+                var asked = _choices;
+                var fit = new (string, Color, Action)[asked.Length];
+                for (int i = 0; i < asked.Length; i++) { var act = asked[i].Act; fit[i] = (asked[i].Label, asked[i].Colour, () => { ModsScreen.FitLong(false); act?.Invoke(); }); }
+                if (ModsScreen.AskOverMenu(_question, fit)) { _question = null; ModsScreen.FitLong(true); }
+            }
             if (_showWhenReady && !ModCatalog.Busy) { _showWhenReady = false; Ask(); }
         }
 
@@ -77,41 +84,67 @@ namespace TLDRevamp.Net
 
         // ------------------------------------------------------------------ the question
 
+        static List<ModSync.Words.HandFile> _hand = new List<ModSync.Words.HandFile>();
+
         static void Ask()
         {
-            var p = Current = ModSync.PlanFor(_host, LocalMods(), ModSets.StoredHashes(Bep), ModCatalog.Current, CatalogTrusted);
-            if (p.Rows.Count == 0)
-            {
-                Status = "nothing to download";
-                Say("You have every mod " + HostName + " plays with. Start the game again with them to join.", ("OK", Grey, null));
-                return;
-            }
+            // files already here count as had: in the store, or anywhere in the player's own plugins and TLD Loader mods
+            // (a file the host sent by hand, put where the refusal said, even before a restart loads it)
+            var have = ModSets.StoredHashes(Bep);
+            have.UnionWith(DiskFiles().Keys);
+            var p = Current = ModSync.PlanFor(_host, LocalMods(), have, ModCatalog.Current, CatalogTrusted);
+            if (p.Rows.Count == 0) { Status = "nothing to download"; Finish(p); return; }   // e.g. only extra mods differed: the host's set from what is here
+            _hand = ModSync.Words.HandFiles(p.Rows);
+            var third = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.ThirdParty);   // M4 downloads from mirrors; until then such a mod can't come
+            var fetch = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.Official);
             // the header and intro follow the join errors' catalog (MP-MODS); the rows keep mod sync's own words
             var header = JoinErrors.ModsHeader(HostName, p.Rows.Count);
             var lines = new List<string> { header.Title, header.What, "" };
-            var blocked = new List<string>();
-            foreach (var r in p.Rows)
-            {
-                lines.Add(ModSync.Words.Row(r) + "   " + ModSync.Words.Size(r.Bytes) + "   " + ModSync.Words.LabelText(r.Mod));
-                if (r.Mod.Label == ModSync.Label.Unavailable) blocked.Add(ModSync.Words.Blocked(r, HostName));
-                else if (r.Mod.Label == ModSync.Label.ThirdParty)   // M4 downloads from mirrors; until then such a mod can't come
-                    blocked.Add(r.Mod.Name + " " + r.Mod.Mod.Version + " comes from " + r.Mod.Domain + ": downloads from other sites come in a later RevaMP version.");
-            }
+            const int shown = 8;   // a long list: the first 8 rows, then how many more (the card has room for so much)
+            for (int i = 0; i < p.Rows.Count && i < shown; i++) { var r = p.Rows[i]; lines.Add(ModSync.Words.Row(r) + "   " + ModSync.Words.Size(r.Bytes) + "   " + ModSync.Words.LabelText(r.Mod)); }
+            if (p.Rows.Count > shown) lines.Add("and " + (p.Rows.Count - shown) + " more");
             lines.Add("");
-            if (blocked.Count > 0)
+            if (_hand.Count > 0) lines.Add(ModSync.Words.Unavailable(_hand, HostName));
+            foreach (var r in third) lines.Add(r.Mod.Name + " " + r.Mod.Mod.Version + " comes from " + r.Mod.Domain + ": downloads from other sites come in a later RevaMP version.");
+            long bytes = 0; foreach (var r in fetch) bytes += r.Bytes;
+            if (bytes > ModSync.MaxJoinBytes) { lines.Add(ModSync.Words.TooBig(bytes)); Status = "too big"; Say(string.Join("\n", lines), ("OK", Grey, null)); return; }
+            var copy = ("Copy list", Grey, (Action)(() => GUIUtility.systemCopyBuffer = ModSync.Words.CopyList(_hand)));
+            if (fetch.Count == 0)
             {
-                lines.AddRange(blocked);
                 Status = "blocked";
-                Say(string.Join("\n", lines), ("Copy list", Grey, () => GUIUtility.systemCopyBuffer = string.Join("\n", lines)), ("Cancel", Grey, null));
+                if (_hand.Count > 0) Say(string.Join("\n", lines), copy, ("OK", Grey, null));
+                else Say(string.Join("\n", lines), ("OK", Grey, null));
                 return;
             }
-            if (p.TooBig) { lines.Add(ModSync.Words.TooBig(p.Bytes)); Status = "too big"; Say(string.Join("\n", lines), ("OK", Grey, null)); return; }
-            lines.Add(ModSync.Words.Legend(HostName));
-            if (p.AnyThirdParty) lines.Add(ModSync.Words.Warning(HostName));
+            lines.Add(ModSync.Words.Legend(HostName, third.Count > 0 || p.AnyThirdParty));
             lines.Add(ModSync.Words.Set(HostName));
-            lines.Add(ModSync.Words.Size(p.Bytes) + " to download.");
-            Status = "asked";
-            Say(string.Join("\n", lines), ("Download & quit", Green, Download), ("Cancel", Grey, () => Status = "cancelled"));
+            lines.Add(ModSync.Words.Size(bytes) + " to download.");
+            bool complete = _hand.Count == 0 && third.Count == 0;
+            Status = complete ? "asked" : "asked, files by hand too";
+            if (complete) Say(string.Join("\n", lines), ("Download & quit", Green, Download), ("Cancel", Grey, () => Status = "cancelled"));
+            else if (_hand.Count > 0) Say(string.Join("\n", lines), ("Download", Green, Download), copy, ("Cancel", Grey, () => Status = "cancelled"));
+            else Say(string.Join("\n", lines), ("Download", Green, Download), ("Cancel", Grey, () => Status = "cancelled"));
+        }
+
+        /// The player's own mod files by hash (plugins/ but RevaMP's folder, and TLDLoaderMods): what a server's set can
+        /// take from here instead of downloading it.
+        internal static Dictionary<string, string> DiskFiles()
+        {
+            var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var root in new[] { BepInEx.Paths.PluginPath, Path.Combine(Bep, "TLDLoaderMods") })
+            {
+                if (!Directory.Exists(root)) continue;
+                foreach (var f in Directory.GetFiles(root, "*", SearchOption.AllDirectories))
+                    try
+                    {
+                        string rel = f.Substring(root.Length).TrimStart(Path.DirectorySeparatorChar, '/');
+                        if (rel.StartsWith("TLDRevamp" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)) continue;
+                        if (Array.IndexOf(ModCatalog.FileTypes, Path.GetExtension(f).ToLowerInvariant()) < 0 || new FileInfo(f).Length > ModSync.MaxModBytes) continue;
+                        map[HashOf(f)] = f;
+                    }
+                    catch (Exception e) { Plugin.Log.LogWarning("mod sync: " + Path.GetFileName(f) + ": " + e.Message); }
+            }
+            return map;
         }
 
         // ------------------------------------------------------------------ the download
@@ -126,17 +159,18 @@ namespace TLDRevamp.Net
         static IEnumerator Fetch(ModSync.Plan p)
         {
             string failure = null;
-            Say("Downloading " + p.Rows.Count + (p.Rows.Count == 1 ? " mod" : " mods") + " (" + ModSync.Words.Size(p.Bytes) + ")...", ("Cancel", Grey, () => _cancel = true));
+            Say("Downloading " + p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.Official).Count + " mod(s)...", ("Cancel", Grey, () => _cancel = true));
             yield return null; yield return null;   // the card shows (MainMenu asks it on the next frame)
             var stored = ModSets.StoredHashes(Bep);
             int i = 0;
-            foreach (var r in p.Rows)
+            var rows = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.Official);
+            foreach (var r in rows)
             {
                 i++;
                 var wanted = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                 foreach (var f in r.Mod.Mod.Files) if (!stored.Contains(f.Sha256)) wanted.Add(f.Sha256);
                 if (wanted.Count == 0) continue;
-                ModsScreen.Retext("Downloading " + r.Mod.Name + " (" + i + " of " + p.Rows.Count + ")...");
+                ModsScreen.Retext("Downloading " + r.Mod.Name + " (" + i + " of " + rows.Count + ")...");
                 byte[] data = null; string err = null;
                 var release = r.Mod.Release;   // Official: the joiner's own catalog says where (third-party mirrors: M4)
                 yield return Get(release.Url, (int)Math.Min(release.Size, ModSync.MaxModBytes), (b, e) => { data = b; err = e; });
@@ -163,14 +197,34 @@ namespace TLDRevamp.Net
             ModsScreen.AnswerChoice(-1);   // the progress card goes (no button pressed)
             if (_cancel) { Status = "cancelled"; yield break; }
             if (failure != null) { Status = "failed: " + failure; Say(failure, ("OK", Grey, null)); yield break; }
+            if (_hand.Count > 0 || p.Rows.Exists(r => r.Mod.Label == ModSync.Label.ThirdParty))
+            {
+                // the rest can't be downloaded: what came is kept (the next join takes it from the store)
+                Status = "downloaded, files by hand still missing";
+                Say("Downloaded what could be downloaded. Now get the other files from " + HostName + ":\n" + ModSync.Words.Unavailable(_hand, HostName),
+                    ("Copy list", Grey, () => GUIUtility.systemCopyBuffer = ModSync.Words.CopyList(_hand)), ("OK", Grey, null));
+                yield break;
+            }
+            Finish(p);
+        }
+
+        /// Every file of the host's is here: the player's own copies go to the store too, then the set is built,
+        /// pended for the next start, and the rejoin marker written.
+        static void Finish(ModSync.Plan p)
+        {
             try
             {
+                var stored = ModSets.StoredHashes(Bep);
+                var disk = DiskFiles();
+                foreach (var m in _host.Mods)
+                    foreach (var f in m.Files)
+                        if (!stored.Contains(f.Sha256) && disk.TryGetValue(f.Sha256, out var file)) ModSets.Put(Bep, f.Sha256, File.ReadAllBytes(file));
                 string trimmed = ModSets.Trim(Bep);
                 string set = ModSets.Build(Bep, _host, HostName);
                 ModSets.Pend(Bep, set);
                 if (_steam != 0 || !string.IsNullOrEmpty(_address)) ModSets.WriteRejoin(Bep, set, _steam, _steam != 0 ? null : _address, DateTime.UtcNow);
                 Status = "ready " + set;
-                Plugin.Log.LogInfo("mod sync: " + p.Rows.Count + " mods ready in set " + set + (trimmed != null ? "; " + trimmed : ""));
+                Plugin.Log.LogInfo("mod sync: " + _host.Mods.Count + " mods ready in set " + set + (trimmed != null ? "; " + trimmed : ""));
                 Say("Ready. Quit the game and start it again: you'll join " + HostName + " with their mods." + (trimmed != null ? "\n" + trimmed : ""),
                     ("Quit now", Orange, Application.Quit), ("Not now", Grey, NotNow));
             }

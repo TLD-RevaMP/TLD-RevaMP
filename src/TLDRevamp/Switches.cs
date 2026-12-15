@@ -475,7 +475,7 @@ namespace TLDRevamp
             ("TLDRevamp.Net.ModObjects.SettingsInterval", Kind.OptIn, "Other values tune settings interval for ModObjects."),
             ("TLDRevamp.Net.ModObjects.StoreMargin", Kind.OptIn, "Other values tune ModObjects.StoreMargin (The far store's margin: a copy goes when its player is this many times ViewRange away (it came at ViewRange))."),
             ("TLDRevamp.Net.ModInstall.MaxBytes", Kind.OptIn, "Other values tune maximum catalog download bytes."),
-            ("TLDRevamp.Net.ModSync.StrictPlugins", Kind.OptIn, "true: every plain BepInEx plugin must match at join, not only the multiplayer API's mods (mod sync; turned on after third-party mirrors (M4) and a passing two-player run)."),
+            ("TLDRevamp.Net.ModSync.StrictPlugins", Kind.Test, "false: plain BepInEx plugins needn't match at join (only the multiplayer API's mods, and TLD Loader mods per LoaderModsMustMatch), as before mod sync."),
             ("TLDRevamp.Net.LegacyBots.BotCars", Kind.Test, "true: enables bot cars in Mp."),
             ("TLDRevamp.Net.LegacyBots.BotDriverSeat", Kind.OptIn, "Other values tune bot driver seat for Mp."),
             ("TLDRevamp.Net.LegacyBots.BotItemHeld", Kind.OptIn, "true: enables bot item held in Mp."),

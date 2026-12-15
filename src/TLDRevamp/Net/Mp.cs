@@ -548,8 +548,14 @@ namespace TLDRevamp.Net
                 {
                     var theirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
                     foreach (var l in have) theirs.UnionWith(l.Hashes);
+                    var handFiles = new List<string>();
                     foreach (var m in hostList.Mods)
-                        if (m.Source == ModSync.NoSource && !m.Files.TrueForAll(f => theirs.Contains(f.Sha256))) Plugin.Log.LogWarning(ModSync.Words.HostLog(m));
+                        if (m.Source == ModSync.NoSource && !m.Files.TrueForAll(f => theirs.Contains(f.Sha256)))
+                        {
+                            Plugin.Log.LogWarning(ModSync.Words.HostLog(m));
+                            foreach (var f in m.Files) handFiles.Add(f.Path.Substring(f.Path.LastIndexOf('/') + 1));
+                        }
+                    if (handFiles.Count > 0) Notice(ModSync.Words.HostChat(Session.CleanName(name), handFiles));   // the host can send them
                 }
                 _w.Reset(); _w.U8(Protocol.ModsNeeded);
                 ModSync.Write(_w, hostList);

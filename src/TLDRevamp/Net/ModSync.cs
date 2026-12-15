@@ -148,11 +148,11 @@ namespace TLDRevamp.Net
             return r.Bad ? null : list;
         }
 
-        /// Every plain BepInEx plugin must match too (Volkan 2026-12-15: no mod is optional). OFF until third-party
-        /// mirrors (M4) exist and a two-player run passes: until then a hand-installed plugin with no download source
-        /// would keep its player out of every modded host. Off, joins are refused as before (the multiplayer API's mods,
-        /// TLD Loader mods per Mods.LoaderModsMustMatch); a differing plain plugin is only logged.
-        public static bool StrictPlugins;
+        /// Every plain BepInEx plugin must match too (Volkan 2026-12-15: no mod is optional; a hand-installed one is
+        /// named file by file, so the joiner can get it from the host). ON. Off (tests): joins are refused as before
+        /// mod sync (the multiplayer API's mods, TLD Loader mods per Mods.LoaderModsMustMatch); a differing plain plugin
+        /// is only logged.
+        public static bool StrictPlugins = true;
 
         /// Whether the host refuses: with StrictPlugins every difference counts, without it only the multiplayer API's
         /// own check (apiSame; TLD Loader mods keep their own check after it).
@@ -447,19 +447,70 @@ namespace TLDRevamp.Net
             public static string Title(string host, int n) => host + " plays with " + n + (n == 1 ? " mod" : " mods") + " you don't have";
             public static string Row(Row r) => r.Mod.Name + " " + r.Mod.Mod.Version + (r.Need == Need.Update && !string.IsNullOrEmpty(r.YouHave) ? " (you have " + r.YouHave + ")" : "");
             public static string LabelText(Labelled l) => l.Label == Label.Official ? "Official RevaMP" : l.Label == Label.ThirdParty ? "Third party · " + l.Domain : "Not available";
-            public static string Legend(string host) => "Official: checked by RevaMP. Third party: from a site " + host + " chose, not checked by us.";
+            public static string Legend(string host, bool thirdParty = true) => "Official: checked by RevaMP." + (thirdParty ? " Third party: from a site " + host + " chose, not checked by us." : "");
             public static string Warning(string host) => "Third-party mods are someone else's code running on your PC. Install them only if you trust " + host + ".";
             public static string Set(string host) => "These are used only while you play with " + host + ". Your own mods and saves stay as they are.";
 
-            /// Why a mod can't be downloaded, naming it and what the host has to do.
-            public static string Blocked(Row r, string host) =>
-                r.Mod.Mod.Source == FromCatalog
-                    ? r.Mod.Name + " " + r.Mod.Mod.Version + " isn't in RevaMP's mod list. Ask " + host + " to update it or add it to their mod mirror."
-                    : r.Mod.Name + " " + r.Mod.Mod.Version + " can't be downloaded: " + host + " has no download source for it. Ask " + host + " to add it to their mod mirror.";
+            /// A file a joiner has to get from the host person (a mod with no download source): its name, the folder it
+            /// goes in, the mod's version, its size and SHA-256 (Volkan 2026-12-15: name the files so the joiner can ask).
+            public sealed class HandFile { public string Name, Folder, Version, Sha256; public long Size; public string Path => Folder + Name; }
+
+            public static List<HandFile> HandFiles(IEnumerable<Row> rows)
+            {
+                var list = new List<HandFile>();
+                foreach (var r in rows)
+                {
+                    if (r.Mod.Label != Label.Unavailable) continue;
+                    string root = r.Mod.Mod.Kind == Kind.Loader ? "BepInEx/TLDLoaderMods/" : "BepInEx/plugins/";
+                    foreach (var f in r.Mod.Mod.Files)
+                    {
+                        int slash = f.Path.LastIndexOf('/');
+                        list.Add(new HandFile { Name = f.Path.Substring(slash + 1), Folder = root + (slash < 0 ? "" : f.Path.Substring(0, slash + 1)),
+                            Version = r.Mod.Mod.Version, Sha256 = f.Sha256, Size = f.Size });
+                    }
+                }
+                return list;
+            }
+
+            /// The first 8 hex digits of the hash: enough to tell the right file from another one by eye.
+            public static string Fingerprint(string sha256) => string.IsNullOrEmpty(sha256) ? "" : sha256.Substring(0, Math.Min(8, sha256.Length));
+
+            public static string HandLine(HandFile f) => f.Name + " (" + (string.IsNullOrEmpty(f.Version) ? "" : f.Version + ", ") + Size(f.Size) + ", " + Fingerprint(f.Sha256) + ")";
+
+            /// The refusal's words for files that can't be downloaded, in the join errors' style.
+            public static string Unavailable(IList<HandFile> files, string host)
+            {
+                if (files.Count == 0) return "";
+                if (files.Count == 1)
+                    return host + " uses mods you don't have that can't be downloaded: " + HandLine(files[0]) + ". Ask " + host +
+                           " to send you the file and put it in " + files[0].Folder + ", then join again.";
+                var lines = new List<string> { host + " uses mods you don't have that can't be downloaded:" };
+                foreach (var f in files) lines.Add("  " + HandLine(f) + " in " + f.Folder);
+                lines.Add("Ask " + host + " to send you these files and put each in its folder, then join again.");
+                return string.Join("\n", lines);
+            }
+
+            /// Copy list: every such file with its full path, version, exact size and full SHA-256.
+            public static string CopyList(IList<HandFile> files)
+            {
+                var lines = new List<string>();
+                foreach (var f in files) lines.Add(f.Path + "  " + (string.IsNullOrEmpty(f.Version) ? "-" : f.Version) + "  " + f.Size + " bytes  sha256 " + f.Sha256);
+                return string.Join("\n", lines);
+            }
+
             public static string TooBig(long bytes) => "These mods are " + Size(bytes) + ", more than the " + Size(MaxJoinBytes) + " one join may download.";
 
-            /// The host's log line when a joiner lacks a mod with no download source.
-            public static string HostLog(Mod m) => "a joiner needs " + m.Name + " " + m.Version + ", which has no download source: add it to your mod mirror (Settings > Revamp > Multiplayer > Mod mirror)";
+            /// The host's log line when a joiner lacks a mod with no download source: the files, by path.
+            public static string HostLog(Mod m)
+            {
+                string root = m.Kind == Kind.Loader ? "BepInEx/TLDLoaderMods/" : "BepInEx/plugins/";
+                var paths = new List<string>(); foreach (var f in m.Files) paths.Add(root + f.Path);
+                return "a joiner needs files you installed by hand: " + string.Join(", ", paths) + " (" + m.Name + " " + m.Version + "): send them the files";
+            }
+
+            /// The host's chat line for the same: who, and the file names.
+            public static string HostChat(string joiner, IList<string> fileNames) =>
+                joiner + " needs " + (fileNames.Count == 1 ? "a file" : "files") + " you installed by hand: " + string.Join(", ", fileNames) + ". Send " + (fileNames.Count == 1 ? "it" : "them") + " to " + joiner + ".";
 
             public static string Size(long n) => n >= 1 << 20 ? (n / 1048576.0).ToString("0.0", CultureInfo.InvariantCulture) + " MB" : Math.Max(1, (n + 1023) / 1024) + " KB";
         }

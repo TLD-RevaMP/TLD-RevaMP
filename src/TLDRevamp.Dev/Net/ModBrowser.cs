@@ -100,10 +100,26 @@ namespace TLDRevamp.Net
                     hand.Files.Add(new ModSync.File { Path = "HandMod/HandMod.dll", Sha256 = new string('f', 64), Size = 300 });
                     host.Mods.Add(hand);
                 }
+                // local <path under plugins>: the host also runs that file, installed by hand; this game has it on disk
+                int local = Array.IndexOf(parts, "local");
+                if (local > 3 && local + 1 < parts.Length)
+                {
+                    string file = System.IO.Path.Combine(BepInEx.Paths.PluginPath, parts[local + 1].Replace('/', System.IO.Path.DirectorySeparatorChar));
+                    var own = new ModSync.Mod { Id = "test.local", Name = "Local Mod", Version = "1.0", Source = ModSync.NoSource };
+                    own.Files.Add(new ModSync.File { Path = parts[local + 1], Sha256 = ModSyncPrompt.HashOf(file), Size = new System.IO.FileInfo(file).Length });
+                    host.Mods.Add(own);
+                }
                 ModSyncPrompt.Show(host, host.Host, 0, Array.IndexOf(parts, "rejoin") > 3 ? "127.0.0.1:27999" : null);
             }
             else if (parts.Length == 2 && parts[1] == "download") ModsScreen.AnswerChoice(0);
-            else if (parts.Length == 2 && parts[1] == "cancel") ModsScreen.AnswerChoice(1);
+            else if (parts.Length == 2 && (parts[1] == "cancel" || parts[1] == "copy"))
+            {
+                // press the button with that label (the card has two or three: Download, Copy list, Cancel)
+                string want = parts[1] == "cancel" ? "Cancel" : "Copy list";
+                var buttons = ModsScreen.CardButtons();
+                int at = buttons.FindIndex(b => b.Shown && b.Label == want);
+                if (at >= 0) ModsScreen.AnswerChoice(at);
+            }
             var p = ModSyncPrompt.Current;
             var rows = new List<string>(); var blocked = new List<string>();
             if (p != null)
@@ -111,13 +127,13 @@ namespace TLDRevamp.Net
                 foreach (var r in p.Rows)
                     rows.Add("{\"id\":" + Json.Str(r.Mod.Mod.Id) + ",\"text\":" + Json.Str(ModSync.Words.Row(r)) + ",\"label\":" + Json.Str(ModSync.Words.LabelText(r.Mod)) +
                              ",\"size\":" + r.Bytes + ",\"need\":" + Json.Str(r.Need.ToString()) + "}");
-                foreach (var r in p.Blocked) blocked.Add(Json.Str(ModSync.Words.Blocked(r, ModSyncPrompt.HostName)));
+                foreach (var f in ModSync.Words.HandFiles(p.Rows)) blocked.Add(Json.Str(f.Path + "  " + ModSync.Words.HandLine(f)));
             }
             string bep = BepInEx.Paths.BepInExRootPath, pending = System.IO.Path.Combine(ModSets.Dir(bep), "pending.txt");
             return "{\"status\":" + Json.Str(ModSyncPrompt.Status) + ",\"open\":" + (ModsScreen.Question != null ? "true" : "false") + ",\"question\":" + Json.Str(ModsScreen.Question ?? "") +
                    ",\"rows\":[" + string.Join(",", rows) + "],\"blocked\":[" + string.Join(",", blocked) + "],\"canDownload\":" + (p != null && p.CanDownload ? "true" : "false") +
                    ",\"bytes\":" + (p?.Bytes ?? 0) + ",\"active\":" + Json.Str(ModSets.Active(bep)) + ",\"pending\":" + Json.Str(System.IO.File.Exists(pending) ? System.IO.File.ReadAllText(pending).Trim() : "") +
-                   ",\"stored\":" + ModSets.StoredHashes(bep).Count + ",\"menuLine\":" + Json.Str(ModSyncPrompt.MenuLine ?? "") + "}";
+                   ",\"stored\":" + ModSets.StoredHashes(bep).Count + ",\"menuLine\":" + Json.Str(ModSyncPrompt.MenuLine ?? "") + ",\"clipboard\":" + Json.Str(UnityEngine.GUIUtility.systemCopyBuffer ?? "") + "}";
         }
 
         internal static string CardAnswer = "";
