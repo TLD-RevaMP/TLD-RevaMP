@@ -185,6 +185,7 @@ namespace TLDRevamp.Net
         {
             _needed = null; _installQueue.Clear();
             ModCatalog.Cancel();
+            CloseDetail();
             ModImages.Release();   // the pictures' textures (the files stay on disk)
             if (_root != null) _root.SetActive(false);
             if (_list != null) _list.SetActive(false);
@@ -203,6 +204,7 @@ namespace TLDRevamp.Net
             { Close(); return; }
             if (__instance.Menu != null) __instance.Menu.SetActive(false);
             ModImages.Poll();
+            DetailTick();
             if (Time.unscaledTime >= _refreshAt) Refresh();
         }
 

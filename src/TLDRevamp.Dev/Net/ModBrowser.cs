@@ -227,11 +227,23 @@ namespace TLDRevamp.Net
                 }
                 return "{\"error\":\"no such sprite\"}";
             }
+            if (arg.StartsWith("images", StringComparison.Ordinal))
+            {
+                // mods images [slow=<seconds>]: the Mods list's picture textures alive now (none once the list is closed),
+                // and a test delay on every picture fetch (0: none), as on a slow connection
+                foreach (var p in arg.Substring(6).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
+                    if (p.StartsWith("slow=", StringComparison.Ordinal) && float.TryParse(p.Substring(5), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out float d))
+                        ModsScreen.ModImages.TestDelay = Math.Max(0f, d);
+                return "{\"images\":" + Json.Str(ModsScreen.ModImages.Live() + " | open: " + ModsScreen.IsOpen + " | test delay " + ModsScreen.ModImages.TestDelay + " s") + "}";
+            }
             if (arg.StartsWith("view", StringComparison.Ordinal))
             {
                 // mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2] [press=<id>:<label>] [pick=<version>|close|unverified]
                 //           [answer=yes|no]   (pick=unverified flips the Versions card's Unverified switch; answer: the open question)
-                string search = null, tab = null, ask = null, press = null, pick = null, answer = null; int sort = -1; float scroll = -1f;
+                //           [detail=<id>|close] [gallery=next|prev|<n>|enlarge|shrink|esc|primary] [rowshots=on|off]
+                //           (a mod's card and its pictures, ModsScreen.Detail.cs; rowshots: look option B)
+                string search = null, tab = null, ask = null, press = null, pick = null, answer = null, detail = null, gallery = null, rowShots = null;
+                int sort = -1; float scroll = -1f;
                 foreach (var p in arg.Substring(4).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries))
                 {
                     if (p.StartsWith("search=", StringComparison.Ordinal)) search = p.Substring(7).Replace('+', ' ');
@@ -242,8 +254,11 @@ namespace TLDRevamp.Net
                     else if (p.StartsWith("press=", StringComparison.Ordinal)) press = p.Substring(6).Replace('+', ' ');
                     else if (p.StartsWith("pick=", StringComparison.Ordinal)) pick = p.Substring(5);
                     else if (p.StartsWith("answer=", StringComparison.Ordinal)) answer = p.Substring(7);
+                    else if (p.StartsWith("detail=", StringComparison.Ordinal)) detail = p.Substring(7);
+                    else if (p.StartsWith("gallery=", StringComparison.Ordinal)) gallery = p.Substring(8);
+                    else if (p.StartsWith("rowshots=", StringComparison.Ordinal)) rowShots = p.Substring(9);
                 }
-                var v = ModsScreen.ListView(search, tab, sort, scroll, ask, press, pick, answer);
+                var v = ModsScreen.ListView(search, tab, sort, scroll, ask, press, pick, answer, detail, gallery, rowShots);
                 return v == null ? "{\"open\":false}" : "{\"view\":" + Json.Str(v) + "}";
             }
             if (arg.StartsWith("settings", StringComparison.Ordinal))

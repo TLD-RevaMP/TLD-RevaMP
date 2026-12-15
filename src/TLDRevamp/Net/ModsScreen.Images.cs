@@ -32,6 +32,7 @@ namespace TLDRevamp.Net
                 internal Texture2D Small;                            // the icon, or the screenshot's thumbnail
                 internal RenderTexture Full;                         // the screenshot, mipmapped (screenshots only)
                 internal float FullAsked = -1f;                      // when the full picture was last asked for
+                internal float Started;                              // when its fetch started (TestDelay)
                 internal bool TriedMirror;
                 internal UnityWebRequest Request; internal ModCatalog.LimitedDownload Data;
                 internal Task<string> Store;
@@ -43,6 +44,9 @@ namespace TLDRevamp.Net
             private static readonly List<Pic> Fetching = new List<Pic>(), Decoding = new List<Pic>();
             private static readonly Queue<Pic> FetchQueue = new Queue<Pic>(), DecodeQueue = new Queue<Pic>();
             private static ModImageCache _cache;
+            /// Tests only (bridge mods view slow=<s>): a fetch counts as done no sooner than this many seconds after it
+            /// started, as on a slow connection. 0 in play.
+            internal static float TestDelay;
             /// changes when a picture arrives or fails, so what shows them draws again; IconVersion only for icons (the
             /// list's rows are made again for it, not for every screenshot)
             internal static int Version, IconVersion;
@@ -130,6 +134,7 @@ namespace TLDRevamp.Net
                     // a plain GET: no query, cookies or headers of ours (the catalog's addresses carry none either)
                     p.Request = new UnityWebRequest(url, "GET", p.Data, null) { timeout = 20, redirectLimit = 4 };
                     p.Request.SendWebRequest();
+                    p.Started = Time.unscaledTime;
                     Fetching.Add(p);
                 }
                 catch (Exception e) { FetchFailed(p, e.Message); }
@@ -138,7 +143,7 @@ namespace TLDRevamp.Net
             private static void PollFetch(Pic p)
             {
                 if (p.Data.Exceeded) p.Request.Abort();
-                if (!p.Request.isDone) return;
+                if (!p.Request.isDone || TestDelay > 0f && Time.unscaledTime < p.Started + TestDelay) return;
                 Fetching.Remove(p);
                 string error = p.Data.Exceeded ? "larger than " + p.MaxBytes / 1024 + " KB" : p.Request.result != UnityWebRequest.Result.Success ? p.Request.error ?? "failed" : null;
                 byte[] bytes = error == null ? p.Data.Bytes : null;
@@ -299,7 +304,23 @@ namespace TLDRevamp.Net
                 });
             }
 
-            /// For the bridge (mods images): what is held now.
+            /// For the bridge (mods images): every texture of the Mods list's pictures alive in the game now, whoever holds
+            /// it (after Release this must be none), counted by name.
+            internal static string Live()
+            {
+                int small = 0, full = 0, all2d = 0, allRt = 0; long bytes = 0;
+                foreach (var t in Resources.FindObjectsOfTypeAll<Texture>())
+                {
+                    if (t is Texture2D) all2d++; else if (t is RenderTexture) allRt++;   // a decoded picture left behind has no name
+                    if (t == null || t.name == null || !t.name.StartsWith("TLDRevampMod", StringComparison.Ordinal) || t.name == "TLDRevampModCard" || t.name == "TLDRevampModRow") continue;
+                    if (t is RenderTexture) { full++; bytes += (long)t.width * t.height * 16 / 3; }
+                    else if (t is Texture2D) { small++; bytes += (long)t.width * t.height * 4; }
+                }
+                return "live picture textures: " + small + " small, " + full + " full, ~" + bytes / 1024 + " KB; all textures in the game: " +
+                    all2d + " 2D, " + allRt + " render";
+            }
+
+            /// For the bridge (mods view): what is held now.
             internal static string Describe()
             {
                 int small = 0, full = 0, failed = 0, busy = 0; long bytes = 0;
@@ -310,7 +331,7 @@ namespace TLDRevamp.Net
                     if (p.State == State.Failed) failed++;
                     if (p.State != State.Ready && p.State != State.Failed) busy++;
                 }
-                return "pictures " + Pics.Count + ", small " + small + ", full " + full + ", loading " + busy + ", failed " + failed +
+                return "pictures " + Pics.Count + ", fetching " + Fetching.Count + ", decoding " + Decoding.Count + ", small " + small + ", full " + full + ", loading " + busy + ", failed " + failed +
                     " (" + FailedThisRun.Count + " this run), textures ~" + (bytes / 1024) + " KB, cache " + Cache.Folder;
             }
         }

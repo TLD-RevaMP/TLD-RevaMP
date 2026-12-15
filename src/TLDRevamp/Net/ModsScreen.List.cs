@@ -244,6 +244,7 @@ namespace TLDRevamp.Net
             }
             _dialog.SetActive(false);
             BuildVersions();
+            BuildDetail(save);
         }
 
         /// The Versions card: every catalog version of one mod, newest first, each with its date, size, what it needs and
@@ -533,6 +534,9 @@ namespace TLDRevamp.Net
             if (st.Downloads > 0) meta.Add(ModList.Short(st.Downloads) + " downloads");
             if (st.Published != default) meta.Add("updated " + ModList.Ago(st.Published, DateTime.UtcNow));
             if (v != null && v.Size > 0) meta.Add(ModInstall.Size(v.Size));
+            // there is more to see on its card (ModsScreen.Detail.cs)
+            int shots = m.Screenshots?.Count ?? 0;
+            if (shots > 0) meta.Add(shots == 1 ? "1 picture" : shots + " pictures");
             if (!string.IsNullOrEmpty(version)) meta.Add(Esc(version));
             r.Meta = string.Join("     ·     ", meta);
 
@@ -602,6 +606,12 @@ namespace TLDRevamp.Net
             row.transform.SetParent(_rows, false);
             // square corners (asked 2026-11-26): plain paper cut from inside the card, no rounded edge
             var img = row.GetComponent<Image>(); img.sprite = _rowPaper; img.type = Image.Type.Simple; img.color = Paper; img.raycastTarget = true;
+            // the row opens the mod's card (its buttons keep their own clicks); a little darker under the pointer, as the
+            // game's buttons are, so it reads as something to click
+            var open = row.AddComponent<Button>(); open.targetGraphic = img; open.navigation = new Navigation { mode = Navigation.Mode.None };
+            var tint = open.colors; tint.highlightedColor = new Color(.96f, .94f, .89f, 1f); tint.pressedColor = new Color(.9f, .87f, .8f, 1f);
+            tint.selectedColor = Color.white; tint.fadeDuration = .05f; open.colors = tint;
+            open.onClick.AddListener(() => OpenDetail(m));
             const float height = 178f;
             row.GetComponent<LayoutElement>().preferredHeight = height;
             var rt = (RectTransform)row.transform;
@@ -628,7 +638,19 @@ namespace TLDRevamp.Net
                 Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = iconLoading ? "" : Esc(ModList.Initials(m.Name ?? m.Id));
             }
 
-            const float textLeft = height + 26f, textRight = 360f;
+            // option B (RowShots): the first screenshot beside the text, 16:9 in the row's height, filled when it is in
+            var firstShot = RowShots && m.Screenshots != null && m.Screenshots.Count > 0 ? m.Screenshots[0] : null;
+            const float shotH = height - 2f * 15f, shotW = shotH * 16f / 9f;
+            if (firstShot != null)
+            {
+                var box = (RectTransform)new GameObject("Screenshot", typeof(RectTransform), typeof(Image)).transform;
+                box.SetParent(rt, false); TopRight(box, 360f, 15f, shotW, shotH);
+                box.GetComponent<Image>().color = new Color32(0x32, 0x32, 0x32, 0xFF);
+                var raw = new GameObject("Picture", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+                raw.transform.SetParent(box, false); raw.raycastTarget = false; raw.enabled = false; Stretch(raw.transform);
+                RowThumbs.Add(new KeyValuePair<RawImage, ModCatalog.Screenshot>(raw, firstShot));
+            }
+            float textLeft = height + 26f, textRight = firstShot != null ? 360f + shotW + 24f : 360f;
             bool settings = ModConfig(m.Id) != null;
             var head = NewText(rt, _paperStyle, 42f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
             Band(head.rectTransform, textLeft, textRight, 6f, 58f); head.text = s.Head;
@@ -763,6 +785,7 @@ namespace TLDRevamp.Net
                 _shown = k;
                 for (int i = _rows.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_rows.GetChild(i).gameObject);
                 _rows.DetachChildren();
+                RowThumbs.Clear();
                 foreach (var s in states) Row(s.Key, s.Value);
                 foreach (var lm in loaders) LoaderRow(lm);
                 if (states.Count == 0 && loaders.Count == 0)
@@ -777,6 +800,7 @@ namespace TLDRevamp.Net
             Tab(_tabAll, "All mods", !_installedTab);
             Tab(_tabInstalled, "Installed (" + (installedCount + loaderCount) + ")", _installedTab);
             ListMessage();
+            RefreshDetail();
         }
 
         private static void ListMessage()
@@ -798,7 +822,7 @@ namespace TLDRevamp.Net
         /// For the bridge (mods view ...): set the search, tab and sort as a player would, and read back the rows.
         /// pick: on the open Versions card, that version's button, clicked as a player would (pick=close closes the card).
         internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null, string pick = null,
-            string answer = null)
+            string answer = null, string detail = null, string gallery = null, string rowShots = null)
         {
             if (!ListOpen) return null;
             if (answer != null)
@@ -825,6 +849,7 @@ namespace TLDRevamp.Net
                     vb.onClick.Invoke();
                 }
             }
+            if (rowShots != null) { RowShots = rowShots == "on"; _shown = null; }
             if (search != null) _search.text = search == "-" ? "" : search;
             if (tab != null) _installedTab = tab == "installed";
             if (sort >= 0 && _sort != null) _sort.value = sort;
@@ -867,7 +892,9 @@ namespace TLDRevamp.Net
             }
             if (_versions.activeSelf) rows.Add("versions hint: " + _versionsHint.text + " | switch: " + _unverifiedSwitch.GetComponentInChildren<TextMeshProUGUI>(true).text);
             if (_dialog.activeSelf) rows.Add("question: " + _dialogText.text);
-            return _listCount.text + "\n" + string.Join("\n", rows) + "\nmessage: " + _listMessage.text + "\nnumbers: " + ModStatsFetch.Stats.Count + " assets";
+            string card = DetailView(detail, gallery);
+            return _listCount.text + "\n" + string.Join("\n", rows) + "\nmessage: " + _listMessage.text + "\nnumbers: " + ModStatsFetch.Stats.Count + " assets" +
+                "\n" + card + "\n" + ModImages.Describe() + "\nrow screenshots: " + (RowShots ? "on" : "off");
         }
 
         // ---------------------------------------------------------------- download numbers
