@@ -92,6 +92,10 @@ static class ModSyncTest
             "https://localhost/m.json", "https://router.local/m.json", "https://nas.lan/m.json", "https://intranet/m.json",
             "https://box.home.arpa/m.json", "https://site.test/m.json", "https://0x7f000001/m.json", "https://2130706433/m.json", "not a url" })
             Check("mirror refused: " + bad, ModSync.MirrorUrlProblem(bad) != null);
+        Check("a signed download redirect with a query is followed", ModSync.RedirectProblem("https://release-assets.githubusercontent.com/github-production-release-asset/1/2?sp=r&sv=2018&sig=abc") == null);
+        foreach (var bad in new[] { "http://objects.githubusercontent.com/x?a=1", "https://" + Ip(10, 0, 0, 2) + "/x?a=1", "https://localhost/x?a=1",
+            "https://router.local/x", UserInMirror + "?a=1", "https://objects.githubusercontent.com:444/x", "https://objects.githubusercontent.com/x#f", "/relative/x" })
+            Check("redirect refused: " + bad, ModSync.RedirectProblem(bad) != null);
         Check("non-Latin domain shown in ASCII", ModSync.Domain("https://b\u00fccher.example.net/m.json") == "xn--bcher-kva.example.net");
         Check("domain lower-cased", ModSync.Domain("https://Mods.Example.NET/m.json") == "mods.example.net");
         foreach (var ip in new[] { Ip(10, 0, 0, 1), Ip(172, 16, 5, 4), Ip(192, 168, 1, 1), "127.0.0.1", "169.254.1.1", "100.64.0.1", "0.0.0.0", "224.0.0.1", "::1", "fe80::1", "fd00::1", "::ffff:" + Ip(192, 168, 0, 1), "::" })

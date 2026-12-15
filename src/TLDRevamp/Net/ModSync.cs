@@ -129,6 +129,17 @@ namespace TLDRevamp.Net
             return null;
         }
 
+        /// Why a redirect's target is refused, or null: as a mirror address, except that a query is allowed. Hosts hand
+        /// out signed, expiring download addresses that carry one (GitHub's release assets do); they come from the
+        /// server, not from us, so they hold nothing about the player.
+        public static string RedirectProblem(string url)
+        {
+            if (string.IsNullOrEmpty(url) || url.Length > 4096) return "No redirect address.";
+            if (!Uri.TryCreate(url, UriKind.Absolute, out var u)) return "The redirect address doesn't parse.";
+            string bare = u.GetComponents(UriComponents.SchemeAndServer | UriComponents.UserInfo | UriComponents.Path, UriFormat.UriEscaped);
+            return u.Fragment.Length != 0 ? "The redirect address can't carry a #." : MirrorUrlProblem(bare);
+        }
+
         private static readonly string[] LocalSuffixes = { ".localhost", ".local", ".lan", ".home", ".internal", ".intranet", ".corp", ".home.arpa", ".test", ".invalid", ".example" };
 
         /// The mirror's domain as the prompt shows it: lower case, non-Latin names in their ASCII (punycode) form, so a
