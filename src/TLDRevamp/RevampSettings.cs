@@ -431,6 +431,14 @@ namespace TLDRevamp
                     "RevaMP's own catalog on GitHub.",
                 GetText = () => Net.ModCatalog.Url != null ? Net.ModCatalog.Url.Value : Net.ModCatalog.DefaultUrl,
                 SetText = text => { if (Net.ModCatalog.Url != null) Net.ModCatalog.Url.Value = CatalogAddressTyped(text); } });
+            Entries.Add(new Entry { Key = "modMirrorUrl", Label = "Mod mirror (when you host)", Kind = Kind.Text, RuntimeOnly = true,
+                DefaultText = "",
+                Help = "Mods you run that RevaMP's catalog doesn't have can be downloaded by players who join you from your own " +
+                    "mod list: an https:// address of a list in the mod catalog's format, on a site you control. Joiners see its " +
+                    "site name and that the mods are Third party, someone else's code. Every file must match your own exactly.\n\n" +
+                    "Empty (the default): no mirror; joiners are told the names of such files to get from you.",
+                GetText = () => Net.ModSyncHost.MirrorUrl != null ? Net.ModSyncHost.MirrorUrl.Value : "",
+                SetText = text => { if (Net.ModSyncHost.MirrorUrl != null) Net.ModSyncHost.MirrorUrl.Value = (text ?? "").Trim(); } });
             Updater.UpdateCheck.SettingsRows();   // Updates: shown only while [Updates] Enabled is on
             Header("Debugging", "Performance measurements and player bug reports.");
             Toggle("overlay", "Performance overlay", 1,

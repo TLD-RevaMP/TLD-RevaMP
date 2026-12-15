@@ -130,8 +130,11 @@ namespace TLDRevamp.Net
         public static bool SourceUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) &&
             u.Scheme == "https" && u.UserInfo.Length == 0;
 
-        public static Catalog Parse(byte[] data)
+        /// releaseUrl: which download addresses a release may have (default: GitHub release assets, ReleaseUrl); a
+        /// third-party mirror list is read with mod sync's own address check instead (ModSync.ParseMirror).
+        public static Catalog Parse(byte[] data, Func<string, bool> releaseUrl = null)
         {
+            releaseUrl = releaseUrl ?? ReleaseUrl;
             if (data == null || data.Length == 0 || data.Length > MaxCatalogBytes) throw new InvalidDataException("Catalog size limit exceeded or empty catalog.");
             Catalog c;
             using (var s = new MemoryStream(data, false))
@@ -141,7 +144,7 @@ namespace TLDRevamp.Net
             c.Mods.RemoveAll(m => m == null || string.IsNullOrEmpty(m.Id) || !ids.Add(m.Id) || m.Versions == null);
             foreach (var m in c.Mods)
             {
-                m.Versions.RemoveAll(v => v == null || !ReleaseUrl(v.Url) || FilesProblem(v.Files) != null);
+                m.Versions.RemoveAll(v => v == null || !releaseUrl(v.Url) || FilesProblem(v.Files) != null);
                 foreach (var v in m.Versions)
                     if (v.Files != null) foreach (var f in v.Files) f.Hash = f.Hash.ToLowerInvariant();
                 if (!SourceUrl(m.Source)) m.Source = null;

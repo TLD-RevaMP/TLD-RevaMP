@@ -215,6 +215,19 @@ static class ModSyncTest
         Check("off: a plain plugin with no source is left out; Loader mods only while they must match", sentNoApi.Mods.Select(m => m.Id).SequenceEqual(new[] { "example.moda" }));
         Check("on: every mod is sent", ModSync.Sent(host, new HashSet<string>(), loader: false, strict: true).Mods.Count == host.Mods.Count);
 
+        // ---- a third-party mirror's list (M4): the catalog's format with the mirror's own https addresses
+        string mj = "{\"format\":1,\"mods\":[{\"id\":\"modb\",\"name\":\"Mod B\",\"versions\":[" +
+            "{\"version\":\"0.4.1\",\"url\":\"https://mods.example.net/files/ModB-0.4.1.dll\",\"sha256\":\"" + H('d') + "\",\"size\":40960}," +
+            "{\"version\":\"0.4.0\",\"url\":\"http://mods.example.net/files/ModB-0.4.0.dll\",\"sha256\":\"" + H('c') + "\",\"size\":40000}," +
+            "{\"version\":\"0.3.9\",\"url\":\"https://" + Ip(192, 168, 1, 5) + "/ModB.dll\",\"sha256\":\"" + H('e') + "\",\"size\":40000}," +
+            "{\"version\":\"0.3.8\",\"url\":\"https://mods.example.net/ModB.dll?token=1\",\"sha256\":\"" + H('1') + "\",\"size\":40000}]}]}";
+        var mirrorList = ModSync.ParseMirror(Encoding.UTF8.GetBytes(mj));
+        Check("a mirror list keeps its own https downloads", mirrorList.Mods.Single().Versions.Select(v => v.Version).SequenceEqual(new[] { "0.4.1" }));
+        Check("the same list read as RevaMP's catalog keeps none (GitHub release assets only)", ModCatalog.Parse(Encoding.UTF8.GetBytes(mj)).Mods.Count == 0);
+        Check("the mirror's release holding the host's files is found by hash", ModSync.MirrorRelease(mirrorList, host.Mods[1])?.Version == "0.4.1");
+        var notThere = Mod("ModB", Mirror, ModSync.Kind.Loader, ("ModB.dll", H('d'), 40960), ("ModB/extra.bundle", H('2'), 5));
+        Check("a mod with a file the mirror doesn't list: no release", ModSync.MirrorRelease(mirrorList, notThere) == null);
+
         // ---- the words
         Check("title", ModSync.Words.Title("Client 1", 3) == "Client 1 plays with 3 mods you don't have" && ModSync.Words.Title("Client 1", 1).EndsWith("1 mod you don't have"));
         Check("row names the version the joiner has", ModSync.Words.Row(plan.Rows[0]) == "Mod A 1.2.0 (you have 1.1.0)");

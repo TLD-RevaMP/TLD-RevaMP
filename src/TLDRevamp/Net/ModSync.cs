@@ -300,6 +300,23 @@ namespace TLDRevamp.Net
             return p.Id + "/" + p.Path.Substring(p.Path.LastIndexOf('/') + 1);
         }
 
+        /// A third-party mirror's list: the catalog's format, but its download addresses are its own (https, a public
+        /// domain name, no query) instead of GitHub release assets. Its hashes are checked like the catalog's.
+        public static ModCatalog.Catalog ParseMirror(byte[] data) => ModCatalog.Parse(data, u => MirrorUrlProblem(u) == null);
+
+        /// The release in a mirror's list that holds every one of this mod's files (by hash), or null.
+        public static ModCatalog.Release MirrorRelease(ModCatalog.Catalog mirror, Mod m)
+        {
+            if (mirror?.Mods == null) return null;
+            foreach (var cm in mirror.Mods)
+                foreach (var v in cm.Versions)
+                {
+                    var hashes = HashesOf(v);
+                    if (m.Files.TrueForAll(f => hashes.Contains(f.Sha256))) return v;
+                }
+            return null;
+        }
+
         /// The catalog release holding this DLL hash (its "sha256", or one of its files), or null.
         public static ModCatalog.Release FindRelease(ModCatalog.Catalog catalog, string sha256, out ModCatalog.Mod mod)
         {

@@ -37,7 +37,11 @@ namespace TLDRevamp.Net
 
         static string Bep => BepInEx.Paths.BepInExRootPath;
 
-        internal static bool CatalogTrusted => CatalogTrust == "https" && ModCatalog.Current != null && !ModCatalog.CatalogUnavailable &&
+        /// Tests only (the dev bridge's `mods sync test ... third`): no catalog mod counts as Official, so RevaMP's own
+        /// catalog can stand in for a third-party mirror list.
+        internal static bool TestCatalogUntrusted;
+
+        internal static bool CatalogTrusted => !TestCatalogUntrusted && CatalogTrust == "https" && ModCatalog.Current != null && !ModCatalog.CatalogUnavailable &&
             ModCatalog.Url != null && ModCatalog.CatalogAddress(ModCatalog.Url.Value) == ModCatalog.DefaultUrl;
 
         /// The host's list arrived with a refusal: ask on the main menu (after the live catalog is read).
@@ -59,6 +63,7 @@ namespace TLDRevamp.Net
             if (!_lineChecked)
             {
                 _lineChecked = true;
+                Runner();   // also reads a host's mod mirror while it hosts (ModSyncHost.Tick)
                 string set = ModSets.Active(Bep);
                 if (set != ModSets.Mine)
                 {
@@ -95,8 +100,8 @@ namespace TLDRevamp.Net
             var p = Current = ModSync.PlanFor(_host, LocalMods(), have, ModCatalog.Current, CatalogTrusted);
             if (p.Rows.Count == 0) { Status = "nothing to download"; Finish(p); return; }   // e.g. only extra mods differed: the host's set from what is here
             _hand = ModSync.Words.HandFiles(p.Rows);
-            var third = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.ThirdParty);   // M4 downloads from mirrors; until then such a mod can't come
-            var fetch = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.Official);
+            var third = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.ThirdParty);
+            var fetch = p.Rows.FindAll(r => r.Mod.Label != ModSync.Label.Unavailable);
             // the header and intro follow the join errors' catalog (MP-MODS); the rows keep mod sync's own words
             var header = JoinErrors.ModsHeader(HostName, p.Rows.Count);
             var lines = new List<string> { header.Title, header.What, "" };
@@ -105,7 +110,6 @@ namespace TLDRevamp.Net
             if (p.Rows.Count > shown) lines.Add("and " + (p.Rows.Count - shown) + " more");
             lines.Add("");
             if (_hand.Count > 0) lines.Add(ModSync.Words.Unavailable(_hand, HostName));
-            foreach (var r in third) lines.Add(r.Mod.Name + " " + r.Mod.Mod.Version + " comes from " + r.Mod.Domain + ": downloads from other sites come in a later RevaMP version.");
             long bytes = 0; foreach (var r in fetch) bytes += r.Bytes;
             if (bytes > ModSync.MaxJoinBytes) { lines.Add(ModSync.Words.TooBig(bytes)); Status = "too big"; Say(string.Join("\n", lines), ("OK", Grey, null)); return; }
             var copy = ("Copy list", Grey, (Action)(() => GUIUtility.systemCopyBuffer = ModSync.Words.CopyList(_hand)));
@@ -116,10 +120,11 @@ namespace TLDRevamp.Net
                 else Say(string.Join("\n", lines), ("OK", Grey, null));
                 return;
             }
-            lines.Add(ModSync.Words.Legend(HostName, third.Count > 0 || p.AnyThirdParty));
+            lines.Add(ModSync.Words.Legend(HostName, third.Count > 0));
+            if (third.Count > 0) lines.Add(ModSync.Words.Warning(HostName));
             lines.Add(ModSync.Words.Set(HostName));
             lines.Add(ModSync.Words.Size(bytes) + " to download.");
-            bool complete = _hand.Count == 0 && third.Count == 0;
+            bool complete = _hand.Count == 0;
             Status = complete ? "asked" : "asked, files by hand too";
             if (complete) Say(string.Join("\n", lines), ("Download & quit", Green, Download), ("Cancel", Grey, () => Status = "cancelled"));
             else if (_hand.Count > 0) Say(string.Join("\n", lines), ("Download", Green, Download), copy, ("Cancel", Grey, () => Status = "cancelled"));
@@ -159,11 +164,12 @@ namespace TLDRevamp.Net
         static IEnumerator Fetch(ModSync.Plan p)
         {
             string failure = null;
-            Say("Downloading " + p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.Official).Count + " mod(s)...", ("Cancel", Grey, () => _cancel = true));
+            Say("Downloading " + p.Rows.FindAll(r => r.Mod.Label != ModSync.Label.Unavailable).Count + " mod(s)...", ("Cancel", Grey, () => _cancel = true));
             yield return null; yield return null;   // the card shows (MainMenu asks it on the next frame)
             var stored = ModSets.StoredHashes(Bep);
             int i = 0;
-            var rows = p.Rows.FindAll(r => r.Mod.Label == ModSync.Label.Official);
+            var rows = p.Rows.FindAll(r => r.Mod.Label != ModSync.Label.Unavailable);
+            var lists = new Dictionary<string, ModCatalog.Catalog>(StringComparer.Ordinal);   // each mirror's list, read once
             foreach (var r in rows)
             {
                 i++;
@@ -172,16 +178,33 @@ namespace TLDRevamp.Net
                 if (wanted.Count == 0) continue;
                 ModsScreen.Retext("Downloading " + r.Mod.Name + " (" + i + " of " + rows.Count + ")...");
                 byte[] data = null; string err = null;
-                var release = r.Mod.Release;   // Official: the joiner's own catalog says where (third-party mirrors: M4)
-                yield return Get(release.Url, (int)Math.Min(release.Size, ModSync.MaxModBytes), (b, e) => { data = b; err = e; });
+                ModCatalog.Release release = r.Mod.Release;   // Official: the joiner's own catalog says where
+                Func<string, string> first = u => ModCatalog.ReleaseUrl(u) ? null : "not a release address";
+                if (r.Mod.Label == ModSync.Label.ThirdParty)
+                {
+                    // the host's mirror: its list first (once per mirror), then the release in it holding the host's files
+                    string src = r.Mod.Mod.Source;
+                    if (!lists.TryGetValue(src, out var list))
+                    {
+                        byte[] lb = null; string le = null;
+                        yield return Get(src, ModCatalog.MaxCatalogBytes, ModSync.MirrorUrlProblem, (b, e) => { lb = b; le = e; });
+                        try { list = lb == null ? null : ModSync.ParseMirror(lb); } catch (Exception e) { le = e.Message; list = null; }
+                        if (list == null) { failure = r.Mod.Domain + " could not be read (" + le + "). Try again later or ask " + HostName + "."; break; }
+                        lists[src] = list;
+                    }
+                    release = ModSync.MirrorRelease(list, r.Mod.Mod);
+                    if (release == null) { failure = r.Mod.Domain + "'s list doesn't have " + r.Mod.Name + " " + r.Mod.Mod.Version + ". Ask " + HostName + " to update their mod mirror."; break; }
+                    first = ModSync.MirrorUrlProblem;
+                }
+                yield return Get(release.Url, (int)Math.Min(release.Size, ModSync.MaxModBytes), first, (b, e) => { data = b; err = e; });
                 if (_cancel) break;
                 if (data == null) { failure = r.Mod.Name + " couldn't be downloaded (" + err + "). Nothing was installed."; break; }
                 try
                 {
-                    // each file must match the host's hash AND the catalog's: the label promised it, checked again here
+                    // each file must match the host's hash AND the list's (the catalog's, or the mirror's): checked again here
                     var catalogHashes = ModSync.HashesOf(release);
-                    foreach (var h in wanted) if (!catalogHashes.Contains(h)) throw new InvalidDataException("the host's file " + h + " is not in the catalog's release");
-                    if (data.LongLength != release.Size) throw new InvalidDataException("size " + data.LongLength + ", the catalog says " + release.Size);
+                    foreach (var h in wanted) if (!catalogHashes.Contains(h)) throw new InvalidDataException("the host's file " + h + " is not in the list's release");
+                    if (data.LongLength != release.Size) throw new InvalidDataException("size " + data.LongLength + ", the list says " + release.Size);
                     var got = ModSync.FromDownload(data, wanted, ModSync.MaxModBytes);
                     foreach (var h in wanted) if (!got.ContainsKey(h)) throw new InvalidDataException("no file with hash " + h);
                     foreach (var kv in got) ModSets.Put(Bep, kv.Key, kv.Value);
@@ -197,7 +220,7 @@ namespace TLDRevamp.Net
             ModsScreen.AnswerChoice(-1);   // the progress card goes (no button pressed)
             if (_cancel) { Status = "cancelled"; yield break; }
             if (failure != null) { Status = "failed: " + failure; Say(failure, ("OK", Grey, null)); yield break; }
-            if (_hand.Count > 0 || p.Rows.Exists(r => r.Mod.Label == ModSync.Label.ThirdParty))
+            if (_hand.Count > 0)
             {
                 // the rest can't be downloaded: what came is kept (the next join takes it from the store)
                 Status = "downloaded, files by hand still missing";
@@ -244,13 +267,21 @@ namespace TLDRevamp.Net
                 try { File.Delete(Path.Combine(ModSets.Dir(Bep), f)); } catch (IOException) { }
         }
 
-        /// One download, redirects followed by hand: the first address must be a GitHub release asset (the catalog's
-        /// rule), every later one passes ModSync.RedirectProblem. Plain GET: no cookies, ids or query of ours.
-        static IEnumerator Get(string url, int limit, Action<byte[], string> done)
+        /// One download, redirects followed by hand: the first address passes `first` (the catalog's rule: a GitHub
+        /// release asset; a mirror's: ModSync.MirrorUrlProblem), every later one ModSync.RedirectProblem, and no hop's name
+        /// may resolve to a private address (a host can't aim this game at a router). Plain GET: no cookies, ids or query
+        /// of ours.
+        internal static IEnumerator Get(string url, int limit, Func<string, string> first, Action<byte[], string> done)
         {
-            if (!ModCatalog.ReleaseUrl(url)) { done(null, "not a release address"); yield break; }
+            string why = first(url);
+            if (why != null) { done(null, why); yield break; }
             for (int hop = 0; hop < 4; hop++)
             {
+                string host = new Uri(url).IdnHost;
+                var dns = System.Threading.Tasks.Task.Run(() => System.Net.Dns.GetHostAddresses(host));
+                while (!dns.IsCompleted) yield return null;
+                if (dns.IsFaulted || dns.Result.Length == 0) { done(null, host + " can't be found"); yield break; }
+                foreach (var a in dns.Result) if (ModSync.PrivateAddress(a)) { done(null, host + " points into a private network"); yield break; }
                 var dl = new ModCatalog.LimitedDownload(limit);
                 using (var req = new UnityWebRequest(url, "GET", dl, null) { timeout = 45, redirectLimit = 0 })
                 {
@@ -260,7 +291,7 @@ namespace TLDRevamp.Net
                     {
                         string loc = req.GetResponseHeader("Location");
                         if (loc != null && Uri.TryCreate(new Uri(url), loc, out var abs)) loc = abs.AbsoluteUri;
-                        string why = ModSync.RedirectProblem(loc);
+                        why = ModSync.RedirectProblem(loc);
                         if (why != null) { done(null, "redirect refused: " + why); yield break; }
                         url = loc;
                         continue;
@@ -331,6 +362,8 @@ namespace TLDRevamp.Net
             return list;
         }
 
+        internal static void EnsureRunner() => Runner();
+
         static MonoBehaviour Runner()
         {
             if (_runner != null) return _runner;
@@ -378,6 +411,8 @@ namespace TLDRevamp.Net
     internal sealed class ModSyncRunner : MonoBehaviour
     {
         static GUIStyle _style;
+
+        void Update() { try { ModSyncHost.Tick(this); } catch (Exception e) { Diagnostics.QuietErrors.Once("ModSyncHost.Tick", e); } }
         static readonly Color Shadow = new Color32(20, 12, 6, 230);
 
         /// The main menu's line: lower left, white with a soft shadow like RevaMP's other marks, only on the main menu.

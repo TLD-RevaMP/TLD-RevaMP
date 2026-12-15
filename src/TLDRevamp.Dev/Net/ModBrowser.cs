@@ -93,6 +93,13 @@ namespace TLDRevamp.Net
                 var mod = new ModSync.Mod { Id = m.Id, Name = m.Name, Version = v.Version, Source = ModSync.FromCatalog, Kind = m.Kind == "loader" ? ModSync.Kind.Loader : ModSync.Kind.BepInEx };
                 if (v.Files != null && v.Files.Count > 0) foreach (var f in v.Files) mod.Files.Add(new ModSync.File { Path = ModSync.InstallPath(f.Path), Sha256 = f.Hash, Size = f.Size });
                 else mod.Files.Add(new ModSync.File { Path = string.IsNullOrEmpty(v.File) ? m.Id + "/" + m.Id + ".dll" : ModSync.InstallPath(v.File), Sha256 = v.Hash, Size = long.Parse(parts[3]) });
+                // third: the mod comes from a "third-party mirror", RevaMP's own catalog address standing in for one (a
+                // public https list in the right format), and the catalog counts as untrusted for this test; thirdmissing:
+                // the host's file is one that list doesn't have
+                bool third = Array.IndexOf(parts, "third") > 3, missing = Array.IndexOf(parts, "thirdmissing") > 3;
+                ModSyncPrompt.TestCatalogUntrusted = third || missing;
+                if (third || missing) mod.Source = ModCatalog.DefaultUrl;
+                if (missing) mod.Files[0].Sha256 = new string('e', 64);
                 host.Mods.Add(mod);
                 if (Array.IndexOf(parts, "hand") > 3)
                 {

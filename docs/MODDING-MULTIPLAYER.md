@@ -228,6 +228,10 @@ the browser records that association when queuing a change. No wire fields were 
   player's own mods are back at the next start. A file with no download source is named on the same screen: its file
   name, the folder it goes in, version, size and the first 8 digits of its hash (Copy list gives full paths and
   hashes), for the joiner to get from the host and put there; the next join takes it from there.
+  A host may also name a mod mirror (`Mods.MirrorUrl`, Settings → Revamp, empty by default): an https address of its
+  own list in the mod catalog's format, for mods the catalog doesn't have. Joiners see those as Third party with the
+  mirror's domain and a one-line warning, download them only from the addresses that list gives, and keep a file only
+  when it matches both the list's and the host's SHA-256. No address on the way may resolve into a private network.
 - **The joiner has a mod the host doesn't:** a difference too; the host's set leaves it out, and the host logs
   `[anomaly] mods differ`.
 
