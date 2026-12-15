@@ -86,7 +86,7 @@ MUTATIONS = [
   "file": "src/TLDRevamp/Net/Mp.cs",
   "old": """                RejectReason = SessionSettingsPolicy.MalformedSnapshotReason();
                 RejectCode = Protocol.RejectOther;
-                Plugin.Log.LogWarning("join refused: " + RejectReason);
+                RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = RejectReason }), RejectReason);
                 return;""",
   "new": "                return;",
   "must_fail": ["S-P1.17", "S-P1.18", "S-P1.19", "S-P1.20"],
