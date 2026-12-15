@@ -1481,6 +1481,31 @@ class QuietWindowTests(unittest.TestCase):
         self.window('biomes-perf until next tuesday', mtime=self.now - 60)   # a bad time is malformed too
         self.assertIn('unreadable', self.shim.quiet_window(self.home, 'biomes-perf', self.now)[0])
 
+    def test_notes_after_the_time_and_further_lines_are_fine(self):
+        # biomes-perf wrote "<owner> until <ISO> (note)", and the guard refused its own launch as unreadable
+        self.window('biomes-perf until ' + self.iso(self.now + 600) + ' (far water A/B, 3 runs)\nback at 16:00\n')
+        self.assertEqual(self.shim.quiet_window(self.home, 'biomes-perf', self.now), (None, None))
+        refusal, _ = self.shim.quiet_window(self.home, 'roadkill', self.now)
+        self.assertIn('held by biomes-perf until ', refusal)
+        self.assertIn('(far water A/B, 3 runs)', refusal)
+        self.window('biomes-perf until ' + self.iso(self.now - 5) + ' (done early)')
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIsNone(refusal); self.assertIn('expired', warning)
+
+    def test_an_unparsable_first_line_says_what_was_expected_and_what_was_found(self):
+        self.window('biomes-perf till 16:00 please', mtime=self.now - 60)
+        refusal, _ = self.shim.quiet_window(self.home, 'biomes-perf', self.now)
+        self.assertIn("first line must be '<owner> until <ISO time>'", refusal)
+        self.assertIn('found "biomes-perf till 16:00 please"', refusal)
+        self.window('biomes-perf until 16:00 tomorrow', mtime=self.now - 60)   # a time that isn't ISO
+        self.assertIn('found "biomes-perf until 16:00 tomorrow"', self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('\n\n', mtime=self.now - 60)
+        self.assertIn('the file is empty', self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('x' * 200, mtime=self.now - 60)   # a long line is cut, not pasted whole
+        long = self.shim.quiet_window(self.home, None, self.now)[0]
+        self.assertIn('x' * 80 + '…"', long)
+        self.assertLess(len(long), 400, 'the launch reports at most 400 characters of a reason found once admitted')
+
     def test_the_inner_shim_checks_again_once_admitted(self):
         self.window('biomes-perf until 2999-01-01T00:00:00+00:00')
         reason = os.path.join(self.home, 'tok.quiet')

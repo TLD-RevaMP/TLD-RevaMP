@@ -406,15 +406,16 @@ then the machine must be quiet. The measuring side writes one line to `~/QUIET-W
 <owner> until <ISO time>
 ```
 
-for example `biomes-perf until 2026-12-15T14:28:52+01:00` (a time without a zone is that machine's local time). Keep
-it short (30 minutes at most) and delete the file when done.
+for example `biomes-perf until 2026-12-15T14:28:52+01:00 (far water A/B)` (a time without a zone is that machine's
+local time; anything after the time, and further lines, are notes, shown to whoever is refused). Keep it short
+(30 minutes at most) and delete the file when done.
 
 Every guarded test launch (`tools/game.py launch` and the scripts on top of it, on either machine) refuses while the
 window holds, and says who holds it, until when, and to use the other machine or wait. It checks when the launch is
 asked for and again inside the admitted unit just before the game starts, because a launch can wait in the admission
 broker's queue for minutes. The owner's own launches pass with `TLD_QUIET_OWNER=<owner>` in the environment. A window
 whose time is past is ignored with a warning; a file that can't be read as that line holds for 30 minutes from when it
-was written. A target that can't be reached is a refusal too, not "no window".
+was written, and the refusal shows the line it found and the form it expected. A target that can't be reached is a refusal too, not "no window".
 
 ## Release model
 

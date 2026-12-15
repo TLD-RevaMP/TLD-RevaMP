@@ -55,27 +55,45 @@ def quiet_window(home, owner=None, now=None):
         return ('the quiet window ~/' + QUIET_FILE + ' exists but could not be read: no test game starts here now. '
                 'Use the other machine or wait.'), None
     now = time.time() if now is None else now
-    line = next((l.strip() for l in text.splitlines() if l.strip()), '')
-    holder, until, shown = '', None, ''
-    if ' until ' in line:
-        holder, shown = (part.strip() for part in line.rsplit(' until ', 1))
-        try:
-            stamp = datetime.datetime.fromisoformat(shown.replace('Z', '+00:00'))
-            until = stamp.timestamp()   # without a zone: this machine's local time
-        except ValueError:
-            until = None
-    if not holder or until is None:
-        holder, until = '', st.st_mtime + QUIET_UNREADABLE_S
+    holder, until, shown, note, line = parse_quiet(text)
+    if until is None:
+        # unreadable: held 30 min from when it was written, and the message says what the first line has to be
+        found = ' found "' + line[:80] + ('…' if len(line) > 80 else '') + '"' if line else ' the file is empty'
+        expected = '~/' + QUIET_FILE + "'s first line must be '<owner> until <ISO time>' (notes may follow);" + found
+        until = st.st_mtime + QUIET_UNREADABLE_S
         if now >= until:
-            return None, 'ignored ~/' + QUIET_FILE + ': unreadable and written over 30 min ago'
-    elif now >= until:
+            return None, 'ignored an unreadable quiet window written over 30 min ago: ' + expected
+        ends = datetime.datetime.fromtimestamp(until).astimezone().isoformat(timespec='minutes')
+        return ('quiet window unreadable: ' + expected + '. It holds 30 min from when it was written (until ' + ends +
+                '): no other test game starts here now. Use the other machine or wait, or fix the file.'), None
+    if now >= until:
         return None, 'ignored an expired quiet window (' + holder + ' until ' + shown + ')'
-    if holder and owner and owner.strip() == holder:
+    if owner and owner.strip() == holder:
         return None, None
     ends = datetime.datetime.fromtimestamp(until).astimezone().isoformat(timespec='minutes')
-    who = holder if holder else 'an unreadable ~/' + QUIET_FILE + ' (held 30 min from when it was written)'
-    return ('quiet window: held by ' + who + ' until ' + ends + ' (~/' + QUIET_FILE + '), no other test game starts on '
-            'this machine now. Use the other machine or wait' + ('; its owner launches with TLD_QUIET_OWNER=' + holder if holder else '') + '.'), None
+    if note and not (note.startswith('(') and note.endswith(')')): note = '(' + note + ')'
+    return ('quiet window: held by ' + holder + ' until ' + ends + (' ' + note if note else '') + ' (~/' + QUIET_FILE +
+            '), no other test game starts on this machine now. Use the other machine or wait; its owner launches with '
+            'TLD_QUIET_OWNER=' + holder + '.'), None
+
+
+def parse_quiet(text):
+    """(owner, until or None, the time as written, note, the first line). The first non-empty line is
+    "<owner> until <ISO time>", anything after the time a note ("biomes-perf until 2026-12-15T16:00+01:00 (far water
+    A/B)" was refused as unreadable, its own launch with it); further lines are notes too. until is None when the line
+    isn't that."""
+    line = next((l.strip() for l in text.splitlines() if l.strip()), '')
+    owner, sep, rest = line.partition(' until ')
+    owner = owner.strip()
+    parts = rest.strip().split(None, 1)
+    if not sep or not owner or not parts:
+        return owner, None, '', '', line
+    shown, note = parts[0], (parts[1].strip() if len(parts) > 1 else '')
+    try:
+        stamp = datetime.datetime.fromisoformat(shown.replace('Z', '+00:00'))
+    except ValueError:
+        return owner, None, shown, note, line
+    return owner, stamp.timestamp(), shown, note, line   # without a zone: this machine's local time
 
 
 def die(message):
