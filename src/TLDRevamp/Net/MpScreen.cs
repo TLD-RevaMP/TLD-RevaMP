@@ -635,7 +635,8 @@ namespace TLDRevamp.Net
             else if (sel2 != null)
             {
                 var h = sel2.Hosts;
-                bool compatible = h != null && h.Protocol == Protocol.Version;   // the Hello compares source identities
+                // the Hello refuses another release even with the same protocol: the list says so before Join (JoinChecks)
+                bool compatible = h != null && JoinChecks.LobbyCompatible(h.Protocol, h.Version, Protocol.Version, Plugin.Version);
                 Card(sel2.Name, h != null ? h.Players + "/" + h.Max : "",
                      h != null ? "Hosting a game" : "Playing, not hosting",
                      h == null ? "" : compatible ? "TLD Revamp " + h.Version : "<color=#B03030>Needs TLD Revamp " + h.Version + "</color>",

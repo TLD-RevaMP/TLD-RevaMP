@@ -27,6 +27,16 @@ static class P {
     foreach (ushort previous in new ushort[] { 40, 41, 42, 43, 44, 45 })
       Check("protocol 46 refuses previous wire " + previous, JoinChecks.HelloRefusal(false, previous, "same", 46, "same", true).Contains("protocol 46"));
     Check("protocol 46 admits matching peer", JoinChecks.HelloRefusal(false, 46, "same", 46, "same", true) == null);
+    // the updater reads the host's version out of the version refusal, and nothing else
+    Check("host version read from the version refusal", JoinChecks.HostVersionOfRefusal(JoinChecks.HelloRefusal(false, 64, "0.69.5", 64, "0.69.6", true)) == "0.69.6");
+    Check("no host version from the build refusal", JoinChecks.HostVersionOfRefusal(JoinChecks.HelloRefusal(false, 63, "0.69.5", 64, "0.69.5", true)) == null);
+    Check("no host version from other text", JoinChecks.HostVersionOfRefusal("Wrong password.") == null && JoinChecks.HostVersionOfRefusal(null) == null);
+    // the friends list: the same release, not only the same protocol
+    Check("lobby: same release and protocol", JoinChecks.LobbyCompatible(64, "0.69.6", 64, "0.69.6"));
+    Check("lobby: a dev build of the same release", JoinChecks.LobbyCompatible(64, "0.69.6-dev.abc1234", 64, "0.69.6"));
+    Check("lobby: another release with the same protocol is not joinable", !JoinChecks.LobbyCompatible(64, "0.69.7", 64, "0.69.6"));
+    Check("lobby: another protocol", !JoinChecks.LobbyCompatible(65, "0.69.6", 64, "0.69.6"));
+    Check("lobby: an old host without a version: protocol only", JoinChecks.LobbyCompatible(64, null, 64, "0.69.6"));
     // Steam dropped the connection: never reached vs. lost later, Steam's own reason shown
     string never = JoinChecks.LostReason(true, "5003 Timed out attempting to connect");
     Check("never reached: says the host couldn't be reached, with Steam's reason", never.StartsWith("Couldn't reach the host") && never.Contains("5003 Timed out"));
