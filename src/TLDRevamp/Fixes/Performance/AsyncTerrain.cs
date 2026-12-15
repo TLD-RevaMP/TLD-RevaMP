@@ -39,7 +39,10 @@ namespace TLDRevamp.Fixes
         public static bool Enabled = true;
         /// On placement, also run the game's GenerateTileMesh on the main thread and compare every array.
         public static bool Verify = false;
-        public static int MaxInFlight = 4;
+        /// Tiles built at once: 0 = automatic, a quarter of the processor's threads, 1 to 4 (AsyncTerrainLimits); a
+        /// number over 0 set here wins.
+        public static int MaxInFlight = 0;
+        private static bool _loggedInFlight;
         public static int MaxPlacePerFrame = 1;
 
         public static long Dispatched, Placed, DroppedStale, DroppedUnneeded, Fallbacks, Errors, VerifyChecks, VerifyMismatches;
@@ -124,7 +127,13 @@ namespace TLDRevamp.Fixes
             var st = StateOf(gen);
             if (st.ForceSync.Remove(_gpos)) { Fallbacks++; return true; }
             if (st.Pending.Contains(_gpos)) { __result = false; return false; } // in flight: let DoPlace try the next coord
-            if (st.Pending.Count >= MaxInFlight) { __result = true; return false; } // throttle: spend this DoPlace call waiting
+            int inFlight = AsyncTerrainLimits.InFlight(MaxInFlight, Environment.ProcessorCount);
+            if (!_loggedInFlight)
+            {
+                _loggedInFlight = true;
+                Plugin.Log.LogInfo("AsyncTerrain: " + inFlight + " tile(s) built at once (" + (MaxInFlight > 0 ? "set" : "automatic, " + Environment.ProcessorCount + " processor threads") + ")");
+            }
+            if (st.Pending.Count >= inFlight) { __result = true; return false; } // throttle: spend this DoPlace call waiting
 
             var job = new Job
             {

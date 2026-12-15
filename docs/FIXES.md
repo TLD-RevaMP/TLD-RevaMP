@@ -68,7 +68,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | --- | --- |
 | [AiRaycastNoAlloc](../src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs) | AI characters' rays without garbage |
 | [AlignNearestRoad](../src/TLDRevamp/Fixes/Performance/AlignNearestRoad.cs) | A building's nearest road without generating every road around it |
-| [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on a worker thread |
+| [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on worker threads: as many at once as a quarter of the processor's threads (1 to 4; [AsyncTerrainLimits](../src/TLDRevamp/Fixes/Performance/AsyncTerrainLimits.cs)), so on a small processor they don't keep the game's own threads waiting |
 | [AxisLabelCache](../src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs) | Controller calibration labels without formatting every frame |
 | [BakedRoads](../src/TLDRevamp/Fixes/Performance/BakedRoads.cs) | Road pieces drawn from their baked shape, not skinned every frame |
 | [BinocularLensCamera](../src/TLDRevamp/Fixes/Performance/BinocularLensCamera.cs) | Binocular lens cameras off while no lens is visible |

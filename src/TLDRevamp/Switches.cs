@@ -50,7 +50,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.AntiAliasingChoice.Filter", Kind.Config, "The filter on the finished picture: none, FXAA, SMAA, TAA tuned or TAA with the game's tuning."),
             ("TLDRevamp.Fixes.AntiAliasingChoice.Msaa", Kind.Config, "MSAA off/2x/4x/8x; with the filter it replaces the game's 8x MSAA + TAA."),
             ("TLDRevamp.Fixes.AsyncTerrain.Enabled", Kind.Config, "false: terrain mesh computation uses the original main-thread path."),
-            ("TLDRevamp.Fixes.AsyncTerrain.MaxInFlight", Kind.OptIn, "Other values tune max in flight for AsyncTerrain."),
+            ("TLDRevamp.Fixes.AsyncTerrain.MaxInFlight", Kind.OptIn, "Terrain tiles built at once: 0 automatic (a quarter of the processor threads, 1 to 4), a number over 0 wins."),
             ("TLDRevamp.Fixes.AsyncTerrain.MaxPlacePerFrame", Kind.OptIn, "Other values tune max place per frame for AsyncTerrain."),
             ("TLDRevamp.Fixes.AsyncTerrain.Verify", Kind.OptIn, "true: runs the AsyncTerrain verification/comparison path in addition to normal work."),
             ("TLDRevamp.Fixes.BinocularLensCamera.Enabled", Kind.Config, "false: bypasses the BinocularLensCamera fix/control."),
