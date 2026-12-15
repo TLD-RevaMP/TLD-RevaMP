@@ -7,13 +7,20 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 GAME="${TLD_DIR:-$HOME/.local/share/Steam/steamapps/common/The Long Drive}"
 VER=$(grep -oP 'Version = "\K[^"]+' "$ROOT/src/TLDRevamp/Plugin.cs")
 # the player edition (TLDRevamp.PlayerEdition): a release for players, without the developer settings, keys and overlays
-dotnet build "$ROOT/src/TLDRevamp/TLDRevamp.csproj" -c Release -nologo -v q -p:RevampEdition=player | grep -E "error|Build succeeded" | sort -u
-dotnet build "$ROOT/src/TLDLoaderShim/TLDLoaderShim.csproj" -c Release -nologo -v q | grep -E "error|Build succeeded" | sort -u
+# -p:UpdaterTestKey= (empty): a release never trusts a test key, not even one left in the environment (MSBuild reads it)
+dotnet build "$ROOT/src/TLDRevamp/TLDRevamp.csproj" -c Release -nologo -v q -p:UpdaterTestKey= -p:RevampEdition=player | grep -E "error|Build succeeded" | sort -u
+dotnet build "$ROOT/src/TLDLoaderShim/TLDLoaderShim.csproj" -c Release -nologo -v q -p:UpdaterTestKey= | grep -E "error|Build succeeded" | sort -u
 # The preloader is copied into the package, so it has to be BUILT here: without this the copy either
 # fails (clean machine) or ships whatever stale artefact happened to be lying in bin/ (that is how the
 # published v0.69.1 shipped with no BepInEx/patchers/ at all).
-dotnet build "$ROOT/src/TLDRevamp.Preloader/TLDRevamp.Preloader.csproj" -c Release -nologo -v q | grep -E "error|Build succeeded" | sort -u
+dotnet build "$ROOT/src/TLDRevamp.Preloader/TLDRevamp.Preloader.csproj" -c Release -nologo -v q -p:UpdaterTestKey= | grep -E "error|Build succeeded" | sort -u
 DLL="$ROOT/src/TLDRevamp/bin/Release/netstandard2.1/TLDRevamp.dll"
+# no updater test key in a release: the key's metadata is the only UTF-8 "UpdaterTestKey" in a DLL (the code's own name for it
+# is UTF-16). Not grep -q: strings would die of SIGPIPE under pipefail.
+for f in "$DLL" "$ROOT/src/TLDRevamp.Preloader/bin/Release/netstandard2.1/TLDRevamp.Preloader.dll"; do
+  [ -f "$f" ] || continue
+  if [ "$(strings -a "$f" | grep -c UpdaterTestKey || true)" != "0" ]; then echo "$f trusts an updater test key: rebuild without UpdaterTestKey" >&2; exit 1; fi
+done
 got=$(strings "$DLL" | grep -oE "^0\.[0-9]+\.[0-9]+$" | head -1)
 [ "$got" = "$VER" ] || { echo "DLL version '$got' != Plugin.cs '$VER'" >&2; exit 1; }
 STAGE=$(mktemp -d); trap 'rm -rf "$STAGE"' EXIT
