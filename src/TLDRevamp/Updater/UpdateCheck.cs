@@ -37,32 +37,50 @@ namespace TLDRevamp.Updater
         /// this version was withdrawn and the one before it is kept: the question offers to go back
         static UpdateSwap.Previous _withdrawn;
         static DateTime _lastCheck;
+        /// the player pressed "Check for an update now": the newest release is offered even if it was skipped
+        static bool _manual;
         static readonly Stopwatch Clock = Stopwatch.StartNew();
 
         internal static void Awake(ConfigFile cfg)
         {
             Enabled = cfg.Bind("Updates", "Enabled", false,
-                "Check for RevaMP updates when the game starts and ask before installing one (off until the first release with the updater).");
+                "Check for RevaMP updates once the main menu shows, and ask before installing one (off until the first release with " +
+                "the updater). Check for an update now in Settings > Revamp > Updates works either way.");
             Url = cfg.Bind("Updates", "ManifestUrl", DefaultUrl,
                 "Where the signed update manifest is read (HTTPS, or a file URI for local testing). Only releases signed by a RevaMP maintainer are offered.");
-            if (!Enabled.Value) return;
             try
             {
-                // the coroutines run on an object of our own: the game disables or destroys BepInEx's manager object during
-                // loading, which stopped them there (the first in-game run: every check stuck at "checking")
-                var go = new GameObject("TLDRevampUpdater") { hideFlags = HideFlags.HideAndDontSave };
-                UnityEngine.Object.DontDestroyOnLoad(go);
-                _host = go.AddComponent<CoroutineHost>();
                 _upd = UpdateSwap.Dir(BepInEx.Paths.GameRootPath);
-                Directory.CreateDirectory(_upd);   // the preloader acts only when this folder exists
-                if (UpdateKeys.HasTestKey) Plugin.Log.LogWarning("updates: this build trusts a TEST key (a test build, never a release)");
-                string notice = Path.Combine(_upd, "notice.txt");
-                if (File.Exists(notice)) { _notice = File.ReadAllText(notice).Trim(); File.Delete(notice); }
-                Status = "waiting for the main menu";
+                // nothing to do at all unless the check at start is on or an update is under way (on trial, a notice, staged)
+                _active = Enabled.Value || Directory.Exists(_upd);
+                if (!_active) { Status = "off"; return; }
+                Prepare();
+                Status = Enabled.Value ? "waiting for the main menu" : "the check at start is off";
                 // a dedicated server never shows the main menu or asks: it checks now and only says so in its log
-                if (DedicatedServer.Enabled) Check();
+                if (DedicatedServer.Enabled && Enabled.Value) Check();
             }
             catch (Exception e) { Status = "error: " + e.Message; Plugin.Log.LogWarning("updates: " + e); }
+        }
+
+        /// whether the main-menu work runs at all (UpdateMenu): the check at start is on, an update is under way, or the
+        /// player asked for a check
+        internal static bool Active => _active;
+        static bool _active, _prepared;
+
+        /// The coroutines' own object, the update folder (the preloader acts only when it exists) and a waiting notice.
+        static void Prepare()
+        {
+            if (_prepared) return;
+            _prepared = true;
+            // the coroutines run on an object of our own: the game disables or destroys BepInEx's manager object during
+            // loading, which stopped them there (the first in-game run: every check stuck at "checking")
+            var go = new GameObject("TLDRevampUpdater") { hideFlags = HideFlags.HideAndDontSave };
+            UnityEngine.Object.DontDestroyOnLoad(go);
+            _host = go.AddComponent<CoroutineHost>();
+            Directory.CreateDirectory(_upd);
+            if (UpdateKeys.HasTestKey) Plugin.Log.LogWarning("updates: this build trusts a TEST key (a test build, never a release)");
+            string notice = Path.Combine(_upd, "notice.txt");
+            if (File.Exists(notice)) { _notice = File.ReadAllText(notice).Trim(); File.Delete(notice); }
         }
 
         /// The host refused the join (Mp.MessageReject). When it plays a newer RevaMP, read the manifest again and ask about
@@ -78,8 +96,10 @@ namespace TLDRevamp.Updater
         {
             try
             {
-                if (_upd == null || Enabled == null || !Enabled.Value || DedicatedServer.Enabled) return;
+                // a join the player tried: asked about whether or not the check at start is on (it only asks)
+                if (_upd == null || DedicatedServer.Enabled) return;
                 if (host == null || !UpdateManifest.Newer(host, Plugin.Version)) return;
+                _active = true; Prepare();
                 _hostWants = host; _asked = false;
                 Plugin.Log.LogInfo("updates: the host plays RevaMP " + host + ": checking for it");
                 if (!_busy) Check();
@@ -93,41 +113,33 @@ namespace TLDRevamp.Updater
             catch (Exception e) { Status = "go back: " + e.Message; }
         }
 
-        static bool On() => Enabled != null && Enabled.Value;
-
         /// Settings > Revamp > Updates (RevampSettings): shown only while updates are on ([Updates] Enabled in
         /// tldrevamp.core.cfg; off for players until the first updater release).
         internal static void SettingsRows()
         {
             var rows = RevampSettings.Entries;
-            RevampSettings.Header("Updates", "RevaMP's own updates. The game checks once the main menu shows and always asks before " +
-                "anything is downloaded; a new version installs the next time you start the game, and the one before it is kept.");
-            rows[rows.Count - 1].Visible = On;
-            RevampSettings.ConfigToggle("updatesEnabled", "Check for RevaMP updates", 0, () => Enabled,
+            RevampSettings.Header("Updates", "RevaMP's own updates. Nothing is downloaded before you say Update; a new version installs " +
+                "the next time you start the game, and the one before it is kept.");
+            RevampSettings.ConfigToggle("updatesEnabled", "Check for updates at start", 0, () => Enabled,
                 "When the main menu shows, read which RevaMP release is the newest (from GitHub, signed by a RevaMP maintainer) and " +
                 "ask whether to install it: Update, Later or Skip this version. Nothing is sent but the request itself.\n\n" +
-                "Off: no checks. You can still install a release by hand.");
-            rows[rows.Count - 1].Visible = On;
-            rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Check for an update now", Visible = On,
-                Help = "Read the newest release now. When there is one, the question shows on the main menu.",
+                "Off: no check at start. Check for an update now still works. Takes effect at the next start.");
+            rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Check for an update now",
+                Help = "Read the newest release now and offer it, even a version you skipped before. The question shows on the main menu.",
                 Text = () => _busy ? "Downloading" : Status.StartsWith("checking") ? "Checking"
                     : Status.StartsWith("offer") || Status.StartsWith("asked") ? (_offer != null ? _offer.Newest.Version + " available" : "Available")
+                    : Status.StartsWith("later ") ? Status.Substring(6) + " available"
                     : Status.StartsWith("skipped ") ? Status.Substring(8) + " skipped"
                     : Status.StartsWith("staged ") ? Status.Substring(7) + " at next start"
                     : Status.StartsWith("withdrawn") ? "This version was withdrawn"
                     : _lastCheck == default ? "Check now" : "Up to date, " + _lastCheck.ToString("HH:mm"),
-                Click = () => { if (!_busy && _upd != null) { _asked = false; Check(); } } });
+                Click = CheckByPlayer });
             rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Go back to the previous version",
                 Help = "Put the RevaMP version you had before the last update back, the next time you start the game. The version " +
                     "you leave won't be offered again. Not possible when the update changed the save format.",
-                Visible = () => On() && CanGoBack() != null,
+                Visible = () => CanGoBack() != null,
                 Text = () => UpdateSwap.GoBackRequested(BepInEx.Paths.GameRootPath) ? "At next start (undo)" : "Go back to " + (CanGoBack()?.Version ?? ""),
                 Click = () => RequestGoBack(!UpdateSwap.GoBackRequested(BepInEx.Paths.GameRootPath)) });
-            rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Skipped versions",
-                Help = "Versions you skipped (or that didn't start and were put back). Un-skip: they are offered again at the next check.",
-                Visible = () => On() && _upd != null && UpdateSwap.ReadState(_upd).Skipped.Count > 0,
-                Text = () => "Un-skip " + string.Join(", ", UpdateSwap.ReadState(_upd).Skipped),
-                Click = () => { var st = UpdateSwap.ReadState(_upd); st.Skipped.Clear(); UpdateSwap.WriteState(_upd, st); Status = "skips cleared"; } });
         }
 
         /// The kept previous version when going back is possible now, or null.
@@ -137,6 +149,14 @@ namespace TLDRevamp.Updater
             var p = UpdateSwap.ReadPrevious(_upd);
             return p != null && !p.SavesChanged && p.Replacement == Plugin.Version && UpdateSwap.ReadTrial(_upd) == null &&
                    !Directory.Exists(Path.Combine(_upd, "staged")) ? p : null;
+        }
+
+        /// "Check for an update now" in Settings > Revamp > Updates: the newest release is offered even if it was skipped.
+        internal static void CheckByPlayer()
+        {
+            if (_busy || _upd == null) return;
+            _active = true; Prepare();
+            _asked = false; _manual = true; Check();
         }
 
         /// For the bridge: read the manifest again now (a second request in the same run, for timings).
@@ -199,8 +219,8 @@ namespace TLDRevamp.Updater
                     yield break;
                 }
                 if (!newer) { Status = "up to date (" + Plugin.Version + ", newest " + v + ")"; yield break; }
-                // a version the host needs is asked about even when it was skipped: the player wants to join
-                if (state.Skipped.Contains(v) && v != _hostWants) { Status = "skipped " + v; yield break; }
+                // skips only quiet the check at start: a version the host needs, or a check the player asked for, offers it anyway
+                if (state.Skipped.Contains(v) && v != _hostWants && !_manual) { Status = "skipped " + v; yield break; }
                 if (UpdateSwap.ReadTrial(_upd) != null || Directory.Exists(Path.Combine(_upd, "staged"))) { Status = "an update is already waiting for the next start"; yield break; }
                 _offer = m; _offerJson = json; _offerSig = sigHex; _offerFromFile = file;
                 Status = "offer " + v;
@@ -219,7 +239,7 @@ namespace TLDRevamp.Updater
                 try { UpdateSwap.MarkOk(BepInEx.Paths.GameRootPath, Plugin.Version); } catch (Exception e) { Plugin.Log.LogWarning("updates: ok mark: " + e.Message); }
                 // the manifest is read now, not from Awake: started while the game loads, the first HTTPS request took
                 // 12 s under Proton (0.4 s from the main menu, tools/updater_test.py start 10); the question shows here anyway
-                if (!DedicatedServer.Enabled) Check();
+                if (!DedicatedServer.Enabled && Enabled.Value) Check();
             }
             if (DedicatedServer.Enabled) return;
             // a refused join to a newer host: the question replaces the multiplayer screen, which only shows the refusal
@@ -320,7 +340,7 @@ namespace TLDRevamp.Updater
         [HarmonyPostfix]
         static void Postfix(menuhandler __instance)
         {
-            if (!UpdateCheck.Enabled?.Value ?? true) return;
+            if (!UpdateCheck.Active) return;
             if (__instance == menuhandler.s && DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu && Time.timeSinceLevelLoad > 1f)
                 UpdateCheck.MainMenu();
         }
