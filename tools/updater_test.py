@@ -15,7 +15,7 @@ the main menu), E 0.69.8 (good). The manifest and zips are files (file:// URLs);
   8  B: nothing asked (E skipped); an older manifest and one signed by another key are ignored
   9  HTTPS timings: the manifest URL pointed at raw.githubusercontent.com, read twice in one run, then another host
   10 HTTPS timing: the first request of a run made from the main menu instead of while the game loads
-  11 a newer host's refusal (0.69.9) offers that version over the multiplayer screen: Update
+  11 the join-error panel: Update to join only for a newer host (0.69.9); pressing it asks about that version: Update
   12 F 0.69.9 in place; the manifest now withdraws 0.69.9: Go back
   13 back on 0.69.6 (the trial passed and the go-back ran in the same start), told so; 0.69.9 skipped; a skipped version
      stays quiet at start but Check for an update now offers it; Settings > Revamp > Updates
@@ -82,6 +82,30 @@ def set_cfg(cfg, section, values):
     cfg.write_text(txt)
 
 
+def launch(timeout):
+    """game.launch, but a launch the admission broker refused (memory pressure: the machine is busy) is waited out and tried
+    again, up to 20 minutes: a refused launch is not a start of the version under test."""
+    deadline = time.monotonic() + 1200
+    while True:
+        try: return game.launch(timeout=timeout)
+        except RuntimeError as e:
+            if "admission broker" not in str(e) or time.monotonic() > deadline: raise
+            print("  the machine is busy (admission broker): trying the launch again in 30 s", flush=True)
+            time.sleep(30)
+
+
+def stop():
+    """Quit this copy's game: wait for one already exiting, then quit it through its bridge, or end it by its lease (a start
+    whose RevaMP never loaded has no bridge; one exiting may already have given its lease back)."""
+    deadline = time.monotonic() + 30
+    while game.running() and time.monotonic() < deadline: time.sleep(1)
+    if not game.running(): return
+    try: game.quit_game()
+    except (RuntimeError, OSError, ConnectionError):
+        try: game.kill_prefix()
+        except RuntimeError as e: print("  !! could not end the game: " + str(e), flush=True)
+
+
 def until(fn, timeout=40, step=0.5):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
@@ -127,7 +151,7 @@ def main():
 
         def start(label, timeout=150):
             print(f"--- start {label}", flush=True)
-            game.launch(timeout=timeout)
+            launch(timeout)
             b = Bridge()
             until(lambda: b("get TLDRevamp.Updater.UpdateCheck.Status")["value"] not in ("checking", "waiting for the main menu", None), 40)
             return b
@@ -173,14 +197,14 @@ def main():
         for n in (5, 6):
             print(f"--- start {n}: C (broken) on trial", flush=True)
             try:
-                game.launch(timeout=75); came = True
+                launch(75); came = True
             except RuntimeError:
                 came = False
             lt = log.read_text(errors="replace")
             verdict(f"{n}: C never brings RevaMP up (no bridge)", not came)
             verdict(f"{n}: the preloader counted trial start {n - 4}",
                     ("RevaMP 0.69.7 put in place (trial start 1" in lt) if n == 5 else ("RevaMP 0.69.7 on trial, start 2 of 2" in lt))
-            if game.running(): game.quit_game()
+            stop()
 
         publish(work, 3, "0.69.8", relE, key)
         b = start("7: rolled back; offered E, Skip")
@@ -239,7 +263,13 @@ def main():
         q = until(lambda: question(b), 20)
         if q: b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")      # the plain offer of 0.69.9: Later
         b("mods close"); b("call TLDRevamp.Net.MpScreen.Open")
-        b("call TLDRevamp.Updater.UpdateCheck.HostNeeds 0.69.9")
+        # the join-error panel (JoinErrors.ExtraAction): a button only when the host's version is newer
+        older = b("mp error show MP-VERSION 0.69.5"); b("mp error ok")
+        samebuild = b("mp error show MP-BUILD 0.69.6"); b("mp error ok")
+        newer = b("mp error show MP-VERSION 0.69.9")
+        verdict("11: Update to join only for a newer host", newer.get("extra") == "Update to join" and not older.get("extra") and not samebuild.get("extra"),
+                f"newer {newer.get('extra')}, older {older.get('extra')}, same version other build {samebuild.get('extra')}")
+        b("mp error extra")
         q = until(lambda: question(b), 30)
         verdict("11: the refusal's question replaces the multiplayer screen", "The host plays RevaMP 0.69.9" in q and
                 b("get TLDRevamp.Net.MpScreen.IsOpen")["value"] is False, q[:90])
@@ -296,7 +326,8 @@ def main():
         time.sleep(1); print("  " + json.dumps(b("shot updates-settings-off")), flush=True)
         game.quit_game()
     finally:
-        if game.running(): game.quit_game()
+        try: stop()
+        except Exception as e: print("  !! stopping the game: " + str(e), flush=True)   # the copy is put back regardless
         shutil.copy2(keep / "TLDRevamp.dll", g / PLUGIN); shutil.copy2(keep / "TLDRevamp.Preloader.dll", g / PRELOADER)
         shutil.copy2(keep / "winhttp.dll", g / "winhttp.dll")
         if cfg_before is not None: cfg.write_text(cfg_before)
