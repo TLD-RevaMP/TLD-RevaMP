@@ -1,5 +1,6 @@
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
@@ -51,6 +52,7 @@ namespace TLDRevamp.Updater
             try
             {
                 _upd = UpdateSwap.Dir(BepInEx.Paths.GameRootPath);
+                JoinErrors.ExtraAction = JoinErrorAction;   // "Update to join" on the join-error panel, the switch on or off (it only asks)
                 // nothing to do at all unless the check at start is on or an update is under way (on trial, a notice, staged)
                 _active = Enabled.Value || Directory.Exists(_upd);
                 if (!_active) { Status = "off"; return; }
@@ -83,15 +85,18 @@ namespace TLDRevamp.Updater
             if (File.Exists(notice)) { _notice = File.ReadAllText(notice).Trim(); File.Delete(notice); }
         }
 
-        /// The host refused the join (Mp.MessageReject). When it plays a newer RevaMP, read the manifest again and ask about
-        /// that version (even if it was skipped), in place of the multiplayer screen. An older host: nothing to install here.
-        internal static void JoinRefused(string reason)
+        /// The join-error panel's "Update to join" (JoinErrors.ExtraAction): for a failure whose remedy is updating RevaMP to
+        /// a newer version the host plays. The same version as ours (another build) is nothing a release can fix: no button.
+        internal static KeyValuePair<string, Action>? JoinErrorAction(JoinError e)
         {
-            try { HostNeeds(JoinChecks.HostVersionOfRefusal(reason)); }
-            catch (Exception e) { Plugin.Log.LogWarning("updates: " + e.Message); }
+            if (e == null || e.Remedy != JoinErrors.Remedy.UpdateRevamp || DedicatedServer.Enabled || _upd == null) return null;
+            string host = e.Arg("host");
+            if (!UpdateManifest.Newer(host, Plugin.Version)) return null;
+            return new KeyValuePair<string, Action>("Update to join", () => HostNeeds(host));
         }
 
-        /// A host plays RevaMP <paramref name="host"/> (the bridge calls this directly in tools/updater_test.py).
+        /// The player wants to join a host on RevaMP <paramref name="host"/> ("Update to join"): read the manifest and ask
+        /// about that version (even if it was skipped), in place of the multiplayer screen.
         internal static void HostNeeds(string host)
         {
             try
@@ -105,6 +110,14 @@ namespace TLDRevamp.Updater
                 if (!_busy) Check();
             }
             catch (Exception e) { Plugin.Log.LogWarning("updates: " + e.Message); }
+        }
+
+        /// "Update to join" was pressed and the newest release couldn't be read: the player is told rather than left waiting.
+        static void HostCouldNot()
+        {
+            if (_hostWants == null) return;
+            _done = "Couldn't check for RevaMP " + _hostWants + " right now (" + Status + "). Try again later, or install it by hand.";
+            _hostWants = null;
         }
 
         static void RequestGoBack(bool on)
@@ -188,9 +201,9 @@ namespace TLDRevamp.Updater
             if (!file && !url.StartsWith("https://", StringComparison.Ordinal)) { Status = "manifest URL must be HTTPS"; yield break; }
             byte[] json = null, sig = null; string err = null;
             yield return Get(url, UpdateManifest.MaxBytes, (b, e) => { json = b; err = e; });
-            if (json == null) { Status = "manifest unavailable: " + err; yield break; }
+            if (json == null) { Status = "manifest unavailable: " + err; HostCouldNot(); yield break; }
             yield return Get(url + ".sig", 1024, (b, e) => { sig = b; err = e; });
-            if (sig == null) { Status = "signature unavailable: " + err; yield break; }
+            if (sig == null) { Status = "signature unavailable: " + err; HostCouldNot(); yield break; }
             try
             {
                 string sigHex = System.Text.Encoding.ASCII.GetString(sig);
@@ -202,6 +215,12 @@ namespace TLDRevamp.Updater
                 _lastCheck = DateTime.Now;
                 string v = m.Newest.Version;
                 bool newer = UpdateManifest.Newer(v, Plugin.Version) && !m.Withdrawn.Contains(v);
+                if (_hostWants != null && (v != _hostWants || !newer))
+                {
+                    _done = "The host plays RevaMP " + _hostWants + ", which isn't the newest release" + (newer ? " (" + v + ")" : "") +
+                            ". Both of you need the same version: ask the host which one to install.";
+                    _hostWants = null;
+                }
                 if (DedicatedServer.Enabled)
                 {
                     Status = newer ? "server: RevaMP " + v + " is available" : "server: up to date";

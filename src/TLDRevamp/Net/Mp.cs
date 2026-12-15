@@ -1374,9 +1374,7 @@ namespace TLDRevamp.Net
             Error = JoinErrors.Read(r, RejectReason) ?? JoinErrors.FromLegacy(RejectReason, RejectCode);
             if (RejectReason == null) RejectReason = Error.Text;
             Plugin.Log.LogInfo("join refused by the host: " + Error.Code + ": " + RejectReason);
-            // a newer host: offer that release (it only asks). The catalog's facts when the host sent them, else its text
-            if (Error != null && Error.Code == JoinErrors.Version && Error.Arg("host").Length > 0) Updater.UpdateCheck.HostNeeds(Error.Arg("host"));
-            else Updater.UpdateCheck.JoinRefused(RejectReason);
+            // a newer host: the error panel's "Update to join" (JoinErrors.ExtraAction, set by Updater.UpdateCheck) asks
         }
 
         private void MessageChat(NetReader r)

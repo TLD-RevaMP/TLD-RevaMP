@@ -56,17 +56,6 @@ namespace TLDRevamp.Net
             return null;
         }
 
-        /// The host's version from HelloRefusal's version refusal ("The host plays TLD Revamp X, you Y. Both need the same
-        /// version."), or null for any other refusal: the updater offers X when it is newer (UpdateCheck.JoinRefused).
-        public static string HostVersionOfRefusal(string refusal)
-        {
-            const string head = "The host plays TLD Revamp ", tail = ". Both need the same version.";
-            if (refusal == null || !refusal.StartsWith(head, System.StringComparison.Ordinal) || !refusal.EndsWith(tail, System.StringComparison.Ordinal)) return null;
-            string mid = refusal.Substring(head.Length, refusal.Length - head.Length - tail.Length);
-            int comma = mid.IndexOf(", you ", System.StringComparison.Ordinal);
-            return comma > 0 ? mid.Substring(0, comma) : null;
-        }
-
         /// Can this game join a host the friends list shows? The same protocol and the same release (the Hello refuses any
         /// other release even with an unchanged protocol). A host that sent no version (an old one) is judged by protocol.
         public static bool LobbyCompatible(int hostProtocol, string hostVersion, int myProtocol, string myVersion) =>

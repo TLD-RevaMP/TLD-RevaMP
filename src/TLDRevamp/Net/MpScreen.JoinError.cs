@@ -171,6 +171,7 @@ namespace TLDRevamp.Net
             if (action == "details" && _err != null) { _errShowDetails = !_errShowDetails; RefreshJoinError(); }
             else if (action == "ok" && _err != null) { CloseJoinError(); Refresh(); }
             else if (action == "copy" && _err != null) CopyJoinError();
+            else if (action == "extra" && _err != null && _errExtraRun != null) { var run = _errExtraRun; CloseJoinError(); run(); }   // as its button
             var e = ObservedJoinError;
             return "{\"open\":" + (e != null ? "true" : "false") + ",\"code\":" + Json.Str(e?.Code) + ",\"title\":" + Json.Str(e?.Title) +
                    ",\"what\":" + Json.Str(e?.What) + ",\"fix\":" + Json.Str(e?.Fix) + ",\"details\":" + (_errShowDetails ? "true" : "false") +

@@ -14,7 +14,9 @@ namespace TLDRevamp.Net
             string cmd = a.Length > 1 ? a[1] : "";
             if (cmd == "show" && a.Length > 2)
             {
-                Session.Failed(JoinErrors.Make(a[2], Example(), "A reason from a newer host."));
+                var ex = Example();
+                if (a.Length > 3) ex["host"] = a[3];   // mp error show MP-VERSION 0.69.9: the host's version (tests of "Update to join")
+                Session.Failed(JoinErrors.Make(a[2], ex, "A reason from a newer host."));
                 return MpScreen.JoinErrorProbe("");
             }
             if (cmd == "inject" && a.Length > 2)
