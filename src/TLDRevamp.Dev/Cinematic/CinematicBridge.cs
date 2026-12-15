@@ -69,6 +69,8 @@ namespace TLDRevamp.Cinematic
                     return SetRadius(rest);
                 case "shot":
                     return Shot(rest, restText);
+                case "cameras":
+                    return CinematicCameraTools.Cameras();
                 case "screenshot":
                     // A screenshot of the camera's own view. It goes to a local folder of the camera's own and
                     // is never part of a report or a shared file (the repo's telemetry holds no screenshots).
