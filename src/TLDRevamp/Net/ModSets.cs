@@ -69,6 +69,7 @@ namespace TLDRevamp.Net
         {
             if (!ValidName(set) || set != Mine && !File.Exists(Path.Combine(SetDir(bepinex, set), "set.txt"))) throw new ArgumentException("no such mod set: " + set);
             UpdateSwap.WriteAtomic(Path.Combine(Dir(bepinex), "pending.txt"), set);
+            if (set != Mine) try { File.SetLastWriteTimeUtc(Path.Combine(SetDir(bepinex, set), "set.txt"), DateTime.UtcNow); } catch (IOException) { }   // used: kept longest
         }
 
         // ------------------------------------------------------------------ the preloader's pass

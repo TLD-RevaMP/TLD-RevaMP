@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.IO;
+using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 
@@ -188,10 +190,21 @@ namespace TLDRevamp.Net
                 if (cm != null) m.Side = SideOf(cm.Side);
                 if (release?.Files != null && release.Files.Count > 0)
                     foreach (var f in release.Files) m.Files.Add(new File { Path = InstallPath(f.Path), Sha256 = f.Hash, Size = f.Size });
-                else m.Files.Add(new File { Path = p.Path, Sha256 = p.Sha256, Size = p.Size });
+                else m.Files.Add(new File { Path = ListedPath(p, release), Sha256 = p.Sha256, Size = p.Size });
                 list.Mods.Add(m);
             }
             return list;
+        }
+
+        /// Where a joiner puts a mod's DLL: where the host has it, except that the mod browser's own folder
+        /// (TLDRevampMods/&lt;id&gt;-&lt;version&gt;.dll) is never used in a server's set: there the release's own path, or a
+        /// folder named after the mod.
+        public static string ListedPath(Running p, ModCatalog.Release release)
+        {
+            int slash = p.Path.IndexOf('/');
+            if (slash < 0 || !string.Equals(p.Path.Substring(0, slash), "TLDRevampMods", StringComparison.OrdinalIgnoreCase)) return p.Path;
+            if (!string.IsNullOrEmpty(release?.File)) return InstallPath(release.File);
+            return p.Id + "/" + p.Path.Substring(p.Path.LastIndexOf('/') + 1);
         }
 
         /// The catalog release holding this DLL hash (its "sha256", or one of its files), or null.
@@ -294,6 +307,41 @@ namespace TLDRevamp.Net
                 if (row.Mod.Label == Label.Unavailable) plan.Blocked.Add(row);
             }
             return plan;
+        }
+
+        // ------------------------------------------------------------------ a download's files
+
+        /// The files of a downloaded release that the host's list names, by hash: every entry is read (safe names only,
+        /// at most 256 entries and maxBytes unpacked, so a zip bomb stops early), and only entries whose SHA-256 is wanted
+        /// are kept. A download that is itself one wanted file (no zip) is kept as it is.
+        public static Dictionary<string, byte[]> FromDownload(byte[] data, ICollection<string> wanted, long maxBytes)
+        {
+            var got = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
+            if (data == null || data.LongLength == 0 || data.LongLength > maxBytes) throw new InvalidDataException("download empty or over the size limit");
+            string whole = ModCatalog.Sha256(data);
+            if (wanted.Contains(whole)) { got[whole] = data; return got; }
+            using (var z = new ZipArchive(new MemoryStream(data, false), ZipArchiveMode.Read))
+            {
+                if (z.Entries.Count > 256) throw new InvalidDataException("too many files in the download");
+                long total = 0;
+                foreach (var e in z.Entries)
+                {
+                    if (e.FullName.EndsWith("/", StringComparison.Ordinal)) continue;   // a folder
+                    if (!ModCatalog.SafeEntry(e.FullName)) throw new InvalidDataException("unsafe path in the download: " + e.FullName);
+                    if (e.Length < 0 || e.Length > maxBytes - total) throw new InvalidDataException("the download unpacks to more than the size limit");
+                    total += e.Length;
+                    var bytes = new byte[e.Length];
+                    using (var st = e.Open())
+                    {
+                        int at = 0, n;
+                        while (at < bytes.Length && (n = st.Read(bytes, at, bytes.Length - at)) > 0) at += n;
+                        if (at != bytes.Length || st.ReadByte() != -1) throw new InvalidDataException("a file in the download is not the size it says: " + e.FullName);
+                    }
+                    string sha = ModCatalog.Sha256(bytes);
+                    if (wanted.Contains(sha)) got[sha] = bytes;
+                }
+            }
+            return got;
         }
 
         // ------------------------------------------------------------------ the words the player reads

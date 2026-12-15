@@ -153,6 +153,46 @@ static class ModSetsTest
             File.ReadAllText(Path.Combine(g3, "plugins/TLDRevamp/TLDRevamp.dll")) == "revamp");
         Check("a refused set isn't tried at every start", !File.Exists(Path.Combine(ModSets.Dir(g3), "pending.txt")));
 
+        // ---- keeping it small: old downloads and old server sets go, the live and pending ones never
+        string g4 = Game(); Store(g4);
+        var now = DateTime.UtcNow;
+        string big = new string('x', 1000);
+        for (int i = 0; i < 3; i++)   // three big downloads, oldest first, made to look over the limit by their dates only
+        {
+            string sha = Sha(big + i); ModSets.Put(g4, sha, B(big + i));
+            File.SetLastWriteTimeUtc(ModSets.StoreFile(g4, sha), now.AddDays(-10 + i));
+        }
+        Check("a store under the limit is left alone", ModSets.Trim(g4) == null && ModSets.StoredHashes(g4).Count == 6);
+        var names = new List<string>();
+        for (int i = 0; i < ModSets.MaxServerSets + 3; i++)
+        {
+            var h = Host(); h.Mods[0].Files[1].Sha256 = Sha("art" + i); ModSets.Put(g4, Sha("art" + i), B("art" + i));
+            string n = ModSets.Build(g4, h, "Client " + i); names.Add(n);
+            File.SetLastWriteTimeUtc(Path.Combine(ModSets.SetDir(g4, n), "set.txt"), now.AddHours(-100 + i));
+        }
+        ModSets.Pend(g4, names[0]);                          // the oldest one is pending for the next start: it stays
+        Directory.CreateDirectory(ModSets.SetDir(g4, "s-1111111111111111") + ".building");
+        string line = ModSets.Trim(g4);
+        var left = Directory.GetDirectories(Path.Combine(ModSets.Dir(g4), "sets")).Select(Path.GetFileName).ToList();
+        Check("at most " + ModSets.MaxServerSets + " server sets plus the pending one, the newest kept", left.Count(n => n.StartsWith("s-")) == ModSets.MaxServerSets + 1 &&
+            left.Contains(names[0]) && left.Contains(names.Last()) && !left.Contains(names[1]));
+        Check("half-built leftovers go", !left.Any(n => n.EndsWith(".building")));
+        Check("the player is told in one plain line", line != null && line.StartsWith("Removed ") && line.Contains("server mod set") && line.EndsWith("."));
+
+        // ---- the rejoin marker: once, only in the set's own start, before it expires, never a password
+        string g5 = Fresh(out string own5, out string n5);
+        ModSets.WriteRejoin(g5, n5, 76561190000000001UL, null, now);
+        Check("the marker holds no password", !File.ReadAllText(Path.Combine(ModSets.Dir(g5), "rejoin.txt")).Contains("pass"));
+        Check("read in the player's own start: not used, and gone", !ModSets.TakeRejoin(g5, now, out _, out _) && !File.Exists(Path.Combine(ModSets.Dir(g5), "rejoin.txt")));
+        ModSets.WriteRejoin(g5, n5, 76561190000000001UL, null, now);
+        ModSets.Startup(g5, Log.Add);                         // the server's set is live now
+        Check("read in the set's start: the host to join", ModSets.TakeRejoin(g5, now.AddMinutes(5), out ulong sid, out string addr) && sid == 76561190000000001UL && addr == null);
+        Check("only once", !ModSets.TakeRejoin(g5, now.AddMinutes(5), out _, out _));
+        ModSets.WriteRejoin(g5, n5, 0, "mods.example.net:27070", now);
+        Check("too late: not used", !ModSets.TakeRejoin(g5, now.AddMinutes(ModSets.RejoinMinutes + 1), out _, out _));
+        bool smuggled = true; try { ModSets.WriteRejoin(g5, n5, 0, "a\nsteam 1", now); } catch (ArgumentException) { smuggled = false; }
+        Check("an address can't smuggle a second line", !smuggled);
+
         return fails == 0 ? 0 : 1;
     }
 

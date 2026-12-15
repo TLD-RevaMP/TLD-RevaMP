@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.IO.Compression;
 using System.Linq;
 using System.Net;
 using System.Text;
@@ -122,6 +123,14 @@ static class ModSyncTest
         Check("a bad mirror address is never advertised", ModSync.Build("Client 1", running, catalog, mirror, "http://mods.example.net/m.json").Mods[1].Source == ModSync.NoSource);
         Check("the built list passes its own wire checks", Round(host)?.Mods.Count == 3);
 
+        var browserCat = new ModCatalog.Catalog { Format = 1, Mods = new List<ModCatalog.Mod> { new ModCatalog.Mod { Id = "example.modc", Name = "Mod C", Versions = new List<ModCatalog.Release> {
+            new ModCatalog.Release { Version = "0.3.0", Hash = H('5'), Size = 900, Url = "https://github.com/o/r/releases/download/v0.3.0/ModC.zip", File = "BepInEx/plugins/ModC/ModC.dll" } } } } };
+        var browser = ModSync.Build("Client 1", new List<ModSync.Running> {
+            new ModSync.Running { Id = "example.modc", Name = "Mod C", Version = "0.3.0", Path = "TLDRevampMods/example.modc-0.3.0.dll", Sha256 = H('5'), Size = 900 },
+            new ModSync.Running { Id = "own.thing", Name = "Own", Version = "1.0", Path = "TLDRevampMods/own.thing-1.0.dll", Sha256 = H('6'), Size = 10 } }, browserCat, null, null);
+        Check("a mod the Mods screen installed is listed at its release's own path", browser.Mods[0].Files[0].Path == "ModC/ModC.dll");
+        Check("one with no release: in a folder named after it, never TLDRevampMods", browser.Mods[1].Files[0].Path == "own.thing/own.thing-1.0.dll");
+
         // ---- labels: the joiner decides, from its own signed catalog
         Check("catalog hashes in a signed catalog: Official", ModSync.LabelOf(host.Mods[0], catalog, true).Label == ModSync.Label.Official);
         var lookalike = Mod("fake", Mirror, ModSync.Kind.BepInEx, ("Fake/ModA.dll", H('9'), 10)); lookalike.Name = "Mod A";
@@ -154,6 +163,28 @@ static class ModSyncTest
         Check("over 256 MB in one join can't download", ModSync.PlanFor(hugeList, new List<ModSync.Local>(), null, catalog, true).TooBig);
         var client = Mod("client.only", Mirror); client.Side = ModSync.Side.Client;
         Check("a client-only mod is never required (kept for later)", ModSync.PlanFor(List(client), new List<ModSync.Local>(), null, catalog, true).Rows.Count == 0);
+
+        // ---- a download's files: only what the host's list names, by hash
+        byte[] Zip(params (string name, byte[] data)[] entries)
+        {
+            var ms = new MemoryStream();
+            using (var z = new ZipArchive(ms, ZipArchiveMode.Create, true))
+                foreach (var e in entries) using (var st = z.CreateEntry(e.name).Open()) st.Write(e.data, 0, e.data.Length);
+            return ms.ToArray();
+        }
+        byte[] dllA = Encoding.UTF8.GetBytes("dll A"), artA = Encoding.UTF8.GetBytes("art A"), other = Encoding.UTF8.GetBytes("readme");
+        string hDll = ModCatalog.Sha256(dllA), hArt = ModCatalog.Sha256(artA);
+        var zip = Zip(("BepInEx/plugins/ModA/ModA.dll", dllA), ("BepInEx/plugins/ModA/moda.bundle", artA), ("README.txt", other));
+        var got = ModSync.FromDownload(zip, new HashSet<string> { hDll, hArt }, 1 << 20);
+        Check("a release zip gives exactly the wanted files, by hash", got.Count == 2 && got[hDll].SequenceEqual(dllA) && got[hArt].SequenceEqual(artA));
+        Check("a bare DLL download is kept as it is", ModSync.FromDownload(dllA, new HashSet<string> { hDll }, 1 << 20).ContainsKey(hDll));
+        Check("bytes nobody asked for are not kept", ModSync.FromDownload(zip, new HashSet<string> { H('1') }, 1 << 20).Count == 0);
+        bool threw = false; try { ModSync.FromDownload(Zip(("../evil.dll", dllA)), new HashSet<string> { hDll }, 1 << 20); } catch (InvalidDataException) { threw = true; }
+        Check("an unsafe path in a zip is refused", threw);
+        threw = false; try { ModSync.FromDownload(Zip(("big.bundle", new byte[200_000])), new HashSet<string>(), 100_000); } catch (InvalidDataException) { threw = true; }
+        Check("a zip that unpacks past the limit is refused (zip bomb)", threw);
+        threw = false; try { ModSync.FromDownload(Zip(Enumerable.Range(0, 257).Select(i => ("f" + i + ".txt", other)).ToArray()), new HashSet<string>(), 1 << 20); } catch (InvalidDataException) { threw = true; }
+        Check("a zip of more than 256 files is refused", threw);
 
         // ---- the words
         Check("title", ModSync.Words.Title("Client 1", 3) == "Client 1 plays with 3 mods you don't have" && ModSync.Words.Title("Client 1", 1).EndsWith("1 mod you don't have"));

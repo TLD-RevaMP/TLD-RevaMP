@@ -88,6 +88,7 @@ namespace TLDRevamp.Net
                 string dest = UpdateSwap.Local(building, kv.Key);
                 Directory.CreateDirectory(Path.GetDirectoryName(dest));
                 File.Copy(StoreFile(bepinex, kv.Value.Sha256), dest);
+                Touch(StoreFile(bepinex, kv.Value.Sha256));
                 if (UpdateSwap.Sha256(dest) != kv.Value.Sha256) throw new InvalidDataException("a copied file's hash differs: " + kv.Key);
             }
             UpdateSwap.WriteAtomic(Path.Combine(building, "set.txt"), "host " + (hostName ?? "").Replace("\n", " ") + "\nbuilt " +
@@ -95,6 +96,95 @@ namespace TLDRevamp.Net
             if (Directory.Exists(dir)) Directory.Move(dir, dir + ".old-" + DateTime.UtcNow.Ticks);   // incomplete: keep what was there aside
             Directory.Move(building, dir);
             return name;
+        }
+
+        // ------------------------------------------------------------------ keeping it small
+
+        internal const long StoreLimit = 512L << 20;
+        internal const int MaxServerSets = 8;
+
+        /// Removes the oldest downloads while the store is over StoreLimit, and the least recently used server sets beyond
+        /// MaxServerSets (never the live or pending one), plus half-built leftovers. A line for the player, or null.
+        internal static string Trim(string bepinex)
+        {
+            string dir = Dir(bepinex);
+            int setsGone = 0, filesGone = 0; long freed = 0;
+            string live = Active(bepinex), pending = File.Exists(Path.Combine(dir, "pending.txt")) ? File.ReadAllText(Path.Combine(dir, "pending.txt")).Trim() : null;
+            string setsDir = Path.Combine(dir, "sets");
+            if (Directory.Exists(setsDir))
+            {
+                var sets = new List<KeyValuePair<DateTime, string>>();
+                foreach (var d in Directory.GetDirectories(setsDir))
+                {
+                    string n = Path.GetFileName(d);
+                    if (n.EndsWith(".building", StringComparison.Ordinal) || n.Contains(".old-")) { TryDelete(d); continue; }
+                    if (!n.StartsWith("s-", StringComparison.Ordinal) || !ValidName(n) || n == live || n == pending) continue;
+                    string meta = Path.Combine(d, "set.txt");
+                    sets.Add(new KeyValuePair<DateTime, string>(File.Exists(meta) ? File.GetLastWriteTimeUtc(meta) : DateTime.MinValue, d));
+                }
+                sets.Sort((a, b) => b.Key.CompareTo(a.Key));   // newest first
+                for (int i = MaxServerSets - (live != Mine ? 1 : 0); i < sets.Count; i++) if (TryDelete(sets[i].Value)) setsGone++;
+            }
+            string store = Path.Combine(dir, "store");
+            if (Directory.Exists(store))
+            {
+                var files = new List<FileInfo>();
+                long total = 0;
+                foreach (var f in new DirectoryInfo(store).GetFiles()) { files.Add(f); total += f.Length; }
+                files.Sort((a, b) => a.LastWriteTimeUtc.CompareTo(b.LastWriteTimeUtc));   // oldest first
+                foreach (var f in files)
+                {
+                    if (total <= StoreLimit) break;
+                    try { long n = f.Length; f.Delete(); total -= n; freed += n; filesGone++; } catch (IOException) { } catch (UnauthorizedAccessException) { }
+                }
+            }
+            if (setsGone == 0 && filesGone == 0) return null;
+            var parts = new List<string>();
+            if (filesGone > 0) parts.Add(filesGone + " old mod download" + (filesGone == 1 ? "" : "s") + " (" + ModSync.Words.Size(freed) + ")");
+            if (setsGone > 0) parts.Add(setsGone + " old server mod set" + (setsGone == 1 ? "" : "s"));
+            return "Removed " + string.Join(" and ", parts) + " to keep mod downloads under " + ModSync.Words.Size(StoreLimit) + ".";
+        }
+
+        static bool TryDelete(string d) { try { Directory.Delete(d, true); return true; } catch (IOException) { return false; } catch (UnauthorizedAccessException) { return false; } }
+
+        /// The store file was used again: the oldest-used ones go first when it is trimmed.
+        static void Touch(string file) { try { File.SetLastWriteTimeUtc(file, DateTime.UtcNow); } catch (IOException) { } catch (UnauthorizedAccessException) { } }
+
+        // ------------------------------------------------------------------ joining that friend again after the restart
+
+        internal const int RejoinMinutes = 30;
+
+        /// Written after the download: whom to join at the next start (a Steam ID or an address), for which set, until
+        /// when. Never the password: a host with one asks for it again.
+        internal static void WriteRejoin(string bepinex, string set, ulong steamId, string address, DateTime utcNow)
+        {
+            if (!ValidName(set) || (steamId == 0) == string.IsNullOrEmpty(address)) throw new ArgumentException("rejoin: one target and a set");
+            if (address != null && (address.Length > 300 || address.IndexOfAny(new[] { '\n', '\r' }) >= 0)) throw new ArgumentException("rejoin: bad address");
+            UpdateSwap.WriteAtomic(Path.Combine(Dir(bepinex), "rejoin.txt"), "set " + set + "\n" + (steamId != 0 ? "steam " + steamId : "address " + address) +
+                "\nuntil " + utcNow.AddMinutes(RejoinMinutes).Ticks + "\n");
+        }
+
+        /// The rejoin target, once (the file is gone afterwards), only in the start that runs its set and before it expires.
+        internal static bool TakeRejoin(string bepinex, DateTime utcNow, out ulong steamId, out string address)
+        {
+            steamId = 0; address = null;
+            string f = Path.Combine(Dir(bepinex), "rejoin.txt");
+            if (!File.Exists(f)) return false;
+            string set = null; long until = 0;
+            try
+            {
+                foreach (var line in File.ReadAllLines(f))
+                {
+                    if (line.StartsWith("set ", StringComparison.Ordinal)) set = line.Substring(4).Trim();
+                    else if (line.StartsWith("steam ", StringComparison.Ordinal)) ulong.TryParse(line.Substring(6), out steamId);
+                    else if (line.StartsWith("address ", StringComparison.Ordinal)) address = line.Substring(8).Trim();
+                    else if (line.StartsWith("until ", StringComparison.Ordinal)) long.TryParse(line.Substring(6), out until);
+                }
+            }
+            finally { try { File.Delete(f); } catch (IOException) { } }
+            bool ok = set != null && set == Active(bepinex) && set != Mine && utcNow.Ticks < until && (steamId != 0 || !string.IsNullOrEmpty(address));
+            if (!ok) { steamId = 0; address = null; }
+            return ok;
         }
 
         /// The set's folder has set.txt and every one of the host's files with its hash (extra files its mods wrote are fine).
