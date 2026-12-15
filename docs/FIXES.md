@@ -86,7 +86,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [ItemSpawnSpread](../src/TLDRevamp/Fixes/Performance/ItemSpawnSpread.cs) | A building's items spawned over several frames |
 | [KeyNameCache](../src/TLDRevamp/Fixes/Performance/KeyNameCache.cs) | Key binding names cached |
 | [LookRayNoAlloc](../src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs) | The look ray without garbage |
-| [MirrorThrottle](../src/TLDRevamp/Fixes/Performance/MirrorThrottle.cs) | Car mirrors render less often |
+| [MirrorThrottle](../src/TLDRevamp/Fixes/Performance/MirrorThrottle.cs) | Car mirrors render less often, and without working out the sun's shadows again for each mirror |
 | [ObjGenFast](../src/TLDRevamp/Fixes/Performance/ObjGenFast.cs) | Scenery generation without two randoms per grid cell |
 | [ObjPlaceInPlace](../src/TLDRevamp/Fixes/Performance/ObjPlaceInPlace.cs) | Scenery placement order without new lists every frame |
 | [OutfitDistanceNoAlloc](../src/TLDRevamp/Fixes/Performance/OutfitDistanceNoAlloc.cs) | The player model's shader distance without garbage |

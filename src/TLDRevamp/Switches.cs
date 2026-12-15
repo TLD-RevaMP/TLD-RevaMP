@@ -113,7 +113,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.LoadWatch.WatchS", Kind.OptIn, "Other values tune watch s for LoadWatch."),
             ("TLDRevamp.Fixes.MirrorThrottle.Enabled", Kind.Config, "false: car mirrors refresh every frame."),
             ("TLDRevamp.Fixes.MirrorThrottle.EveryN", Kind.Config, "Other values tune every n for MirrorThrottle."),
-            ("TLDRevamp.Fixes.MirrorThrottle.NoShadows", Kind.Config, "true: enables no shadows in MirrorThrottle."),
+            ("TLDRevamp.Fixes.MirrorThrottle.NoShadows", Kind.Config, "false: car mirrors work out the sun's shadows again for their own picture, as the game does (about -13 % fps in a car where much is around)."),
             ("TLDRevamp.Fixes.TerrainGrassOff.Enabled", Kind.Test, "false: with the Grass setting off, grassland terrain still draws its grass (before 2026-12-06)."),
             ("TLDRevamp.Fixes.OdometerSave.Enabled", Kind.Test, "false: a car's odometer and trip meter are saved empty and come back at 0 after every load (before 2026-12-06)."),
             ("TLDRevamp.Fixes.ObjGenFast.Enabled", Kind.Config, "false: scenery generation uses the game's original grid/random work."),

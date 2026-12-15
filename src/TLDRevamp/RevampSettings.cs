@@ -58,9 +58,12 @@ namespace TLDRevamp
                 "\nEvery 3rd frame: faster, but the mirror image gets visibly choppy.",
                 () => !MirrorThrottle.Enabled ? 0 : Math.Min(2, Math.Max(1, MirrorThrottle.EveryN - 1)),
                 v => { MirrorThrottle.Enabled = v > 0; if (v > 0) MirrorThrottle.EveryN = v + 1; });
-            Toggle("mirrorShadows", "Shadows in mirrors", 1,
-                "Mirror images include sun shadows, which the game computes again for each mirror." +
-                "\n\nOff: flatter mirror image, a few percent faster while mirrors are visible.",
+            // (default off since 2026-12-15; the key is new because saved settings hold every row, the old default
+            // included: "mirrorShadows" lines are dropped on load)
+            Toggle(MirrorShadowsKey, "Shadows in mirrors", 0,
+                "The game works out the sun's shadows again for each car mirror, with everything around drawn into them once more." +
+                "\n\nOff: about +15% FPS in a car where there is much around (forests, towns); the mirror image looks the same almost everywhere." +
+                "\nOn (original): shadows also show in the mirror image.",
                 () => MirrorThrottle.NoShadows ? 0 : 1, v => MirrorThrottle.NoShadows = v == 0);
             Choice("tinyParts", "Hide tiny distant parts", new[] { "Off (original)", "Smaller than 2 px", "Smaller than 4 px", "Smaller than 6 px" }, 2,
                 "Cars and items are built from hundreds of small parts (bolts, gauges, interior pieces), each drawn separately. " +
@@ -494,6 +497,8 @@ namespace TLDRevamp
         /// Anti-aliasing: MSAA and a filter, two choices that combine (2026-11-18). Before, one list under "antialiasing"
         /// (every value is written, so 0 = the old default for players who never picked one); test builds of 2026-11-18
         /// wrote "antialiasingMethod". A pick there is carried over once (AntiAliasingChoice.FromOldMode).
+        /// "Shadows in mirrors". Until 2026-12-15 the row was "mirrorShadows" with shadows on by default.
+        internal const string MirrorShadowsKey = "mirrorSunShadows", OldMirrorShadowsKey = "mirrorShadows";
         internal const string AaMsaaKey = "aaMsaa", AaFilterKey = "aaFilter", OldAntiAliasingKey = "antialiasing", TestAntiAliasingKey = "antialiasingMethod";
 
         /// The terrain picked on the new-game screen for the next new game (TerrainNewGameUi).
@@ -533,7 +538,7 @@ namespace TLDRevamp
                         AntiAliasingChoice.FromOldMode(picked, test, out int msaa, out int filter))
                     { SetChoice(AaMsaaKey, msaa); SetChoice(AaFilterKey, filter); }
                 }
-                Unclaimed.Remove(OldAntiAliasingKey); Unclaimed.Remove(TestAntiAliasingKey);
+                Unclaimed.Remove(OldAntiAliasingKey); Unclaimed.Remove(TestAntiAliasingKey); Unclaimed.Remove(OldMirrorShadowsKey);
                 TextValues.Clear(); IntegerValues.Clear();
                 Loaded?.Invoke(saved);
                 // The host password is not a persisted value: the old plaintext line is removed by the migration

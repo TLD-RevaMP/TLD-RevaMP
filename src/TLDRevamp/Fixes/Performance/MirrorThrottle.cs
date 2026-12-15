@@ -21,8 +21,14 @@ namespace TLDRevamp.Fixes
         /// On by default since v0.26.0 (user check 2026-09-26: every 2nd frame not noticeable, every 3rd noticeable).
         public static bool Enabled = true;
         public static int EveryN = 2;
-        /// Render mirror images without sun shadows (each mirror render otherwise builds its own shadow maps).
-        public static bool NoShadows = false;
+        /// Render mirror images without sun shadows (each mirror render otherwise builds its own shadow maps, with
+        /// every shadow caster around drawn into them again). On by default since 2026-12-15, measured on the test
+        /// bench at a player's graphics (3840x2160, mirrors at 100 m, 4 cascades), seated in a car with two mirrors
+        /// in view: sunlit road 27.9 -> 31.5 fps, forest 25.6 -> 29.4 fps (+13-15 %), triangles a frame 58 -> 42
+        /// million, 99th percentile frame 54 -> 51 ms. The mirror pictures looked the same with and without in both
+        /// places; they differ where a shadow falls across what the mirror shows. Settings > Revamp > Shadows in
+        /// mirrors turns them back on. (Applies with the mirror refresh setting on, as this patch does.)
+        public static bool NoShadows = true;
         public static long Rendered, Skipped;
 
         private sealed class State { public int LastRender = -1000; public int Phase; }
