@@ -177,6 +177,8 @@ def main():
         }
 
         env = dict(os.environ)
+        # the policy tests' opt-in: here they meet only the fake systemctl and the private runtime folder below
+        env['TLD_REAL_BROKER_TESTS'] = '1'
         env['PATH'] = str(fake_bin) + os.pathsep + env.get('PATH', '')
         env['XDG_RUNTIME_DIR'] = str(private_xdg)
 

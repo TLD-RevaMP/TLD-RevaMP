@@ -59,7 +59,7 @@ $(HEADSET_TIMING_TEST): overview_headset_timing_test.c overview_headset.o overvi
 
 test_admit: tld-admit test_tld_admit
 	./test_tld_admit
-	python3 test_tld_admit.py
+	TLD_REAL_BROKER_TESTS=1 python3 test_tld_admit.py
 	python3 test_tld_admit_mutations.py
 
 test_tld_admit: test_tld_admit.c tld_admit_core.o overview_core.o
