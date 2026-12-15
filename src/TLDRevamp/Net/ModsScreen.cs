@@ -40,6 +40,7 @@ namespace TLDRevamp.Net
                 _needed = null;
                 MpScreen.Close();
                 OpenList(settings, fetch);
+                if (fetch) ModSyncPrompt.ModsScreenOpened();   // opened by the player: say whose mods this start runs
             }
             catch (Exception e) { Plugin.Log.LogError("ModsScreen: " + e); Close(); }
         }

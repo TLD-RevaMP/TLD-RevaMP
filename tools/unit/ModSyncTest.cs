@@ -251,6 +251,8 @@ static class ModSyncTest
         Check("host log names the files by path", ModSync.Words.HostLog(host.Mods[2]).Contains("BepInEx/plugins/Hand/Hand.dll") && ModSync.Words.HostLog(host.Mods[2]).Contains("Hand Mod 2.0"));
         Check("host chat names the files", ModSync.Words.HostChat("Client 2", new List<string> { "Hand.dll" }) == "Client 2 needs a file you installed by hand: Hand.dll. Send it to Client 2.");
         Check("with no third-party mod the legend says only what Official means", ModSync.Words.Legend("Client 1", false) == "Official: checked by RevaMP.");
+        Check("Mods screen, a server's set running: whose, and when the player's own come back", ModSync.Words.SetActive("Client 1") == "This start runs Client 1's mods. Your own mods are back the next time you start the game.");
+        Check("Mods screen, a server's set pending: whose, and the way out", ModSync.Words.SetPending("Client 1").StartsWith("Client 1's mods are set for your next start") && ModSync.Words.SetPending("Client 1").Contains("Use my own mods"));
         Check("warning is one plain line", ModSync.Words.Warning("Client 1") == "Third-party mods are someone else's code running on your PC. Install them only if you trust Client 1.");
         Check("sizes", ModSync.Words.Size(40960) == "40 KB" && ModSync.Words.Size(1153434) == "1.1 MB" && ModSync.Words.Size(1) == "1 KB");
         foreach (var line in new[] { ModSync.Words.Title("Client 1", 3), ModSync.Words.Legend("Client 1"), ModSync.Words.Warning("Client 1"), ModSync.Words.Set("Client 1") })

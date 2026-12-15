@@ -515,6 +515,10 @@ namespace TLDRevamp.Net
                 return string.Join("\n", lines);
             }
 
+            /// The Mods screen in a start that runs a server's set, and with one pending for the next start.
+            public static string SetActive(string host) => "This start runs " + host + "'s mods. Your own mods are back the next time you start the game.";
+            public static string SetPending(string host) => host + "'s mods are set for your next start, to join " + host + ". Use my own mods: the next start runs yours instead.";
+
             public static string TooBig(long bytes) => "These mods are " + Size(bytes) + ", more than the " + Size(MaxJoinBytes) + " one join may download.";
 
             /// The host's log line when a joiner lacks a mod with no download source: the files, by path.

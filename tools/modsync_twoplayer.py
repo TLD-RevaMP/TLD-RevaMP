@@ -89,7 +89,10 @@ try:
     L = Agent()
     joined = until(lambda: L("mp status")["client"]["ready"], 180)   # the rejoin marker joins by itself
     verdict("1 the next start runs the host's set and rejoins by itself", joined and L("mods sync")["menuLine"].startswith("Playing with"))
-    L("mp stop"); L.close()
+    L("mp stop")
+    L("mods open"); time.sleep(2)
+    verdict("1 the Mods screen says whose mods this start runs", "This start runs" in L("mods card").get("question", ""))
+    L("mods answer 1"); L.close()
     restart_joiner()
     L = Agent()
     verdict("1 the start after: the joiner's own mods again", L("mods sync")["active"] == "mine")

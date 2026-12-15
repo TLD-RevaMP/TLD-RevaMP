@@ -259,6 +259,27 @@ namespace TLDRevamp.Net
             }
         }
 
+        /// The player opened the Mods screen: in a start that runs a server's set, or with one pending for the next
+        /// start, the card says so and offers the way back (BepInEx loads plugins once per start: "back" is the next start).
+        internal static void ModsScreenOpened()
+        {
+            try
+            {
+                if (ModsScreen.Question != null || _busy) return;
+                string active = ModSets.Active(Bep);
+                if (active != ModSets.Mine)
+                {
+                    ModsScreen.AskChoice(ModSync.Words.SetActive(ModSets.HostOf(Bep, active) ?? "a friend"), ("Quit now", Orange, Application.Quit), ("OK", Grey, null));
+                    return;
+                }
+                string f = Path.Combine(ModSets.Dir(Bep), "pending.txt");
+                string pending = File.Exists(f) ? File.ReadAllText(f).Trim() : null;
+                if (pending != null && pending != ModSets.Mine && ModSets.ValidName(pending))
+                    ModsScreen.AskChoice(ModSync.Words.SetPending(ModSets.HostOf(Bep, pending) ?? "a friend"), ("Keep", Grey, null), ("Use my own mods", Orange, NotNow));
+            }
+            catch (Exception e) { Plugin.Log.LogWarning("mod sync: " + e.Message); }
+        }
+
         /// The downloads stay in the store (a later join is instant); the next start is the player's own mods.
         static void NotNow()
         {
