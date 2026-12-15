@@ -105,6 +105,10 @@ namespace TLDRevamp.Net
         }
         internal static string Question => ListOpen && _dialog != null && _dialog.activeSelf ? _dialogText.text : null;
 
+        /// The open question's words, changed in place, buttons kept (a download's progress on its card). Nothing when no
+        /// question is open.
+        internal static void Retext(string question) { if (Question != null) _dialogText.text = Esc(question); }
+
         /// For the bridge and tests: press the question's button <paramref name="index"/> (0 = the first).
         internal static bool AnswerChoice(int index)
         {

@@ -218,7 +218,8 @@ namespace TLDRevamp.Net
             return null;
         }
 
-        static HashSet<string> HashesOf(ModCatalog.Release v)
+        /// Every hash a catalog release names: its DLL's and each of its listed files'.
+        public static HashSet<string> HashesOf(ModCatalog.Release v)
         {
             var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             if (!string.IsNullOrEmpty(v.Hash)) set.Add(v.Hash);

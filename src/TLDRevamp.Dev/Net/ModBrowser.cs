@@ -77,6 +77,49 @@ namespace TLDRevamp.Net
             return "{\"ui\":" + Json.Str(sb.ToString()) + "}";
         }
 
+        /// Mod sync (tests, single player): `mods sync` reports the prompt; `mods sync test <catalog id> <dll bytes> [hand]
+        /// [rejoin]` raises it for a made-up host that runs that catalog mod (with hand, also one installed by hand that has
+        /// no download source; with rejoin, a rejoin marker for an address nobody hosts on); `mods sync download` and
+        /// `mods sync cancel` press its buttons.
+        static string Sync(string arg)
+        {
+            var parts = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
+            if (parts.Length >= 4 && parts[1] == "test")
+            {
+                var m = ModCatalog.Current?.Mods.Find(x => x.Id == parts[2]);
+                if (m == null) return "{\"error\":\"not in the catalog (open the Mods screen once to read it)\"}";
+                var v = ModCatalog.Offered(m);
+                var host = new ModSync.HostList { Host = "Bridge test host" };
+                var mod = new ModSync.Mod { Id = m.Id, Name = m.Name, Version = v.Version, Source = ModSync.FromCatalog, Kind = m.Kind == "loader" ? ModSync.Kind.Loader : ModSync.Kind.BepInEx };
+                if (v.Files != null && v.Files.Count > 0) foreach (var f in v.Files) mod.Files.Add(new ModSync.File { Path = ModSync.InstallPath(f.Path), Sha256 = f.Hash, Size = f.Size });
+                else mod.Files.Add(new ModSync.File { Path = string.IsNullOrEmpty(v.File) ? m.Id + "/" + m.Id + ".dll" : ModSync.InstallPath(v.File), Sha256 = v.Hash, Size = long.Parse(parts[3]) });
+                host.Mods.Add(mod);
+                if (Array.IndexOf(parts, "hand") > 3)
+                {
+                    var hand = new ModSync.Mod { Id = "test.handmod", Name = "Hand Mod", Version = "2.0", Source = ModSync.NoSource };
+                    hand.Files.Add(new ModSync.File { Path = "HandMod/HandMod.dll", Sha256 = new string('f', 64), Size = 300 });
+                    host.Mods.Add(hand);
+                }
+                ModSyncPrompt.Show(host, host.Host, 0, Array.IndexOf(parts, "rejoin") > 3 ? "127.0.0.1:27999" : null);
+            }
+            else if (parts.Length == 2 && parts[1] == "download") ModsScreen.AnswerChoice(0);
+            else if (parts.Length == 2 && parts[1] == "cancel") ModsScreen.AnswerChoice(1);
+            var p = ModSyncPrompt.Current;
+            var rows = new List<string>(); var blocked = new List<string>();
+            if (p != null)
+            {
+                foreach (var r in p.Rows)
+                    rows.Add("{\"id\":" + Json.Str(r.Mod.Mod.Id) + ",\"text\":" + Json.Str(ModSync.Words.Row(r)) + ",\"label\":" + Json.Str(ModSync.Words.LabelText(r.Mod)) +
+                             ",\"size\":" + r.Bytes + ",\"need\":" + Json.Str(r.Need.ToString()) + "}");
+                foreach (var r in p.Blocked) blocked.Add(Json.Str(ModSync.Words.Blocked(r, ModSyncPrompt.HostName)));
+            }
+            string bep = BepInEx.Paths.BepInExRootPath, pending = System.IO.Path.Combine(ModSets.Dir(bep), "pending.txt");
+            return "{\"status\":" + Json.Str(ModSyncPrompt.Status) + ",\"open\":" + (ModsScreen.Question != null ? "true" : "false") + ",\"question\":" + Json.Str(ModsScreen.Question ?? "") +
+                   ",\"rows\":[" + string.Join(",", rows) + "],\"blocked\":[" + string.Join(",", blocked) + "],\"canDownload\":" + (p != null && p.CanDownload ? "true" : "false") +
+                   ",\"bytes\":" + (p?.Bytes ?? 0) + ",\"active\":" + Json.Str(ModSets.Active(bep)) + ",\"pending\":" + Json.Str(System.IO.File.Exists(pending) ? System.IO.File.ReadAllText(pending).Trim() : "") +
+                   ",\"stored\":" + ModSets.StoredHashes(bep).Count + "}";
+        }
+
         internal static string CardAnswer = "";
         static string Card()
         {
@@ -97,6 +140,7 @@ namespace TLDRevamp.Net
                 return "{\"open\":" + (ModsScreen.OpenNeeded(list) ? "true" : "false") + "}";
             }
             if (arg.Trim() == "needed" || arg.StartsWith("needed ", StringComparison.Ordinal)) return Needed(arg.Trim());
+            if (arg.Trim() == "sync" || arg.StartsWith("sync ", StringComparison.Ordinal)) return Sync(arg.Trim());
             var parts = arg.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             if (parts.Length == 2 && (parts[0] == "enable" || parts[0] == "disable" || parts[0] == "remove"))
             {
