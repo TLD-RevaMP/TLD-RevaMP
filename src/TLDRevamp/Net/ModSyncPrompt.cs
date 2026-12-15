@@ -71,7 +71,9 @@ namespace TLDRevamp.Net
             if (_showWhenReady && !ModCatalog.Busy) { _showWhenReady = false; Ask(); }
         }
 
-        static void Say(string question, params (string, Color, Action)[] choices) { _question = question; _choices = choices; }
+        /// The next question; the Mods screen's own status line under the card is cleared (it would still say what the
+        /// screen did last, e.g. "Download cancelled.", under mod sync's question).
+        static void Say(string question, params (string, Color, Action)[] choices) { _question = question; _choices = choices; ModCatalog.Message = ""; }
 
         // ------------------------------------------------------------------ the question
 
