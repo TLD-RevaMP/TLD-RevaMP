@@ -27,8 +27,10 @@ change, before this rule.
   n x (u8 kind: 0 BepInEx plugin, 1 TLD Loader mod, str id, str version, str DLL sha256). RevaMP's own folder is never in it
 - ModsNeeded (81) carries mod sync's list instead of identities and problem lines: u8 format (2), str host, varint n
   (at most 256), n x (str id, str name, str version, u8 kind, u8 side, str source: `catalog`, `none` or an https mirror
-  list, varint files, files x (str path, str sha256, u64 size)) (`Net/ModSync.cs`). Every mod the host runs is listed and
-  must match; the joiner's prompt downloads only from the stated sources, never from the host
+  list, varint files, files x (str path, str sha256, u64 size)) (`Net/ModSync.cs`): the mods the join requires (the
+  multiplayer API's, TLD Loader mods while they must match) and the catalog's plugins; with `ModSync.StrictPlugins` every
+  mod the host runs, all of which must then match. The joiner's prompt downloads only from the stated sources, never
+  from the host
 
 ## 64
 

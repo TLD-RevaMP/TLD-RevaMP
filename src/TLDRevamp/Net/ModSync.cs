@@ -148,6 +148,31 @@ namespace TLDRevamp.Net
             return r.Bad ? null : list;
         }
 
+        /// Every plain BepInEx plugin must match too (Volkan 2026-12-15: no mod is optional). OFF until third-party
+        /// mirrors (M4) exist and a two-player run passes: until then a hand-installed plugin with no download source
+        /// would keep its player out of every modded host. Off, joins are refused as before (the multiplayer API's mods,
+        /// TLD Loader mods per Mods.LoaderModsMustMatch); a differing plain plugin is only logged.
+        public static bool StrictPlugins;
+
+        /// Whether the host refuses: with StrictPlugins every difference counts, without it only the multiplayer API's
+        /// own check (apiSame; TLD Loader mods keep their own check after it).
+        public static bool Refuse(bool apiSame, Diff diff, bool strict) => strict ? !apiSame || diff == null || !diff.Same : !apiSame;
+
+        /// The list the host sends with a refusal. Strict: every mod. Otherwise the mods the join actually requires (a
+        /// multiplayer API mod, identified by its DLL hash; TLD Loader mods while they must match) and the plain plugins
+        /// the catalog has (offered, harmless to download); a plain plugin with no source is left out (only logged).
+        public static HostList Sent(HostList full, ICollection<string> apiHashes, bool loader, bool strict)
+        {
+            if (strict) return full;
+            var list = new HostList { Host = full.Host };
+            foreach (var m in full.Mods)
+            {
+                bool api = m.Files.Exists(f => apiHashes.Contains(f.Sha256));
+                if (api || m.Kind == Kind.Loader && loader || m.Kind == Kind.BepInEx && m.Source == FromCatalog) list.Mods.Add(m);
+            }
+            return list;
+        }
+
         /// What differs between the host's list and the joiner's mods. No mod is optional: a host mod none of whose DLLs
         /// the joiner runs is missing; a joiner mod whose DLL is in no host mod is extra. loader: compare TLD Loader mods
         /// too (the host's Mods.LoaderModsMustMatch).

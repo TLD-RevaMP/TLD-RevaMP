@@ -199,6 +199,22 @@ static class ModSyncTest
         Check("the same mods: same", ModSync.Compare(host, new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("hand.mod", "2.0", H('f')) }, loader: true).Same);
         Check("an asset file alone never counts as a mod", ModSync.Compare(List(Mod("art", ModSync.FromCatalog, ModSync.Kind.BepInEx, ("art/a.bundle", H('9'), 5))), new List<ModSync.Local>(), true).Same);
 
+        // ---- ModSync.StrictPlugins: off (the default) refuses as before; on, every plugin counts
+        Check("StrictPlugins is off by default", !ModSync.StrictPlugins);
+        var onlyPlain = ModSync.Compare(host, new List<ModSync.Local> { Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("own.extra", "3.0", H('8')) }, loader: true);
+        Check("off: a differing plain plugin alone doesn't refuse", !ModSync.Refuse(apiSame: true, onlyPlain, strict: false));
+        Check("off: the multiplayer API's mods still refuse", ModSync.Refuse(apiSame: false, onlyPlain, strict: false));
+        Check("off: an unreadable joiner list doesn't refuse by itself", !ModSync.Refuse(apiSame: true, null, strict: false));
+        Check("on: any difference refuses", ModSync.Refuse(apiSame: true, onlyPlain, strict: true) && ModSync.Refuse(apiSame: true, null, strict: true));
+        Check("on: the same mods are admitted", !ModSync.Refuse(apiSame: true, ModSync.Compare(host, new List<ModSync.Local> {
+            Local("example.moda", "1.2.0", H('a')), Local("ModB", "0.4.1", H('d'), loader: true), Local("hand.mod", "2.0", H('f')) }, true), strict: true));
+        var apiHashes = new HashSet<string> { H('f') };   // the hand-installed mod is a multiplayer API mod
+        var sentOff = ModSync.Sent(host, apiHashes, loader: true, strict: false);
+        Check("off: the list sent holds the API mod, the Loader mods and the catalog's plugins", sentOff.Mods.Select(m => m.Id).SequenceEqual(new[] { "example.moda", "ModB", "hand.mod" }));
+        var sentNoApi = ModSync.Sent(host, new HashSet<string>(), loader: false, strict: false);
+        Check("off: a plain plugin with no source is left out; Loader mods only while they must match", sentNoApi.Mods.Select(m => m.Id).SequenceEqual(new[] { "example.moda" }));
+        Check("on: every mod is sent", ModSync.Sent(host, new HashSet<string>(), loader: false, strict: true).Mods.Count == host.Mods.Count);
+
         // ---- the words
         Check("title", ModSync.Words.Title("Client 1", 3) == "Client 1 plays with 3 mods you don't have" && ModSync.Words.Title("Client 1", 1).EndsWith("1 mod you don't have"));
         Check("row names the version the joiner has", ModSync.Words.Row(plan.Rows[0]) == "Mod A 1.2.0 (you have 1.1.0)");

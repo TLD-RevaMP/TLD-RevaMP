@@ -528,13 +528,22 @@ namespace TLDRevamp.Net
             // every mod must match (mod sync, protocol 65): no mod is optional. The host sends its list (hashes and
             // download sources, never files) and refuses; the joiner's prompt downloads what it lacks from the stated
             // sources only (ModSyncPrompt). The multiplayer API's own check (shared types' versions) still counts.
+            // Every plain plugin counts only with ModSync.StrictPlugins (off until mirrors and a two-player run): off,
+            // refusals are as before and a differing plain plugin is only logged.
             var hostList = ModSyncHost.List();
             var diff = have == null ? null : ModSync.Compare(hostList, have, ModHost.MustMatch);
-            if (!mods.Same || diff == null || !diff.Same)
+            bool strict = ModSync.StrictPlugins;
+            if (!strict && diff != null && !diff.Same && mods.Same)
+                Plugin.Log.LogInfo($"mod sync: {Session.CleanName(name)} has other plugins ({diff.Missing} of the host's missing" +
+                    (diff.Extra.Count > 0 ? "; extra: " + string.Join(", ", diff.Extra) : "") + "); admitted (StrictPlugins off)");
+            if (ModSync.Refuse(mods.Same, diff, strict))
             {
+                var apiHashes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var m in TLDRevamp.Multiplayer.MpApi.Mods) if (!string.IsNullOrEmpty(m.Hash)) apiHashes.Add(m.Hash);
+                hostList = ModSync.Sent(hostList, apiHashes, ModHost.MustMatch, strict);
                 string details = diff == null ? "The joiner's mod list couldn't be read." :
-                    (mods.Same ? "" : mods.Describe() + " ") + (diff.Extra.Count > 0 ? "Not on the host: " + string.Join(", ", diff.Extra) + "." : "");
-                Plugin.Log.LogWarning($"[anomaly] mods differ: {Session.CleanName(name)} refused: {diff?.Missing ?? 0} missing; {details}");
+                    (mods.Same ? "" : mods.Describe() + " ") + (strict && diff.Extra.Count > 0 ? "Not on the host: " + string.Join(", ", diff.Extra) + "." : "");
+                Plugin.Log.LogWarning($"[anomaly] mods differ: {Session.CleanName(name)} refused: {details}");
                 if (have != null)
                 {
                     var theirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -545,7 +554,7 @@ namespace TLDRevamp.Net
                 _w.Reset(); _w.U8(Protocol.ModsNeeded);
                 ModSync.Write(_w, hostList);
                 T.Send(c, _w, SteamTransport.SendReliable);
-                Reject(c, JoinErrors.ModsHeader(Session.MyName(), Math.Max(1, diff?.Missing ?? 0), details), Protocol.RejectOther, name);
+                Reject(c, JoinErrors.ModsHeader(Session.MyName(), Math.Max(1, strict ? diff?.Missing ?? 0 : mods.Needed.Count), details), Protocol.RejectOther, name);
                 return;
             }
             // same version and protocol, other code: the records it decodes can differ (BuildCheck). No mod

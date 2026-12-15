@@ -217,9 +217,11 @@ disabled, the required-mods screen offers **Enable** for it; the player restarts
 The required-mods screen recognizes the multiplayer registration id even when it differs from the plugin GUID;
 the browser records that association when queuing a change. No wire fields were added (protocol 45).
 
-- **Every mod must match (protocol 65, mod sync):** the joiner's Hello lists every mod it runs (BepInEx plugins and
-  TLD Loader mods, each with its DLL's SHA-256); RevaMP's own folder is left out. When anything differs, the host sends
-  `ModsNeeded` with its whole list (`Net/ModSync.cs`: hashes and download sources, never files) and refuses the join.
+- **Mod sync (protocol 65):** the joiner's Hello lists every mod it runs (BepInEx plugins and TLD Loader mods, each
+  with its DLL's SHA-256); RevaMP's own folder is left out. The join is refused as before (this API's mods; TLD Loader
+  mods while `Mods.LoaderModsMustMatch` is on); with the switch `ModSync.StrictPlugins` (off until third-party mirrors
+  exist and a two-player run passes) every plain plugin counts too, otherwise a differing one is only logged. With a
+  refusal the host sends `ModsNeeded` with its list (`Net/ModSync.cs`: hashes and download sources, never files).
   The joiner gets one question (`Net/ModSyncPrompt.cs`): the mods it lacks, labelled Official RevaMP (every file in the
   joiner's own catalog) or Third party, downloaded only from the stated source, checked against the host's and the
   catalog's hashes, and put in a mod set for that host that the preloader uses for one start (`Net/ModSets.cs`). The
