@@ -61,6 +61,9 @@ namespace TLDRevamp
         // Physics steps a frame (catch-up after a long frame): counted from the fixed clock, no hook.
         private static double _fixedTime = -1;
         private static int _fixedFrame = -2, _stepsNow, _steps, _stepsMax, _steps4;
+        /// The game's global lists every destroyed object is searched in, as a JSON object: set by the plugin
+        /// (Diagnostics.RegistrySizes), read once a tick.
+        internal static Func<string> Registries;
         // Building spawns (TelemetryHooks times poiGenScript.Spawn): this frame's, and where the interval started.
         private static long _buildSeen, _buildAtInterval, _buildNow;
         private static int _buildCountAtInterval;
@@ -319,6 +322,8 @@ namespace TLDRevamp
              .Append(",\"buildings\":").Append(_wBuildings).Append(",\"stackedFrames\":").Append(_wStacked)
              .Append(",\"instantiated\":").Append(_wInstantiated).Append(",\"destroyed\":").Append(_wDestroyed).Append(",\"activated\":").Append(_wActivated)
              .Append(",\"maxInstantiated\":").Append(_wMaxInstantiated).Append(",\"maxDestroyed\":").Append(_wMaxDestroyed).Append('}');
+            string lists = Registries != null ? Safe(Registries) : null;
+            if (lists != null && lists != "null") b.Append(",\"lists\":").Append(lists);
             b.Append(",\"buildSpawn\":{\"n\":").Append(TelemetryHooks.BuildCount - _buildCountAtInterval)
              .Append(",\"ms\":").Append(Json.Num((TelemetryHooks.BuildTicks - _buildAtInterval) * 1000.0 / Stopwatch.Frequency, "F2"))
              .Append(",\"maxMs\":").Append(Json.Num(TelemetryHooks.BuildMaxTicks * 1000.0 / Stopwatch.Frequency, "F2")).Append('}');

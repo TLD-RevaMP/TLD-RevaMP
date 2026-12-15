@@ -234,6 +234,7 @@ static class TelemetryPrivacyTest
         Check(directory != null, "report capture");
         foreach (string excluded in new[] { "screenshot.png", "LogOutput.log", "Player.log", "BepInEx.cfg" })
             File.WriteAllText(Path.Combine(directory, excluded), Private);
+        SessionLog.Registries = () => "{\"rebase\":12000,\"underMap\":9000,\"underMapImportant\":40,\"lods\":300,\"lights\":880,\"grass\":5}";
         // (a frame in which a terrain tile and a building finished, with 40 objects made: one stacked frame in the next tick)
         Call("RecordFrame", 110d, 16f, telemetry.Breakdown, new TelemetryHooks.Events { Terrain = 1, Buildings = 1, Instantiated = 40, Destroyed = 3 }, new TrafficCount[256]);
         UnityEngine.Time.realtimeSinceStartupAsDouble = 112;
@@ -255,6 +256,7 @@ static class TelemetryPrivacyTest
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.TryGetProperty("buildMs", out var buildMs) && Math.Abs(buildMs.GetDouble() - 250) < .01), "the hitch line has the time of the building spawned in that frame");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("buildSpawn").GetProperty("n").GetInt32() == 1 &&
             Math.Abs(l.GetProperty("buildSpawn").GetProperty("ms").GetDouble() - 250) < .01 && Math.Abs(l.GetProperty("buildSpawn").GetProperty("maxMs").GetDouble() - 250) < .01), "the tick has the interval's building spawns and their time");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.TryGetProperty("lists", out var lists) && lists.GetProperty("rebase").GetInt32() == 12000 && lists.GetProperty("grass").GetInt32() == 5), "the tick has the game's registry sizes the plugin supplies");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("work").GetProperty("stackedFrames").GetInt32() == 1 &&
             l.GetProperty("work").GetProperty("terrain").GetInt32() == 1 && l.GetProperty("work").GetProperty("buildings").GetInt32() == 1 &&
             l.GetProperty("work").GetProperty("maxInstantiated").GetInt32() == 40 && l.GetProperty("work").GetProperty("destroyed").GetInt32() == 3), "the tick sums the interval's streaming work and its stacked frames");

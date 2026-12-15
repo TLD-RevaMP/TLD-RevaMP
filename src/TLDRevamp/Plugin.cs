@@ -288,6 +288,7 @@ namespace TLDRevamp
                 catch (Exception e) { Log.LogWarning("Script timers failed: " + e.Message); }
 
             SceneCounts.Growth = Diagnostics.SceneGrowth.Json;
+            SessionLog.Registries = Diagnostics.RegistrySizes.Json;
             Application.quitting += () =>
             {
                 Log.LogInfo("Game quitting: stopping background work");
