@@ -6,5 +6,6 @@
     <Compile Include="../../src/TLDRevamp/Net/ModActivation.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModBrowser.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModCatalog.cs" />
+    <Compile Include="../../src/TLDRevamp/Updater/Ed25519.cs" />
   </ItemGroup>
 </Project>

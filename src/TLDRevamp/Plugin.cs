@@ -160,6 +160,8 @@ namespace TLDRevamp
                 "When you host: an https address of your own mod list (the mod catalog's format) for mods RevaMP's catalog doesn't have. Players who join download them from there, labelled Third party with its domain. Empty: none.");
             Net.ModCatalog.ShowUnverified = Config.Bind("Mods", "ShowUnverified", false,
                 "Also list a mod's newer GitHub releases that the RevaMP mod list hasn't checked yet, in its Versions list (the Unverified switch there). They come only from the repository the mod list already takes that mod from; nobody has checked them.");
+            Net.ModCatalog.RequireSigned = Config.Bind("Mods", "RequireSignedCatalog", false,
+                "Use only a mod catalog signed by a RevaMP maintainer (its .sig next to it). Off until the maintainers' keys exist: then an unsigned catalog over HTTPS is used, as before.");
             // an older RevaMP's default (the address before the move to the TLD-RevaMP organisation) becomes today's, in the cfg too
             if (Net.ModCatalog.CatalogAddress(Net.ModCatalog.Url.Value) != Net.ModCatalog.Url.Value) Net.ModCatalog.Url.Value = Net.ModCatalog.DefaultUrl;
             Net.DedicatedServer.Awake(Config);

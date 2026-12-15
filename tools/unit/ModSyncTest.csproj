@@ -6,6 +6,7 @@
     <Compile Include="../../src/TLDRevamp/Net/ModSync.cs" />
     <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModCatalog.cs" />
+    <Compile Include="../../src/TLDRevamp/Updater/Ed25519.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModFiles.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModActivation.cs" />
     <None Include="../../packaging/mods.json" Link="mods.json" CopyToOutputDirectory="PreserveNewest" />

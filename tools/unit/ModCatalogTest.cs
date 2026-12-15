@@ -147,6 +147,29 @@ static class ModCatalogTest
         Check("today's default stays", ModCatalog.CatalogAddress(ModCatalog.DefaultUrl) == ModCatalog.DefaultUrl);
         Check("a test catalog stays", ModCatalog.CatalogAddress("file:///C:/catalog/mods.json") == "file:///C:/catalog/mods.json");
         Check("no address stays none", ModCatalog.CatalogAddress(null) == null);
+        // the signed catalog (RFC 8032 test key 1, signed by tools/updatesign.py): trust levels and the switch
+        const string Cat = "{\"format\":1,\"mods\":[{\"id\":\"x.test\",\"name\":\"Test\",\"author\":\"a\",\"description\":\"d\",\"source\":\"https://github.com/a/b\",\"versions\":[{\"version\":\"1.0.0\",\"url\":\"https://github.com/a/b/releases/download/v1/x.zip\",\"file\":\"x.dll\",\"sha256\":\"" + "0000000000000000000000000000000000000000000000000000000000000000" + "\",\"size\":10}]}]}\n";
+        const string CatSig = "3da1fe7a3fea9eb650e114d67bdce885eb77ad182705b7767973786bff1a1f28d89d6bac1b13e67d35c5aabd2a9d9b5650a6858303b0a4ad1267c19ca9cc280a";
+        var key1 = new System.Collections.Generic.List<byte[]> { TLDRevamp.Updater.Ed25519.Hex("d75a980182b10ab7d54bfed3c964073a0ee172f3daa62325af021a68f707511a") };
+        var key2 = new System.Collections.Generic.List<byte[]> { TLDRevamp.Updater.Ed25519.Hex("3d4017c3e843895a92b70aa74d1b7ebc9c982ccf2ec4968cc0cd55f12af4660c") };
+        byte[] cat = System.Text.Encoding.UTF8.GetBytes(Cat);
+        Check("signed catalog: parses", ModCatalog.Parse(cat).Mods.Count == 1);
+        Check("signed by the key: Signed, from any address", ModCatalog.TrustOf(ModCatalog.DefaultUrl, cat, CatSig, key1) == ModCatalog.CatalogTrust.Signed &&
+              ModCatalog.TrustOf("file:///tmp/mods.json", cat, CatSig, key1) == ModCatalog.CatalogTrust.Signed);
+        Check("another key: not Signed, the address decides (Https)", ModCatalog.TrustOf(ModCatalog.DefaultUrl, cat, CatSig, key2) == ModCatalog.CatalogTrust.Https);
+        Check("no keys compiled in: never Signed", ModCatalog.TrustOf(ModCatalog.DefaultUrl, cat, CatSig, new System.Collections.Generic.List<byte[]>()) == ModCatalog.CatalogTrust.Https);
+        var changed = (byte[])cat.Clone(); changed[20] ^= 1;
+        Check("one byte changed after signing: not Signed", ModCatalog.TrustOf(ModCatalog.DefaultUrl, changed, CatSig, key1) == ModCatalog.CatalogTrust.Https);
+        Check("no .sig (404) or not hex: not Signed, no throw", ModCatalog.TrustOf(ModCatalog.DefaultUrl, cat, null, key1) == ModCatalog.CatalogTrust.Https &&
+              ModCatalog.TrustOf(ModCatalog.DefaultUrl, cat, "<html>404</html>", key1) == ModCatalog.CatalogTrust.Https);
+        Check("unsigned file address: Local", ModCatalog.TrustOf("file:///tmp/mods.json", cat, null, key1) == ModCatalog.CatalogTrust.Local);
+        Check("http or nothing: None", ModCatalog.TrustOf("http://example.com/mods.json", cat, null, key1) == ModCatalog.CatalogTrust.None &&
+              ModCatalog.TrustOf(null, cat, null, key1) == ModCatalog.CatalogTrust.None);
+        Check("switch off: Https and Local used, None never", ModCatalog.Accepted(ModCatalog.CatalogTrust.Https, false) && ModCatalog.Accepted(ModCatalog.CatalogTrust.Local, false) &&
+              !ModCatalog.Accepted(ModCatalog.CatalogTrust.None, false));
+        Check("RequireSignedCatalog on: only Signed", ModCatalog.Accepted(ModCatalog.CatalogTrust.Signed, true) && !ModCatalog.Accepted(ModCatalog.CatalogTrust.Https, true) &&
+              !ModCatalog.Accepted(ModCatalog.CatalogTrust.Local, true));
+        Check("a catalog over the size limit is never Signed", !ModCatalog.SignedBy(new byte[ModCatalog.MaxCatalogBytes + 1], CatSig, key1));
         Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
         return fails == 0 ? 0 : 1;
     }

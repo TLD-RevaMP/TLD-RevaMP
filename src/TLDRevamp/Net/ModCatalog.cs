@@ -127,6 +127,37 @@ namespace TLDRevamp.Net
             return SafeEntry(Uri.UnescapeDataString(url.Substring("https://github.com/".Length)));
         }
 
+        /// How far the current catalog can be trusted (mod sync labels mods "Official" only from a Signed catalog read from
+        /// DefaultUrl). Set together with Current, and None whenever there is no catalog.
+        ///   None: no catalog. Local: read from a file address (tests). Https: fetched over https:// with redirects off
+        ///   and Unity's default certificate check, no valid signature (the level before signing). Signed: its exact bytes
+        ///   carry a maintainer's Ed25519 signature (&lt;the address read&gt;.sig), whatever the host.
+        internal enum CatalogTrust { None, Local, Https, Signed }
+        internal static CatalogTrust Trust;
+
+        /// Are these catalog bytes signed by one of <paramref name="keys"/> (the maintainers' keys, Updater.UpdateKeys)?
+        /// <paramref name="sigHex"/>: the .sig file's text. Bad input is simply not signed.
+        internal static bool SignedBy(byte[] json, string sigHex, IList<byte[]> keys)
+        {
+            if (json == null || json.Length == 0 || json.Length > MaxCatalogBytes || keys == null) return false;
+            var sig = Updater.Ed25519.Hex(sigHex);
+            if (sig == null || sig.Length != 64) return false;
+            foreach (var k in keys) if (Updater.Ed25519.Verify(k, json, sig)) return true;
+            return false;
+        }
+
+        /// The trust of catalog bytes read from <paramref name="url"/> (a signature first: it makes the host irrelevant).
+        internal static CatalogTrust TrustOf(string url, byte[] json, string sigHex, IList<byte[]> keys)
+        {
+            if (SignedBy(json, sigHex, keys)) return CatalogTrust.Signed;
+            if (url != null && url.StartsWith("https://", StringComparison.Ordinal)) return CatalogTrust.Https;
+            if (url != null && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile) return CatalogTrust.Local;
+            return CatalogTrust.None;
+        }
+
+        /// May a catalog of this trust be used? With RequireSignedCatalog only a Signed one.
+        internal static bool Accepted(CatalogTrust trust, bool requireSigned) => trust != CatalogTrust.None && (!requireSigned || trust == CatalogTrust.Signed);
+
         public static bool SourceUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) &&
             u.Scheme == "https" && u.UserInfo.Length == 0;
 

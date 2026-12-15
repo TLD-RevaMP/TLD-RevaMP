@@ -11,6 +11,8 @@ namespace TLDRevamp.Net
         internal static BepInEx.Configuration.ConfigEntry<string> Url;
         /// The Versions list's Unverified switch (Mods.ShowUnverified): newer GitHub releases nobody has checked.
         internal static BepInEx.Configuration.ConfigEntry<bool> ShowUnverified;
+        /// [Mods] RequireSignedCatalog: use only a catalog signed by a RevaMP maintainer (off until the maintainers' keys exist).
+        internal static BepInEx.Configuration.ConfigEntry<bool> RequireSigned;
         internal static bool Unverified => ShowUnverified != null && ShowUnverified.Value;
         internal static Catalog Current;
         internal static bool CatalogUnavailable;
@@ -27,6 +29,11 @@ namespace TLDRevamp.Net
         private static Mod _mod;
         private static Release _release;
         private static bool _keep;
+        /// the catalog's second step: its .sig (the catalog's bytes and address held until the signature is in)
+        private static bool _sigStage;
+        private static string _url, _catalogUrl;
+        private static byte[] _catalogBytes;
+        private static Catalog _parsed;
         internal static bool Busy => _request != null;
         /// The mod being downloaded now (its row says Cancel), or null.
         internal static string DownloadingId => Busy ? _mod?.Id : null;
@@ -47,7 +54,7 @@ namespace TLDRevamp.Net
             // A failed fetch keeps it too; the screen says the catalog couldn't be reached.
             string url = CatalogAddress(Url?.Value ?? DefaultUrl);
             if (!SourceUrl(url) && !(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsFile))
-            { Current = null; CatalogUnavailable = true; Message = "Catalog URL must use HTTPS (or a file URI for local testing)."; return; }
+            { Current = null; Trust = CatalogTrust.None; CatalogUnavailable = true; Message = "Catalog URL must use HTTPS (or a file URI for local testing)."; return; }
             Start(url, MaxCatalogBytes, null, null);
             _background = background && Busy;
         }
@@ -98,16 +105,45 @@ namespace TLDRevamp.Net
             _keep = keep && Busy;
         }
 
-        private static void Start(string url, int limit, Mod m, Release v)
+        /// <paramref name="sig"/>: the catalog's .sig. The catalog and its .sig follow no redirects (Unity doesn't say where one
+        /// ended, so a redirected fetch could never be called Https); mod downloads do (GitHub's release assets redirect).
+        private static void Start(string url, int limit, Mod m, Release v, bool sig = false)
         {
-            Message = ""; _mod = m; _release = v;
+            Message = ""; _mod = m; _release = v; _url = url; _sigStage = sig;
             try
             {
                 _download = new LimitedDownload(limit);
-                _request = new UnityWebRequest(url, "GET", _download, null) { timeout = 45, redirectLimit = 8 };
+                _request = new UnityWebRequest(url, "GET", _download, null) { timeout = 45, redirectLimit = m == null ? 0 : 8 };
                 _request.SendWebRequest();
             }
-            catch (Exception e) { if (m == null) CatalogUnavailable = true; Message = "Download could not start: " + e.Message; Dispose(); }
+            catch (Exception e) { if (m == null) Unavailable(); Message = "Download could not start: " + e.Message; Dispose(); }
+        }
+
+        /// Are these catalog bytes signed by a RevaMP maintainer (the keys compiled in, Updater.UpdateKeys)?
+        internal static bool SignedBy(byte[] json, string sigHex) => SignedBy(json, sigHex, Updater.UpdateKeys.Trusted());
+
+        /// No catalog: Current goes, and its trust with it (a Signed must never outlive its catalog).
+        private static void Unavailable() { Current = null; Trust = CatalogTrust.None; CatalogUnavailable = true; _parsed = null; _catalogBytes = null; }
+
+        /// The catalog's .sig is in (or not: none, an error): the catalog is used with its trust, or refused.
+        private static void FinishCatalog(byte[] sig, bool background)
+        {
+            var parsed = _parsed; var bytes = _catalogBytes; string url = _catalogUrl;
+            _parsed = null; _catalogBytes = null;
+            if (parsed == null) return;
+            string sigHex = sig == null ? null : System.Text.Encoding.ASCII.GetString(sig);
+            var trust = TrustOf(url, bytes, sigHex, Updater.UpdateKeys.Trusted());
+            if (!Accepted(trust, RequireSigned != null && RequireSigned.Value))
+            {
+                Unavailable();
+                string why = "The mod catalog isn't signed by a RevaMP maintainer (RequireSignedCatalog is on).";
+                Plugin.Log.LogWarning("Mods: " + why);
+                Message = background ? "" : why;
+                return;
+            }
+            Current = parsed; Trust = trust;
+            Plugin.Log.LogInfo("Mods: catalog " + trust + " (" + parsed.Mods.Count + " mods)");
+            Message = Current.Mods.Count == 0 ? "No mods in this catalog." : "";
         }
 
         internal static void Cancel()
@@ -123,12 +159,22 @@ namespace TLDRevamp.Net
             if (!ModsScreen.IsVisible && !_background) { ModsScreen.Close(); return; }
             if (_download.Exceeded) _request.Abort();
             if (!_request.isDone) return;
+            if (_sigStage)
+            {
+                // a missing or failed .sig is no error: the catalog is then judged without a signature
+                byte[] sig = !_download.Exceeded && _request.result == UnityWebRequest.Result.Success ? _download.Bytes : null;
+                bool bg = _background;
+                Dispose();
+                FinishCatalog(sig, bg);
+                return;
+            }
+            bool sigNext = false, bgKeep = _background;
             try
             {
                 if (_download.Exceeded) throw new InvalidDataException("Download exceeds the size limit.");
                 if (_request.result != UnityWebRequest.Result.Success) throw new IOException(_request.error ?? "Request failed");
                 var bytes = _download.Bytes;
-                if (_mod == null) { Current = Parse(bytes); Message = Current.Mods.Count == 0 ? "No mods in this catalog." : ""; }
+                if (_mod == null) { _parsed = Parse(bytes); _catalogBytes = bytes; _catalogUrl = _url; sigNext = true; }
                 else
                 {
                     var dll = _release.Unverified ? ModUnverified.Extract(_release, bytes, ModInstall.MaxBytes)
@@ -145,18 +191,25 @@ namespace TLDRevamp.Net
             }
             catch (Exception e)
             {
-                if (_mod == null) CatalogUnavailable = true;
+                if (_mod == null) Unavailable();
                 if (_mod == null && _background) { Plugin.Log.LogInfo("Mod update check: catalog unavailable: " + e.Message); Message = ""; }
                 else Message = (_mod == null ? "Offline or catalog unavailable: " : "Mod refused: ") + e.Message;
                 if (_mod != null && _updating) NotUpdated.Add(_mod.Name + " (" + e.Message + ")");
             }
             finally { Dispose(); }
+            if (sigNext)
+            {
+                Start(_catalogUrl + ".sig", 1024, null, null, sig: true);   // always next to the address read, never named by a host
+                _background = bgKeep && Busy;
+                if (!Busy) FinishCatalog(null, bgKeep);
+                return;
+            }
             if (_updating) NextUpdate();
         }
 
         private static void Dispose()
         {
-            _request?.Dispose(); _request = null; _download = null; _mod = null; _release = null; _background = false; _keep = false;
+            _request?.Dispose(); _request = null; _download = null; _mod = null; _release = null; _background = false; _keep = false; _sigStage = false;
         }
 
         // Refuse a large Content-Length before buffering, and bound every chunk (including chunked responses).
