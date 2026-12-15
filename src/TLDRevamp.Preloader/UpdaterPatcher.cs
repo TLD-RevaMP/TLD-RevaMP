@@ -32,6 +32,8 @@ namespace TLDRevamp.Preloader
                 else if (r.TrialVersion != null && !r.Applied) log.LogInfo("RevaMP " + r.TrialVersion + " on trial, start " + r.TrialAttempt + " of " + UpdateSwap.TrialStarts);
                 if (r.Applied) log.LogInfo("RevaMP " + r.Version + " put in place (trial start 1 of " + UpdateSwap.TrialStarts + ")");
                 if (r.Refused != null) log.LogWarning("a staged update was refused and set aside: " + r.Refused);
+                if (r.WentBack) log.LogInfo("went back to RevaMP " + (r.BackTo.Length > 0 ? r.BackTo : "(previous)") + "; " + r.Version + " is skipped");
+                if (r.GoBackRefused != null) log.LogWarning("going back was refused: " + r.GoBackRefused);
                 foreach (var f in r.Failed) log.LogError("updater: " + f);
             }
             catch (Exception e)

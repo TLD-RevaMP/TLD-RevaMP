@@ -127,6 +127,33 @@ static class P {
     Check("the start after: nothing to do", !r.RolledBack && !r.Applied && r.TrialVersion == null && Old(g));
     Directory.Delete(g, true);
 
+    // ---- going back to the previous version (Settings, or a withdrawn release)
+    g = Game(); Stage(g); Put(Path.Combine(Upd(g), "staged", "from.txt"), "0.69.5");
+    UpdateSwap.Startup(g, Keys, null, null);                      // 0.69.6 in place, on trial
+    var kept = UpdateSwap.ReadPrevious(Upd(g));
+    Check("previous: knows it was 0.69.5, replaced by 0.69.6, and the release's files", kept != null && kept.Version == "0.69.5" && kept.Replacement == "0.69.6" && kept.Files.Count == 2 && !kept.SavesChanged);
+    UpdateSwap.RequestGoBack(g, true);
+    r = UpdateSwap.Startup(g, Keys, null, null);                  // still on trial: going back waits
+    Check("go back waits while the new version is on trial", !r.WentBack && r.TrialAttempt == 2 && UpdateSwap.GoBackRequested(g) && New(g));
+    UpdateSwap.MarkOk(g, "0.69.6"); UpdateSwap.Startup(g, Keys, null, null);   // the trial passes; the waiting go back runs in that same start
+    Check("after the trial: went back to 0.69.5, old files in place", Old(g) && !UpdateSwap.GoBackRequested(g));
+    Check("went back: 0.69.6 skipped, notice names 0.69.5, previous gone", UpdateSwap.ReadState(Upd(g)).Skipped.Contains("0.69.6") &&
+          (Read(Path.Combine(Upd(g), "notice.txt")) ?? "").Contains("0.69.5") && UpdateSwap.ReadPrevious(Upd(g)) == null);
+    Check("went back: the left version kept in failed/", Read(L(Path.Combine(Upd(g), "failed", "0.69.6"), Plugin)) == PluginNew);
+    Directory.Delete(g, true);
+    g = Game(); Stage(g);
+    UpdateSwap.Startup(g, Keys, null, null); UpdateSwap.MarkOk(g, "0.69.6"); UpdateSwap.Startup(g, Keys, null, null);
+    string info = Path.Combine(Upd(g), "previous", "before-0.69.6", "info.txt");
+    File.WriteAllText(info, File.ReadAllText(info).Replace("savesChanged false", "savesChanged true"));
+    UpdateSwap.RequestGoBack(g, true);
+    r = UpdateSwap.Startup(g, Keys, null, null);
+    Check("go back refused after a release that changed the save format", !r.WentBack && r.GoBackRefused != null && r.GoBackRefused.Contains("save format") && New(g) && !UpdateSwap.GoBackRequested(g));
+    Directory.Delete(g, true);
+    g = Game(); UpdateSwap.RequestGoBack(g, true);
+    r = UpdateSwap.Startup(g, Keys, null, null);
+    Check("go back with nothing kept: refused, nothing changed", !r.WentBack && r.GoBackRefused != null && Old(g));
+    Directory.Delete(g, true);
+
     // ---- refusals
     g = Game(); Stage(g, sig: Vectors[1][2]);
     r = UpdateSwap.Startup(g, Keys, null, null);

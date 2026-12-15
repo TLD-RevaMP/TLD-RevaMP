@@ -14,7 +14,9 @@ namespace TLDRevamp.Updater
     ///   journal.txt          the moves of a swap or rollback, written before the first one; replayed after a crash
     ///   trial.txt            a swapped version not yet seen to reach the main menu: its files and failed starts
     ///   ok.txt               written by the plugin when the main menu shows (the version that reached it)
-    ///   previous/&lt;name&gt;/    the files a swap replaced (one version kept)
+    ///   previous/&lt;name&gt;/    the files a swap replaced (one version kept), and info.txt: the version they were, whether
+    ///                        the release that replaced them changes the save format, and that release's files
+    ///   goback.txt           the player asked to go back to the previous version (at the next start)
     ///   failed/&lt;version&gt;/   the files a rollback took out
     ///   state.txt            "seq N" (the newest manifest seen) and "skip &lt;version&gt;" lines
     ///   notice.txt           a line for the player, shown once on the main menu
@@ -164,8 +166,8 @@ namespace TLDRevamp.Updater
 
         internal sealed class Result
         {
-            public bool Replayed, TrialPassed, RolledBack, Applied;
-            public string TrialVersion, Refused, Version;
+            public bool Replayed, TrialPassed, RolledBack, Applied, WentBack;
+            public string TrialVersion, Refused, Version, BackTo, GoBackRefused;
             public int TrialAttempt;
             public readonly List<string> Failed = new List<string>();
         }
@@ -193,7 +195,8 @@ namespace TLDRevamp.Updater
                     else if (trial.Attempts >= TrialStarts) { Rollback(gameRoot, trial, log, res); }
                     else { trial.Attempts++; res.TrialAttempt = trial.Attempts; WriteTrial(upd, trial); }
                 }
-                if (File.Exists(Path.Combine(upd, "staged", "update.json"))) Apply(gameRoot, keys, self, log, res);
+                if (File.Exists(Path.Combine(upd, "goback.txt")) && ReadTrial(upd) == null) GoBack(gameRoot, log, res);
+                if (!res.WentBack && File.Exists(Path.Combine(upd, "staged", "update.json"))) Apply(gameRoot, keys, self, log, res);
             }
             catch (Exception e) { res.Failed.Add(e.GetType().Name + ": " + e.Message); log?.Invoke("updater: " + e); }
             return res;
@@ -248,6 +251,15 @@ namespace TLDRevamp.Updater
             File.Delete(Path.Combine(upd, "ok.txt"));
             res.Failed.AddRange(Run(upd, moves, log));
             res.Applied = true;
+            // what the previous version was (the plugin wrote it into staged/from.txt) and what replaced it: Go back needs both
+            try
+            {
+                string from = Path.Combine(staged, "from.txt");
+                var info = new StringBuilder("version " + (File.Exists(from) ? File.ReadAllText(from).Trim() : "") + "\nsavesChanged " + (m.Newest.SavesChanged ? "true" : "false") + "\n");
+                foreach (var f in m.Newest.Files) info.Append("file ").Append(f.Path).Append('\n');
+                WriteAtomic(Path.Combine(prev, "info.txt"), info.ToString());
+            }
+            catch (Exception e) { log?.Invoke("previous/info.txt not written: " + e.Message); }
             res.TrialVersion = trial.Version; res.TrialAttempt = 1;
             if (res.Failed.Count == 0) try { Directory.Delete(staged, true); } catch (Exception e) { log?.Invoke("staged folder not removed: " + e.Message); }
         }
@@ -274,6 +286,77 @@ namespace TLDRevamp.Updater
                 t.Version + " won't be offered again.");
             File.Delete(Path.Combine(upd, "trial.txt"));
             File.Delete(Path.Combine(upd, "ok.txt"));
+        }
+
+        // ------------------------------------------------------------------ going back to the previous version
+
+        internal sealed class Previous { public string Name, Version, Replacement; public bool SavesChanged; public readonly List<string> Files = new List<string>(); }
+
+        /// The kept previous version, or null. Version: what it was (empty when unknown); Replacement: the release that replaced it.
+        internal static Previous ReadPrevious(string upd)
+        {
+            string root = Path.Combine(upd, "previous");
+            if (!Directory.Exists(root)) return null;
+            foreach (var d in Directory.GetDirectories(root))
+            {
+                string name = Path.GetFileName(d);
+                if (!name.StartsWith("before-", StringComparison.Ordinal)) continue;
+                var p = new Previous { Name = name, Replacement = name.Substring(7), Version = "" };
+                string info = Path.Combine(d, "info.txt");
+                if (File.Exists(info))
+                    foreach (var line in File.ReadAllLines(info))
+                    {
+                        if (line.StartsWith("version ", StringComparison.Ordinal)) p.Version = line.Substring(8).Trim();
+                        else if (line.StartsWith("savesChanged ", StringComparison.Ordinal)) p.SavesChanged = line.Substring(13).Trim() == "true";
+                        else if (line.StartsWith("file ", StringComparison.Ordinal) && Allowed(line.Substring(5).Trim())) p.Files.Add(line.Substring(5).Trim());
+                    }
+                return p;
+            }
+            return null;
+        }
+
+        /// The plugin: go back to the previous version at the next start (on), or not after all (off).
+        internal static void RequestGoBack(string gameRoot, bool on)
+        {
+            string f = Path.Combine(Dir(gameRoot), "goback.txt");
+            if (on) WriteAtomic(f, "go back\n"); else if (File.Exists(f)) File.Delete(f);
+        }
+
+        internal static bool GoBackRequested(string gameRoot) => File.Exists(Path.Combine(Dir(gameRoot), "goback.txt"));
+
+        /// The player asked to go back (Settings, or a withdrawn release): the kept files come back, the release that
+        /// replaced them goes to failed/ and is skipped. Refused when that release changed the save format.
+        static void GoBack(string gameRoot, Action<string> log, Result res)
+        {
+            string upd = Dir(gameRoot);
+            File.Delete(Path.Combine(upd, "goback.txt"));
+            var p = ReadPrevious(upd);
+            if (p == null) { res.GoBackRefused = "no previous version is kept"; return; }
+            if (p.SavesChanged) { res.GoBackRefused = "RevaMP " + p.Replacement + " changed the save format"; return; }
+            string prev = Path.Combine(upd, "previous", p.Name), failed = Path.Combine(upd, "failed", p.Replacement);
+            try { if (Directory.Exists(failed)) Directory.Delete(failed, true); }
+            catch (Exception e) { failed = Path.Combine(upd, "failed", p.Replacement + "-" + DateTime.UtcNow.Ticks); log?.Invoke("old failed/ kept: " + e.Message); }
+            var files = new List<string>(p.Files);
+            foreach (var f in Directory.GetFiles(prev, "*", SearchOption.AllDirectories))
+            {
+                string rel = f.Substring(prev.Length + 1).Replace(Path.DirectorySeparatorChar, '/');
+                if (Allowed(rel) && !files.Contains(rel)) files.Add(rel);
+            }
+            var moves = new List<KeyValuePair<string, string>>();
+            foreach (var f in files)
+            {
+                string live = Local(gameRoot, f), keep = Local(prev, f);
+                moves.Add(new KeyValuePair<string, string>(live, Local(failed, f)));
+                if (File.Exists(keep)) moves.Add(new KeyValuePair<string, string>(keep, live));
+            }
+            var bad = Run(upd, moves, log);
+            res.Failed.AddRange(bad);
+            res.WentBack = true; res.BackTo = p.Version; res.Version = p.Replacement;
+            var state = ReadState(upd); state.Skipped.Add(p.Replacement); WriteState(upd, state);
+            WriteAtomic(Path.Combine(upd, "notice.txt"), "You are back on RevaMP" + (p.Version.Length > 0 ? " " + p.Version : "'s previous version") +
+                ". " + p.Replacement + " won't be offered again.");
+            if (bad.Count == 0) try { Directory.Delete(prev, true); } catch (Exception e) { log?.Invoke("previous/ not removed: " + e.Message); }
+            try { if (Directory.Exists(Path.Combine(upd, "staged"))) SetAside(upd, Path.Combine(upd, "staged"), log); } catch (Exception) { }
         }
 
         static int IsSelf(string root, string path, string self) =>
