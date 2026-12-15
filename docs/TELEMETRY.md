@@ -54,11 +54,11 @@ renames notes by `sid`, `momentSt` and origin. The legacy transfer sender-name s
 | Head `settings` | `width`, `height`, `fullscreen`, `quality`, `vsync`, `targetFps`, optional `viewDistance`, `revamp` | Keep: quality index and numeric live RevaMP `key:value` entries. Remove runtime quality-name text. |
 | Head `hw` | `cpu`, `cores`, `ramMB`, `gpu`, `vramMB`, `os` | Keep: cleaned CPU/GPU models, capacity/counts, OS family/major (`Windows 10`, `Linux`, `macOS`, or unknown). Remove full OS/build/kernel description. |
 | Head `telemetry` | `scriptTimers`, `timerAlloc`, `timerColumns`, `coarseTimers`, `coarseCallLimit`, `spawnMethods`, `spawnSkipped`, `physicsAllOwned`, `allocCounter` | Keep: numeric/boolean recorder configuration. |
-| Play `tick` | `p50ms`, `p95ms`, `p99ms`, `maxms`, `frames`, `hitches50`, `hitchesDropped`, `longHitchesDropped`, `gc0/1/2`, `allocKBps`, `managedMB`, `unityAllocMB`, `unityReservedMB`, `pos`, `speedKmh`, `driving`, `physicsAllOwned`, `physicsSkipped`, `selfMs`, `selfAllocBytesPerFrame`, `handoffs` | Keep: measurements, global game position and scope/counter information. |
+| Play `tick` | `p50ms`, `p95ms`, `p99ms`, `maxms`, `frames`, `hitches50`, `hitchesDropped`, `longHitchesDropped`, `gc0/1/2`, `allocKBps`, `managedMB`, `unityAllocMB`, `unityReservedMB`, `pos`, `speedKmh`, `driving`, `physics` (`steps`, `maxPerFrame`, `frames4Plus`), `physicsAllOwned`, `physicsSkipped`, `selfMs`, `selfAllocBytesPerFrame`, `handoffs` | Keep: measurements, global game position and scope/counter information. |
 | Tick/hitch `gen`, `genDone`, `counts` | `terrain`, `roads`, `buildings`, `buildingsDeferred`, `scenery`, `items`, `sampleAgeS`; completed terrain/roads/scenery/buildings; `items`, `carsNearby`, `awakeRigidbodies` | Keep: numeric backlog/completion/object counts. |
 | Tick/hitch performance | `bound.cpu/gpu`; `frame.busyMs/mainThreadMs/renderThreadMs/gpuMs`; `render.drawCalls/batches/setPass/trianglesK/shadowCasters`; `scripts.frames/totalMsPerFrame/top` with `m`, `msPerFrame`, `callsPerFrame`, `maxMs`, optional `kbPerS`; `loop.frames/top` with `p`, `msPerFrame`; hitch method/phase-to-ms dictionaries | Keep: numeric measurements and compiled method/phase labels. |
 | Tick multiplayer | `network`, `net`, `mp`, `ai`, `combat`, `fixes` | Keep: traffic described below, filtered `net stats`, `mp.remotePlayers/statesIn/statesSent/stale/spawned/ownerChanges`, filtered AI/combat counters (bridge table below), numeric `FixType.Field` deltas. Remove transport summary/rejection/event strings. |
-| Play `hitch` | `ms`, `phases`, `gc`, `rebase`, `stream`, `saving`, `loading`, `gen`, `genDone`, `speedKmh`, `gpuBound`, `frame`, `render`, optional `scripts`, `loop`, `long`, `longFailed` | Keep: frame measurements and flags; `phases` uses compiled marker labels. |
+| Play `hitch` | `ms`, `phases`, `gc`, `rebase`, `stream`, `saving`, `loading`, `gen`, `genDone`, `speedKmh`, `physicsSteps`, `gpuBound`, `frame`, `render`, optional `scripts`, `loop`, `long`, `longFailed` | Keep: frame measurements and flags; `phases` uses compiled marker labels. |
 | Hitch `scene` | `rigidbodies`, `rigidbodiesDynamic`, `rigidbodiesAwake`, `renderers`, `renderersVisible`, `lights`, `shadowLights`, `particleSystems`, `particleSystemsPlaying`, `cars`, `carCopies`, `scanMs`, `sampleSt`, `ageS` | Keep: numeric scene counts and sample cost/age. |
 | Play `load`, `save` | Load `kind`, `stage`, `firstUsableS`, optional `connectS`, `worldDataS`, `firstStateS`; save `ms`, `auto`, optional `bytes` | Keep: fixed milestone labels, durations and sizes. Never the save path/name. |
 | Play `mark` | `note`, `by`, `origin`, `marksFolder` | Keep: full cleaned note (500 characters), anonymous origin index, `me`/`host`/`player`, relative session folder. |
@@ -182,11 +182,15 @@ line, flushed per line. Kinds (`k`):
   `selfAllocBytesPerFrame` includes the amortized allocations from periodic records (`null` where the runtime has no
   per-thread allocation counter, as on the beta: see Performance telemetry). Also `bound`, `frame`, `render`, and with
   the script timers `scripts` and `loop` (see Performance telemetry).
+  `physics`: the physics steps Unity ran in the interval (`steps`), the most in one frame (`maxPerFrame`) and the
+  frames that ran four or more (`frames4Plus`). The game allows seconds of catch-up (`Time.maximumDeltaTime`), so the
+  frame after a long one runs every step the long one missed: several steps in one frame are that catch-up. Counted
+  from the fixed clock (`Time.fixedTimeAsDouble`), without a hook.
 - `"hitch"`: one per frame over 50 ms (at most 2 per second; further ones counted in the next tick's `hitchesDropped`):
   `ms`, `phases` (that frame's FrameBreakdown phases in ms, non-zero only), `gc` (gen0/1/2 GC evidence that frame),
   `rebase` (bool: the floating-origin shift ran this frame), `saving` (bool), `loading` (bool), `stream` (the game's
   item streaming pass ran: bool), `gen` (backlog at that frame), `genDone` (terrain tiles / road batches / scenery
-  chunks / buildings finished this frame), `speedKmh`, `gpuBound`, `frame`, `render`, `scene`, and with the script
+  chunks / buildings finished this frame), `speedKmh`, `physicsSteps` (physics steps run in this frame), `gpuBound`, `frame`, `render`, `scene`, and with the script
   timers `scripts` and `loop` (see Performance telemetry).
 - `"load"`: world load milestones from pressing Start/Load or joining: `kind` (new, load, join), `firstUsableS`,
   and for a join the client's stages (connect, world data, first state) when known.

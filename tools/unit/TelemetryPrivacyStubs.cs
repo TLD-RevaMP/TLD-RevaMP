@@ -33,6 +33,9 @@ namespace UnityEngine
         internal static float realtimeSinceStartup => (float)realtimeSinceStartupAsDouble;
         internal static float timeScale => 1;
         internal static float unscaledDeltaTime => .016f;
+        internal static int frameCount;
+        internal static double fixedTimeAsDouble;
+        internal static float fixedDeltaTime = .02f;
     }
     struct Vector3
     {

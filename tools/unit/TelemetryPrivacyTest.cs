@@ -212,8 +212,13 @@ static class TelemetryPrivacyTest
         SessionLog.LoadingStage(6, 22000);
         Check(TelemetryPrivacy.EventKind("join-stage") == "join-stage" && TelemetryPrivacy.EventKind("join-ready") == "join-ready" &&
             TelemetryPrivacy.ShareString("k", "join-stage") && TelemetryPrivacy.ShareString("k", "join-ready") && TelemetryPrivacy.Setting("joinLoading"), "numeric join telemetry passes export gate");
+        // Physics catch-up: the frame after an ordinary one runs six steps (0.12 s of the fixed clock in one frame).
+        UnityEngine.Time.realtimeSinceStartupAsDouble = 104.9; UnityEngine.Time.frameCount = 1; UnityEngine.Time.fixedTimeAsDouble = 0;
+        SessionLog.Frame(16, telemetry.Breakdown);
+        UnityEngine.Time.frameCount = 2; UnityEngine.Time.fixedTimeAsDouble = .12;
         UnityEngine.Time.realtimeSinceStartupAsDouble = 106;
         SessionLog.Frame(600, telemetry.Breakdown);
+        UnityEngine.Time.frameCount = 0;   // (frames after this one are not consecutive: no steps counted)
         SessionLog.Event("tpa-failure", from: 1, result: Private);
         SessionLog.History.Trace.SetFocus(new uint[] { 4 }, 106, 106);
         SessionLog.History.Trace.Add(new MotionRow { Net = 4, Local = 106, St = 106, Kind = 2 });
@@ -239,6 +244,10 @@ static class TelemetryPrivacyTest
         Check(ReportTransfer.Validate(File.ReadAllBytes(FeedbackReporter.LastZip), false, SessionLog.Sid, 106) == null, "report passes share privacy validation");
         var kinds = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(f => File.ReadLines(f)).Select(l => JsonDocument.Parse(l).RootElement.GetProperty("k").GetString()).ToHashSet();
         foreach (string kind in new[] { "head", "tick", "hitch", "warn", "mark", "save", "load", "join-stage", "join-ready" }) Check(kinds.Contains(kind), "missing play line " + kind);
+        var playLines = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(File.ReadLines).Select(l => JsonDocument.Parse(l).RootElement).ToArray();
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.GetProperty("physicsSteps").GetInt32() == 6), "the hitch line counts that frame's physics steps");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("physics").GetProperty("maxPerFrame").GetInt32() == 6 &&
+            l.GetProperty("physics").GetProperty("steps").GetInt32() == 6 && l.GetProperty("physics").GetProperty("frames4Plus").GetInt32() == 1), "the tick counts the interval's physics steps and its catch-up frames");
         var joinLines = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(File.ReadLines).Select(l => JsonDocument.Parse(l).RootElement)
             .Where(l => l.GetProperty("k").GetString() == "join-stage" || l.GetProperty("k").GetString() == "join-ready").ToArray();
         Check(joinLines.Length == 3 && joinLines.Select(l => l.GetProperty("stage").GetInt32()).SequenceEqual(new[] { 0, 4, 6 }) &&
