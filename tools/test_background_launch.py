@@ -11,11 +11,20 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # the tools under test, from any working folder
 import bench
 import game
 import launchguard
 import testdisplay as display
 import testlaunch as target
+
+
+def require_installed_broker(test):
+    """The guard's composition tests that FIND or STAGE the machine's real admission broker: they run where one is
+    installed (a test machine) and skip, saying why, where none is (CI, a fresh clone). They never start a unit."""
+    if getattr(test, 'real_broker', None) is None:   # setUp looked it up before patching in the fake
+        test.skipTest('no admission broker installed here (tools/tld-admit, a tld-revamp-free-*/tools/tld-admit '
+                      'worktree, $TLD_ADMIT_BIN or PATH): nothing for the guard to find or stage')
 
 
 class SafetyTests(unittest.TestCase):
@@ -25,6 +34,12 @@ class SafetyTests(unittest.TestCase):
         env = patch.dict(os.environ, {'TLD_TEST_GRAPHICS': 'low'})
         env.start()
         self.addCleanup(env.stop)
+        # The dispatch never runs the broker (subprocess is faked in every test here), but composing the launch
+        # looked the machine's broker up: on a machine without one (CI, a fresh clone) the tests failed before the
+        # dispatch they test. A fixed path keeps them about the dispatch; a test that needs NO broker patches its own.
+        broker = patch.object(target, 'broker_path', return_value=pathlib.Path('/fake/tld-admit'))
+        broker.start()
+        self.addCleanup(broker.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
@@ -946,6 +961,7 @@ class CompositionTests(unittest.TestCase):
     def test_remote_guard_ships_the_shim_and_finds_the_broker(self):
         # The controller ships the guard's sources over SSH: the target must end up
         # with a real shim file and a real broker, or it cannot compose a launch.
+        require_installed_broker(self)
         import tempfile as tf
         root = pathlib.Path(tf.mkdtemp(prefix='guard-check-'))
         self.addCleanup(lambda: __import__('shutil').rmtree(root, ignore_errors=True))
@@ -1236,6 +1252,7 @@ class CompositionTests(unittest.TestCase):
     def test_the_target_stages_the_broker_at_a_digest_addressed_path(self):
         # The remote guard stages the broker by digest: the path carries the
         # SHA-256 of the bytes it holds, and the target recomputes it.
+        require_installed_broker(self)
         import hashlib
         import tempfile as tf
         root = pathlib.Path(tf.mkdtemp(prefix='stage-check-'))
