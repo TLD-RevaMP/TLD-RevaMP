@@ -34,6 +34,21 @@ def run_dotnet(project, cwd=ROOT):
         shutil.rmtree(artifacts, ignore_errors=True)
 
 
+def copy_project(tmp, name):
+    """The unit project and every file it compiles, into the temporary tree, read from the project itself so the copy
+    follows it (a hand-kept list missed QuietErrors.cs once DeathWiringTest compiled it, and every wiring case then
+    "failed" on a build error instead of on the broken rule). A file already there is the mutated one: kept."""
+    project = os.path.join("tools", "unit", name + ".csproj")
+    with open(os.path.join(ROOT, project), encoding="utf-8") as f:
+        includes = re.findall(r'<Compile Include="([^"]+)"', f.read())
+    for rel in [project] + [os.path.normpath(os.path.join("tools", "unit", i)) for i in includes]:
+        target = os.path.join(tmp, rel)
+        if os.path.exists(target):
+            continue
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        shutil.copy(os.path.join(ROOT, rel), target)
+
+
 class MutationTest(unittest.TestCase):
     """Each case: break the production rule, and the matching test must fail."""
 
@@ -45,6 +60,15 @@ class MutationTest(unittest.TestCase):
             text = f.read()
         self.assertIn(old, text, f"the mutation target is not in {os.path.basename(path)}: {old!r}")
         return text.replace(old, new, count)
+
+    def test_the_unmodified_copies_are_a_clean_baseline(self):
+        """Both C# projects must pass in a copied tree with nothing broken: otherwise a case below could "catch" a
+        mutation that is really a copy that does not build."""
+        for name in ("DeathStateTest", "DeathWiringTest"):
+            with self.subTest(project=name), tempfile.TemporaryDirectory() as tmp:
+                copy_project(tmp, name)
+                ok, out = run_dotnet(os.path.join("tools", "unit", name + ".csproj"), cwd=tmp)
+                self.assertTrue(ok, f"the unmodified copy of {name} must pass:\n{out[-3000:]}")
 
     # ---------------------------------------------------------------- the C# state machine
 
@@ -62,8 +86,7 @@ class MutationTest(unittest.TestCase):
             with open(os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"), "w", encoding="utf-8") as f:
                 f.write(text)
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathStateTest.cs", "DeathStateTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathStateTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathStateTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the death screen's record flood was NOT caught by the state test")
             self.assertIn("FAIL", out)
@@ -81,8 +104,7 @@ class MutationTest(unittest.TestCase):
             with open(os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"), "w", encoding="utf-8") as f:
                 f.write(text)
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathStateTest.cs", "DeathStateTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathStateTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathStateTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the repeated death record was NOT caught")
             self.assertIn("FAIL", out)
@@ -98,8 +120,7 @@ class MutationTest(unittest.TestCase):
             with open(os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"), "w", encoding="utf-8") as f:
                 f.write(text)
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathStateTest.cs", "DeathStateTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathStateTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathStateTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the abandoned death was NOT caught")
             self.assertIn("FAIL", out)
@@ -115,8 +136,7 @@ class MutationTest(unittest.TestCase):
             with open(os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"), "w", encoding="utf-8") as f:
                 f.write(text)
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathStateTest.cs", "DeathStateTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathStateTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathStateTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the fallback counted as an anchored drop was NOT caught")
             self.assertIn("FAIL", out)
@@ -132,8 +152,7 @@ class MutationTest(unittest.TestCase):
             with open(os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"), "w", encoding="utf-8") as f:
                 f.write(text)
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathStateTest.cs", "DeathStateTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathStateTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathStateTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the failed send that spent the record was NOT caught")
             self.assertIn("FAIL", out)
@@ -154,8 +173,7 @@ class MutationTest(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, "src", "TLDRevamp", "Net", "DeathState.cs"),
                         os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"))
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathWiringTest.cs", "DeathWiringTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathWiringTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathWiringTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the death that never leaves the death screen was NOT caught")
             self.assertIn("Exception", out)
@@ -176,8 +194,7 @@ class MutationTest(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, "src", "TLDRevamp", "Net", "DeathState.cs"),
                         os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"))
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathWiringTest.cs", "DeathWiringTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathWiringTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathWiringTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the stale anchor was NOT caught")
             self.assertIn("Exception", out)
@@ -198,8 +215,7 @@ class MutationTest(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, "src", "TLDRevamp", "Net", "DeathState.cs"),
                         os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"))
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathWiringTest.cs", "DeathWiringTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathWiringTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathWiringTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the seated anchor at the seat's height was NOT caught")
             self.assertIn("Exception", out)
@@ -220,8 +236,7 @@ class MutationTest(unittest.TestCase):
             shutil.copy(os.path.join(ROOT, "src", "TLDRevamp", "Net", "DeathState.cs"),
                         os.path.join(tmp, "src", "TLDRevamp", "Net", "DeathState.cs"))
             os.makedirs(os.path.join(tmp, "tools", "unit"), exist_ok=True)
-            for name in ("DeathWiringTest.cs", "DeathWiringTest.csproj"):
-                shutil.copy(os.path.join(ROOT, "tools", "unit", name), os.path.join(tmp, "tools", "unit", name))
+            copy_project(tmp, "DeathWiringTest")
             ok, out = run_dotnet(os.path.join("tools", "unit", "DeathWiringTest.csproj"), cwd=tmp)
             self.assertFalse(ok, "the self-heal that always acts was NOT caught")
             self.assertIn("Exception", out)
