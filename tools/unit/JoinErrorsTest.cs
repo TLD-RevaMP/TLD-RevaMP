@@ -4,7 +4,19 @@ static class P {
   static void Check(string name, bool ok) { Console.WriteLine((ok ? "PASS " : "FAIL ") + name); if (!ok) fails++; }
   static Dictionary<string, string> A(params string[] kv) { var d = new Dictionary<string, string>(); for (int i = 0; i + 1 < kv.Length; i += 2) d[kv[i]] = kv[i + 1]; return d; }
   static string[] Jargon = { "protocol", "Steam end reason", "SHA", "hash", "commit", "Exception", "null", "{", "}", "DLL" };
-  static int Main() {
+  /// The example facts the doc's table is written with ("dotnet run -- --doc" prints it).
+  static Dictionary<string, string> Example() => A("host", "0.69.6", "you", "0.69.5", "hostName", "client 1", "name", "client 2", "max", "16", "address", "203.0.113.5:27070", "mod", "(the landscape mod)", "command", "download_depot ...", "why", "Your Steam ID changed.");
+  static string Doc() {
+    var sb = new System.Text.StringBuilder();
+    sb.Append("| Code | Title | What the player reads | What they can do | Host's chat |\n|---|---|---|---|---|\n");
+    foreach (var code in JoinErrors.All) {
+      var e = JoinErrors.Make(code, Example(), "(the host's own text)");
+      sb.Append("| `" + code + "` | " + e.Title + " | " + e.What.Replace("|", "\\|") + " | " + e.Fix.Replace("|", "\\|") + " | " + (e.HostLine.Length > 0 ? e.HostLine : "-") + " |\n");
+    }
+    return sb.ToString();
+  }
+  static int Main(string[] args) {
+    if (args.Length > 0 && args[0] == "--doc") { Console.Write(Doc()); return 0; }
     // every code: a title, what happened, a full stop, its own code; no jargon in the main text; titles short
     foreach (var code in JoinErrors.All) {
       var e = JoinErrors.Make(code, A("host", "0.69.6", "you", "0.69.5", "hostName", "client 1", "name", "client 2", "max", "16", "address", "203.0.113.5:27070", "mod", "Some Landscape", "command", "download_depot 1 2 3", "details", "Steam end reason 5003: x"));
@@ -109,6 +121,10 @@ static class P {
     Check("port of an address", JoinErrors.PortOf("1.2.3.4:27111") == "27111" && JoinErrors.PortOf("1.2.3.4") == "" && JoinErrors.PortOf("[::1]:5") == "5");
     Check("a kick's own words", JoinErrors.Make(JoinErrors.Kicked, A("reason", "spawning cars")).What.Contains("spawning cars"));
     Check("bad address quoted", JoinErrors.Make(JoinErrors.BadAddress, A("address", "myserver.com")).What.Contains("\"myserver.com\""));
+    // the doc's table is this catalog's (regenerate: dotnet run --project tools/unit/JoinErrorsTest.csproj -- --doc)
+    string docPath = System.IO.Path.Combine("docs", "JOIN-ERRORS.md");
+    string doc = System.IO.File.Exists(docPath) ? System.IO.File.ReadAllText(docPath).Replace("\r\n", "\n") : "";
+    Check("docs/JOIN-ERRORS.md carries the catalog's table as the code makes it", doc.Contains(Doc()));
     Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
     return fails == 0 ? 0 : 1;
   }
