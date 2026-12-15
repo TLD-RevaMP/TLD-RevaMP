@@ -65,14 +65,28 @@ namespace TLDRevamp.Net
             Session.Show(1, "", "Steam is offline on this computer: nobody can join until Steam is online again (Steam's window says why).");
         }
 
+        /// What stops a join before it starts, said at once (a join with Steam offline used to wait ~10 s for Steam's
+        /// "5005 Cert failure: We're not logged into Steam"). Checked before Stop: a failed join doesn't end a session.
+        private static void JoinCanStart(string address)
+        {
+            if (MpScreen.GameMultiplayerOn) throw new JoinErrorException(JoinErrors.Make(JoinErrors.GameLobby));
+            if (!SteamTransport.SteamReady) throw new JoinErrorException(JoinErrors.Make(JoinErrors.SteamMissing, new Dictionary<string, string> { ["details"] = "Steamworks isn't initialised in this game." }));
+            bool online = true;
+            try { online = SteamUser.BLoggedOn(); } catch { /* unknown: let Steam's own answer decide */ }
+            if (!online) throw new JoinErrorException(JoinErrors.Make(JoinErrors.SteamOffline, new Dictionary<string, string> { ["details"] = "Steam says this computer isn't logged on to its servers (SteamUser.BLoggedOn false)." }));
+            if (address != null && !SteamTransport.ValidAddress(address))
+                throw new JoinErrorException(JoinErrors.Make(JoinErrors.BadAddress, new Dictionary<string, string> { ["address"] = address }));
+        }
+
         public static string Join(string address, string password = "")
         {
-            NotWithGameMultiplayer();
+            JoinCanStart(address ?? "");
             Stop();
             SessionRules.DeathSession = SessionRules.NextSessionId();   // the anchor belongs to this session only
             SessionRules.DeathReset();
             Entities.ResetCounters();
             Session.EndReason = null; Session.EndCode = 0; Session.Lines.Clear();   // a new try: the last one's ending and chat no longer apply
+            Session.PendingError = null; MpScreen.CloseJoinError();
             SessionLog.BeginLoad("join");
             JoinLoading.Begin();
             try { Client = new MpClient(SteamTransport.ConnectIP(address), null) { Password = password ?? "", JoinAddress = address }; }
@@ -82,12 +96,13 @@ namespace TLDRevamp.Net
 
         public static string JoinFriend(ulong steamId, string password = "")
         {
-            NotWithGameMultiplayer();
+            JoinCanStart(null);
             Stop();
             SessionRules.DeathSession = SessionRules.NextSessionId();   // the anchor belongs to this session only
             SessionRules.DeathReset();
             Entities.ResetCounters();
             Session.EndReason = null; Session.EndCode = 0; Session.Lines.Clear();   // a new try: the last one's ending and chat no longer apply
+            Session.PendingError = null; MpScreen.CloseJoinError();
             SessionLog.BeginLoad("join");
             JoinLoading.Begin();
             try { Client = new MpClient(SteamTransport.ConnectP2P(steamId, P2PPort), null) { Password = password ?? "", HostSteamId = steamId }; }
@@ -382,6 +397,16 @@ namespace TLDRevamp.Net
 
         internal static int Seed() => menuhandler.s != null && menuhandler.s.currentMainMap != null ? menuhandler.s.currentMainMap.seed : 0;
 
+        /// A map type as the game mode screen names it (the game's own enum names).
+        internal static string MapTypeName(int tip)
+        {
+            try
+            {
+                var type = gamemodesettingsscript.s != null && gamemodesettingsscript.s.S != null ? gamemodesettingsscript.s.S.map.map.tip.GetType() : null;
+                return type != null && type.IsEnum ? System.Enum.GetName(type, tip) ?? tip.ToString() : tip.ToString();
+            }
+            catch { return tip.ToString(); }
+        }
         internal static int MapType() => gamemodesettingsscript.s != null && gamemodesettingsscript.s.S != null ? (int)gamemodesettingsscript.s.S.map.map.tip : 0; // standard/image/custom map type (custom map names not compared yet)
 
         internal static ulong MySteamId() => SteamTransport.SteamReady ? SteamUser.GetSteamID().m_SteamID : 0;
@@ -484,11 +509,11 @@ namespace TLDRevamp.Net
         private void MessageHello(HSteamNetConnection c, Peer p, NetReader r)
         {
             ushort ver = r.U16(); string mod = r.Str(); ulong sid = r.U64(); string name = r.Str();
-            string refusal = JoinChecks.HelloRefusal(r.Bad, ver, mod, Protocol.Version, Plugin.Version, sourceIdentity: true);
+            var refusal = JoinErrors.FromHello(r.Bad, ver, mod, Protocol.Version, Plugin.Version, sourceIdentity: true);
             if (refusal != null)
             {
-                Plugin.Log.LogWarning($"[anomaly] join refused: {Session.CleanName(name)}: {refusal}");
-                Reject(c, refusal, Protocol.RejectOther);
+                Plugin.Log.LogWarning($"[anomaly] join refused: {Session.CleanName(name)}: {refusal.Details}");
+                Reject(c, refusal, Protocol.RejectOther, name);
                 return;
             }
             string pw = r.Remaining > 0 ? r.Str() : "";
@@ -498,7 +523,7 @@ namespace TLDRevamp.Net
             WorldCheckRules.Read(r, out string gameData, out string genPatches);
             var loaderMods = LoaderModCheck.Read(r);   // last: hosts before this check never read it
             if (!Identify(c, p, sid, name, out ulong steamId, out bool saved)) return;
-            if (!Admit(c, p, steamId, pw)) return;
+            if (!Admit(c, p, steamId, pw, name)) return;
             // mods using the multiplayer API must match. Unlike the game's build (announced, not refused): a mod
             // object a player can't build, or reads with another record layout, is a broken world for them. What
             // the host lists the differences; the joiner gets files only from the catalog.
@@ -508,7 +533,7 @@ namespace TLDRevamp.Net
                 _w.Reset(); _w.U8(Protocol.ModsNeeded);
                 ModsNeeded.Write(_w, Session.MyName(), mods.Needed, mods.Problems);
                 T.Send(c, _w, SteamTransport.SendReliable);
-                Reject(c, mods.Describe(), Protocol.RejectOther);
+                Reject(c, JoinErrors.Make(JoinErrors.Mods, new Dictionary<string, string> { ["hostName"] = Session.MyName(), ["details"] = mods.Describe() }), Protocol.RejectOther, name);
                 return;
             }
             // same version and protocol, other code: the records it decodes can differ (BuildCheck). No mod
@@ -518,14 +543,14 @@ namespace TLDRevamp.Net
             {
                 BuildRefused++;
                 Plugin.Log.LogWarning(BuildCheck.AnomalyLine(Session.CleanName(name), bc, build, Plugin.BuildIdentity) + " - refused");
-                Reject(c, BuildCheck.Refusal(Plugin.Version, build, Plugin.BuildIdentity), Protocol.RejectOther);
+                Reject(c, JoinErrors.Make(JoinErrors.Build, new Dictionary<string, string> { ["host"] = Plugin.Version, ["you"] = mod, ["details"] = BuildCheck.Refusal(Plugin.Version, build, Plugin.BuildIdentity) }), Protocol.RejectOther, name);
                 return;
             }
             if (BuildCheck.RefuseUnknown(bc, mod, Plugin.Version))
             {
                 BuildRefused++;
                 Plugin.Log.LogWarning(BuildCheck.AnomalyLine(Session.CleanName(name), bc, build, Plugin.BuildIdentity) + " - other version, refused");
-                Reject(c, JoinChecks.HelloRefusal(false, ver, mod, Protocol.Version, Plugin.Version), Protocol.RejectOther);
+                Reject(c, JoinErrors.FromHello(false, ver, mod, Protocol.Version, Plugin.Version, sourceIdentity: false), Protocol.RejectOther, name);
                 return;
             }
             // TLD Loader mods: their items are shared as game items, right only when both have the same mods.
@@ -537,7 +562,7 @@ namespace TLDRevamp.Net
                 {
                     ModHost.JoinsRefused++;
                     Plugin.Log.LogWarning($"[anomaly] TLD Loader mods differ: {Session.CleanName(name)} refused: {loader}");
-                    Reject(c, loader, Protocol.RejectOther);
+                    Reject(c, JoinErrors.Make(JoinErrors.LoaderMods, new Dictionary<string, string> { ["details"] = loader }), Protocol.RejectOther, name);
                     return;
                 }
                 ModHost.JoinsAdmittedDiffering++;
@@ -548,7 +573,7 @@ namespace TLDRevamp.Net
             string world = WorldCheck.Check(gameBuild, gameData, genPatches, comparePatches: mods.Same);
             if (world != null)
             {
-                Reject(c, world, Protocol.RejectOther);
+                Reject(c, JoinErrors.FromLegacy(world, Protocol.RejectOther), Protocol.RejectOther, name);   // WorldCheckRules' texts: the game's version, its files, world mods
                 return;
             }
             if (p == null) { p = new Peer { Conn = c, Id = _nextId++ }; _peers[c.m_HSteamNetConnection] = p; }
@@ -1051,6 +1076,8 @@ namespace TLDRevamp.Net
         public int ServerSeed;
         public string RejectReason;
         public byte RejectCode;
+        /// Why this join or session ended, as the player reads it (JoinErrors): set with RejectReason.
+        public JoinError Error;
         private string _password = "";
 
         /// The password sent to the host. Cleaned on the way in, so every route into it behaves the same
@@ -1092,7 +1119,29 @@ namespace TLDRevamp.Net
             _conn = T.Connections[0];
             T.Connected = _ => { if (Player == null) SessionLog.JoinStage("connect"); SendHello(); };
             T.Message = OnTransport;
-            T.Disconnected = _ => { Lost = true; if (RejectReason == null) RejectReason = JoinChecks.LostReason(T.LastEndUnreached, T.LastEnd); };
+            T.Disconnected = _ =>
+            {
+                Lost = true;
+                if (RejectReason != null) return;
+                Error = JoinErrors.FromSteamEnd(T.LastEndCode, T.LastEndText, T.LastEndUnreached, JoinAddress != null, JoinAddress, HostLabel(), Ready);
+                RejectReason = Error.Text;
+            };
+        }
+
+        /// Who the joiner is joining, for its messages: the host's name once known, else the friend picked.
+        private string HostLabel()
+        {
+            if (!string.IsNullOrEmpty(HostName)) return HostName;
+            try { return HostSteamId != 0 && SteamTransport.SteamReady ? Session.Persona(new Steamworks.CSteamID(HostSteamId)) : null; } catch { return null; }
+        }
+
+        /// A refusal found here, on the joiner's side (the host's Welcome): ends the join like the host's Reject.
+        private void RefuseHere(JoinError e, string reason = null)
+        {
+            Error = e;
+            RejectReason = reason ?? e.Text;
+            RejectCode = Protocol.RejectOther;
+            Plugin.Log.LogWarning("join refused: " + e.Code + ": " + RejectReason + (e.Details.Length > 0 ? " | " + e.Details : ""));
         }
 
         /// Tests (tools/oct17.py): the Hello claims this Steam ID instead of this machine's own (a forged identity).
@@ -1205,7 +1254,9 @@ namespace TLDRevamp.Net
             if (!EntityNumbers.Finite(StormLast) || !EntityNumbers.Finite(StormNext)) StormLast = StormNext = -1f;
             var hostMode = !r.Bad && r.Remaining >= 16 ? GameMode.Read(r) : default;
             string telemetrySid = r.Str(); double hostClock = r.F64(); string telemetryDate = r.Str();
-            if (r.Bad || !MarkFiles.Date(telemetryDate) || telemetrySid == null || telemetrySid.Length != 16 || !ulong.TryParse(telemetrySid, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out _) || double.IsNaN(hostClock) || double.IsInfinity(hostClock)) return;
+            // an unreadable Welcome: another build of the mod. It returned with no word, and the join hung on "Connecting".
+            if (r.Bad || !MarkFiles.Date(telemetryDate) || telemetrySid == null || telemetrySid.Length != 16 || !ulong.TryParse(telemetrySid, System.Globalization.NumberStyles.HexNumber, System.Globalization.CultureInfo.InvariantCulture, out _) || double.IsNaN(hostClock) || double.IsInfinity(hostClock))
+            { RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = "The host's Welcome message couldn't be read (session id, date or clock)." })); return; }
             if (!SessionSettingsSnapshot.TryRead(r, out var hostSettings))
             {
                 // A malformed session-settings snapshot is REFUSED, and the join ends with a REASON the
@@ -1213,12 +1264,12 @@ namespace TLDRevamp.Net
                 // all (the joiner's "Connecting to the host" never ended and nothing said why).
                 RejectReason = SessionSettingsPolicy.MalformedSnapshotReason();
                 RejectCode = Protocol.RejectOther;
-                Plugin.Log.LogWarning("join refused: " + RejectReason);
+                RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = RejectReason }), RejectReason);
                 return;
             }
             // the host's terrain mode (protocol 51): an old host sends none, then the joiner keeps the game's own terrain
             bool hasTerrain = TerrainModeSync.Read(r, out var hostTerrain);
-            if (r.Remaining != 0) return;
+            if (r.Remaining != 0) { RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = "The host's Welcome message has " + r.Remaining + " unread bytes." })); return; }
             // The 2023 world is made on every machine by the 2023 build's own code: without its files here the
             // joiner would build a different world, so the join ends with how to get them
             string oldRefusal = hasTerrain ? WorldGen.Old2023.OldBuildFiles.JoinRefusal(hostTerrain, WorldGen.Old2023.OldBuild.Available) : null;
@@ -1226,7 +1277,7 @@ namespace TLDRevamp.Net
             {
                 RejectReason = oldRefusal;
                 RejectCode = Protocol.RejectOther;
-                Plugin.Log.LogWarning("join refused: " + RejectReason);
+                RefuseHere(JoinErrors.Make(JoinErrors.OldTerrain, new Dictionary<string, string> { ["command"] = WorldGen.Old2023.OldBuildFiles.DownloadCommand, ["details"] = oldRefusal }));
                 return;
             }
             // The client is now bound to this host's session token: a later snapshot that carries a
@@ -1244,7 +1295,7 @@ namespace TLDRevamp.Net
             }
             _outfitCheck = 99f;
             if (Player != null) { _readySent = true; W2.Reset(); W2.U8(Protocol.Ready); T.Send(_conn, W2, SteamTransport.SendReliable); return; }
-            if (map != Mp.MapType()) { RejectReason = "the host plays map type " + map + ", you " + Mp.MapType() + " — change it in the game mode settings"; return; }
+            if (map != Mp.MapType()) { RefuseHere(JoinErrors.Make(JoinErrors.MapType, new Dictionary<string, string> { ["host"] = Mp.MapTypeName(map), ["you"] = Mp.MapTypeName(Mp.MapType()) })); return; }
             // load the host's world: a fresh game with its seed and start car (the connection survives the scene
             // load); the host owns the save, so this world never autosaves
             TestSafety.InHostWorld = true;
@@ -1291,7 +1342,13 @@ namespace TLDRevamp.Net
         private void MessageReject(NetReader r)
         {
             RejectReason = r.Str(); RejectCode = r.Remaining > 0 ? r.U8() : Protocol.RejectOther;
-            Updater.UpdateCheck.JoinRefused(RejectReason);   // a newer host: offer that release (when updates are on)
+            // the code and its facts after them (protocol 65); an older host's text is read back into the catalog
+            Error = JoinErrors.Read(r, RejectReason) ?? JoinErrors.FromLegacy(RejectReason, RejectCode);
+            if (RejectReason == null) RejectReason = Error.Text;
+            Plugin.Log.LogInfo("join refused by the host: " + Error.Code + ": " + RejectReason);
+            // a newer host: offer that release (it only asks). The catalog's facts when the host sent them, else its text
+            if (Error != null && Error.Code == JoinErrors.Version && Error.Arg("host").Length > 0) Updater.UpdateCheck.HostNeeds(Error.Arg("host"));
+            else Updater.UpdateCheck.JoinRefused(RejectReason);
         }
 
         private void MessageChat(NetReader r)

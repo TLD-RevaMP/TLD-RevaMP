@@ -14,6 +14,8 @@ namespace TLDRevamp.Net
         /// What a button on the error screen could do about it (JoinErrorScreen.ExtraAction: the updater's
         /// "update to join" for UpdateRevamp, with Args["host"] the version to update to).
         public JoinErrors.Remedy Remedy;
+        /// The player was in the host's world (kicked, the connection lost): the session ended rather than the join.
+        public bool WasPlaying;
         public readonly Dictionary<string, string> Args = new Dictionary<string, string>();
 
         public string Arg(string key) => Args.TryGetValue(key, out var v) ? v ?? "" : "";
@@ -22,6 +24,13 @@ namespace TLDRevamp.Net
         public string Text => JoinErrors.Sentence(Title) + " " + What + (Fix.Length > 0 ? " " + Fix : "") + " (" + Code + ")";
 
         public override string ToString() => Text;
+    }
+
+    /// A join that can't start (Steam offline, a bad address, the game's own lobby on): the screen shows its Error.
+    public sealed class JoinErrorException : InvalidOperationException
+    {
+        public readonly JoinError Error;
+        public JoinErrorException(JoinError e) : base(e.Text) { Error = e; }
     }
 
     /// The join-failure catalog: every way a join can fail or end, mapped to a JoinError. The wording rules for every
@@ -55,6 +64,10 @@ namespace TLDRevamp.Net
 
         public const int MaxArgs = 16, MaxArgText = 2048;
 
+        /// One more button on the error screen for a failure, or null: its label and what it does. The updater sets it
+        /// to offer "Update to join" for Remedy.UpdateRevamp (the version to update to: Args["host"]).
+        public static Func<JoinError, KeyValuePair<string, Action>?> ExtraAction;
+
         /// The message for a code and its facts. An unknown code (a newer host's) keeps the host's own text.
         public static JoinError Make(string code, IDictionary<string, string> args = null, string hostText = null)
         {
@@ -67,7 +80,7 @@ namespace TLDRevamp.Net
                 case Version:
                 {
                     int order = CompareVersions(you, host);
-                    e.Title = "Different RevaMP version";
+                    e.Title = "Different TLD Revamp version";
                     e.What = "The host plays TLD Revamp " + Or(host, "(unknown)") + ", you have " + Or(you, "(unknown)") + ". Players can only join each other with the same version.";
                     e.Fix = order < 0 ? "Update TLD Revamp to " + host + ", then join again."
                           : order > 0 ? "Ask the host to update TLD Revamp to " + you + ", or install " + host + " yourself. Then join again."
@@ -78,7 +91,7 @@ namespace TLDRevamp.Net
                     break;
                 }
                 case Build:
-                    e.Title = "Different RevaMP build";
+                    e.Title = "Different TLD Revamp build";
                     e.What = "You both have TLD Revamp " + Or(BaseVersion(host), "of the same version") + ", but different builds of it (a test build and the release, say). Different builds can't play together.";
                     e.Fix = "Both install the same download of TLD Revamp (the same release, or the same test build), then join again.";
                     e.Remedy = Remedy.UpdateRevamp;
@@ -116,14 +129,14 @@ namespace TLDRevamp.Net
                 case Kicked:
                 {
                     string why = e.Arg("reason");
-                    e.Title = "Kicked";
+                    e.Title = "Kicked from the game";
                     e.What = "The host removed you from this game." + (why.Length > 0 ? " Their message: \"" + why + "\"" : "");
                     e.Fix = "You can join again when the host starts a new session.";
                     e.HostLine = name + " was kicked earlier this session and can't rejoin.";
                     break;
                 }
                 case Banned:
-                    e.Title = "Banned";
+                    e.Title = "Banned from this server";
                     e.What = "The host has banned you from this server.";
                     e.Fix = "Only the host can lift a ban.";
                     e.HostLine = name + " is banned and was turned away.";

@@ -17,6 +17,13 @@ change, before this rule.
 
 ## History
 
+## 65
+
+- Reject (3) ends with the join-error code and its facts after the reason and the reject code: str code (`MP-VERSION`, ...),
+  varint n, n x (str key, str value). The reason is the whole message for an older joiner; a joiner with the catalog shows
+  the message from its own `JoinErrors`. An older host's Reject (nothing appended) is read back from its text
+  (`JoinErrors.FromLegacy`)
+
 ## 64
 
 Released in v0.69.5.

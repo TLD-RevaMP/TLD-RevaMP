@@ -110,9 +110,9 @@ namespace TLDRevamp.Net
             try { TickLoading(); }
             catch (Exception e)
             {
-                End("error"); Session.Leave();
+                End("error");
                 Plugin.Log.LogError("Join loading: " + e);
-                Session.Show(1, "", "Joining failed while loading. See the log for details.");
+                Session.JoinEnded(JoinErrors.Make(JoinErrors.LoadFailed, new System.Collections.Generic.Dictionary<string, string> { ["details"] = e.GetType().Name + ": " + e.Message }));
             }
         }
         private static void TickLoading()
@@ -123,7 +123,7 @@ namespace TLDRevamp.Net
             {
                 string reason = c?.RejectReason ?? "Join ended";
                 End(reason);
-                if (c != null) { Session.EndReason = reason; Session.Leave(); Session.Show(1, "", reason); }
+                if (c != null) Session.JoinEnded(c.Error ?? JoinErrors.Make(JoinErrors.Lost));
                 return;
             }
             AudioListener.volume = 0;

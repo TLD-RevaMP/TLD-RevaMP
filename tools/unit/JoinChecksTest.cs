@@ -37,11 +37,7 @@ static class P {
     Check("lobby: another release with the same protocol is not joinable", !JoinChecks.LobbyCompatible(64, "0.69.7", 64, "0.69.6"));
     Check("lobby: another protocol", !JoinChecks.LobbyCompatible(65, "0.69.6", 64, "0.69.6"));
     Check("lobby: an old host without a version: protocol only", JoinChecks.LobbyCompatible(64, null, 64, "0.69.6"));
-    // Steam dropped the connection: never reached vs. lost later, Steam's own reason shown
-    string never = JoinChecks.LostReason(true, "5003 Timed out attempting to connect");
-    Check("never reached: says the host couldn't be reached, with Steam's reason", never.StartsWith("Couldn't reach the host") && never.Contains("5003 Timed out"));
-    Check("lost after connecting: keeps the old wording", JoinChecks.LostReason(false, "") == "Lost connection to the host.");
-    Check("lost after connecting: Steam's reason", JoinChecks.LostReason(false, "3001 peer timed out").Contains("(Steam: 3001 peer timed out)"));
+    // Steam dropped the connection: JoinErrorsTest (JoinErrors.FromSteamEnd)
     // the port: free, held on IPv4, held on IPv6 (what Steam's first listen socket takes)
     ushort port = FreePort();
     Check("free port: not taken", !JoinChecks.PortTaken(port));

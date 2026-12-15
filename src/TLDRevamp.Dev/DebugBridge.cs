@@ -510,8 +510,10 @@ namespace TLDRevamp
                     switch (ma[0])
                     {
                         case "host": return Net.Mp.Host(ma.Length > 1 ? ushort.Parse(ma[1]) : (ushort)27070, ma.Length > 2 ? ma[2] : "");
-                        case "join": return Net.Mp.Join(ma[1], ma.Length > 2 ? ma[2] : "");
-                        case "joinid": return Net.Mp.JoinFriend(ulong.Parse(ma[1]), ma.Length > 2 ? ma[2] : "");
+                        // a join that can't start goes to the error screen as from its Join button (Steam offline, a bad address)
+                        case "join": try { return Net.Mp.Join(ma[1], ma.Length > 2 ? ma[2] : ""); } catch (Net.JoinErrorException je) { Net.Session.Failed(je.Error); return "{\"joinError\":" + Json.Str(je.Error.Code) + "}"; }
+                        case "joinid": try { return Net.Mp.JoinFriend(ulong.Parse(ma[1]), ma.Length > 2 ? ma[2] : ""); } catch (Net.JoinErrorException je) { Net.Session.Failed(je.Error); return "{\"joinError\":" + Json.Str(je.Error.Code) + "}"; }
+                        case "error": return Net.MpScreen.JoinErrorProbe(ma.Length > 1 ? ma[1] : "");
                         case "session": return Net.Session.Status();
                         case "hands": return Net.RemotePlayers.HandsJson();
                         case "loading":

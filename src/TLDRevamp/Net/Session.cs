@@ -59,7 +59,8 @@ namespace TLDRevamp.Net
             {
                 IdentityRefused++;
                 Plugin.Log.LogWarning($"[anomaly] identity: {who} refused: {why}");
-                Reject(c, why, Protocol.RejectOther);
+                Reject(c, JoinErrors.Make(why.StartsWith("Your Steam account is already", StringComparison.Ordinal) ? JoinErrors.AlreadyIn : JoinErrors.Identity,
+                    new Dictionary<string, string> { ["why"] = why }), Protocol.RejectOther, name);
                 return false;
             }
             steamId = id; saved = auth != 0 && !local && !again;
@@ -72,31 +73,51 @@ namespace TLDRevamp.Net
         }
 
         /// Hello passed the version check and Identify: may this player in?
-        private bool Admit(HSteamNetConnection c, Peer p, ulong sid, string pw)
+        private bool Admit(HSteamNetConnection c, Peer p, ulong sid, string pw, string name)
         {
             // a ban first: banned also kicks, and the player should read why (serveradmin run 3: "kicked")
-            if (sid != 0 && Bans.Contains(sid)) { Reject(c, Banned, Protocol.RejectKicked); return false; }
-            if (sid != 0 && _kicked.Contains(sid)) { Reject(c, "You were kicked from this game.", Protocol.RejectKicked); return false; }
+            if (sid != 0 && Bans.Contains(sid)) { Reject(c, JoinErrors.Make(JoinErrors.Banned), Protocol.RejectKicked, name); return false; }
+            if (sid != 0 && _kicked.Contains(sid)) { Reject(c, JoinErrors.Make(JoinErrors.Kicked), Protocol.RejectKicked, name); return false; }
             // Both sides are cleaned before they are compared, so a host whose stored password predates the
             // cleaning (or a joiner who typed a trailing space) is not refused for a password that is right.
             if (Password.Length > 0 && SessionSettingsRules.CleanPassword(pw) != SessionSettingsRules.CleanPassword(Password))
             {
-                Reject(c, pw.Length == 0 ? "This game has a password." : "Wrong password.", Protocol.RejectPassword);
+                Reject(c, JoinErrors.Make(pw.Length == 0 ? JoinErrors.PasswordNeeded : JoinErrors.PasswordWrong), Protocol.RejectPassword, name);
                 return false;
             }
             int others = 0;
             foreach (var o in _peers.Values) if (o != p) others++;
-            if (others + 1 >= MaxPlayers) { Reject(c, "The game is full (" + MaxPlayers + " players).", Protocol.RejectFull); return false; }
+            if (others + 1 >= MaxPlayers) { Reject(c, JoinErrors.Make(JoinErrors.Full, new Dictionary<string, string> { ["max"] = MaxPlayers.ToString() }), Protocol.RejectFull, name); return false; }
             return true;
         }
 
         /// The reason goes out reliably; the connection closes a moment later (closing at once can drop the message).
-        private void Reject(HSteamNetConnection c, string reason, byte code)
+        /// The text is the whole message, for joiners before the catalog; the code and its facts follow (protocol 65),
+        /// so a joiner shows the message from its own catalog. joiner: the name its Hello gave, for the host's line.
+        private void Reject(HSteamNetConnection c, JoinError e, byte code, string joiner = null)
         {
-            _w.Reset(); _w.U8(Protocol.Reject); _w.Str(reason); _w.U8(code);
+            _w.Reset(); _w.U8(Protocol.Reject); _w.Str(e.Text); _w.U8(code);
+            JoinErrors.Write(_w, e);
             T.Send(c, _w, SteamTransport.SendReliable);
             Rejected++;
             _closing.Add((c, Time.realtimeSinceStartup + 2f));
+            if (joiner != null) HostLine(Session.CleanName(joiner), e);
+        }
+
+        /// The host reads why a player couldn't join (a joiner retrying is said once a minute). The joiner's facts
+        /// are from its own side, so the host's line is made with the joiner's name in it.
+        private readonly Dictionary<string, float> _lineSaid = new Dictionary<string, float>();
+        public static long RefusalLines;
+        private void HostLine(string joiner, JoinError e)
+        {
+            Plugin.Log.LogInfo($"join refused: {joiner}: {e.Code}");
+            string key = joiner + "|" + e.Code; float now = Time.realtimeSinceStartup;
+            if (_lineSaid.TryGetValue(key, out float at) && now - at < 60f) return;
+            _lineSaid[key] = now;
+            var named = JoinErrors.Make(e.Code, new Dictionary<string, string>(e.Args) { ["name"] = joiner });
+            if (named.HostLine.Length == 0) return;
+            RefusalLines++;
+            Session.Show(1, "", named.HostLine + " (" + e.Code + ")");
         }
 
         /// The host's kick: out now, and not back in for the rest of this session.
@@ -106,7 +127,9 @@ namespace TLDRevamp.Net
             foreach (var o in _peers.Values) if (o.Id == id) { p = o; break; }
             if (p == null) return false;
             if (p.Saved) _kicked.Add(p.SteamId);   // an unauthenticated claim could put someone else's account on the list
-            Reject(p.Conn, why, Protocol.RejectKicked);
+            bool plain = why == "You were kicked by the host.";
+            Reject(p.Conn, why == Banned ? JoinErrors.Make(JoinErrors.Banned)
+                : JoinErrors.Make(JoinErrors.Kicked, plain ? null : new Dictionary<string, string> { ["reason"] = why }), Protocol.RejectKicked);
             _kickedNow = p;
             try { OnDisconnected(p.Conn); } finally { _kickedNow = null; }
             return true;
@@ -182,6 +205,9 @@ namespace TLDRevamp.Net
         internal static readonly Dictionary<int, int> Pings = new Dictionary<int, int>();
         /// Why the last session ended for this player (kicked, wrong password, host gone), shown in the menu once.
         public static string EndReason; public static byte EndCode;
+        /// The last join failure or session end as the player reads it; PendingError until the Multiplayer screen
+        /// has shown it (MpScreen.ShowJoinError).
+        public static JoinError LastError, PendingError;
         internal static bool ShowInMenu; internal static menuhandler ShowInMenuNotOn;   // the old scene's, until the menu scene replaces it
         /// The last game this player tried to join, so the menu can ask for its password and try again.
         public static ulong LastJoinSteamId; public static string LastJoinAddress;
@@ -305,8 +331,13 @@ namespace TLDRevamp.Net
             if (c == null) return;
             bool rejected = c.RejectReason != null && !c.Lost && c.MyId <= 0;   // before the game: wrong password, full...
             bool kicked = c.RejectCode == Protocol.RejectKicked;
-            if (!c.Lost && !rejected && !kicked) return;
+            // a refusal at the host's Welcome ends the join through the loading screen; without it, here
+            bool refused = c.Error != null && !c.Ready && !JoinLoading.Visible;
+            if (!c.Lost && !rejected && !kicked && !refused) return;
+            var error = c.Error ?? JoinErrors.Make(c.Ready ? JoinErrors.LostInGame : JoinErrors.Lost);
+            error.WasPlaying = c.Ready;
             EndReason = c.RejectReason ?? "Lost connection to the host.";
+            if (c.Error != null) EndReason = error.Text;
             EndCode = c.RejectCode;
             bool inHostWorld = c.MyId > 0 && TestSafety.InHostWorld;
             Plugin.Log.LogInfo("MP session ended: " + EndReason + (inHostWorld ? " — back to the main menu" : ""));
@@ -318,11 +349,42 @@ namespace TLDRevamp.Net
                 // the disabled-mods hint only for a refusal about mods whose screen could not open (it was on every
                 // refusal: a wrong password read "... You have disabled mods installed")
                 if (needed != null && ModBrowser.HasDisabled())
+                {
                     EndReason += " You have disabled mods installed: enable the required mods in the mod list and restart before joining again.";
+                    error.Fix += " You have disabled mods installed: enable the required ones in the mod list and restart first.";
+                }
                 Show(1, "", EndReason);
+                Failed(error, inHostWorld);
             }
             // the world here is the host's (never saved): back to the menu, as when leaving
             if (inHostWorld) { ShowInMenu = true; ShowInMenuNotOn = menuhandler.s; LeaveToMenu(); }
+        }
+
+        /// A join failed or a session ended: the Multiplayer screen shows why (MpScreen.ShowJoinError). Open, it shows
+        /// it now; on the main menu, or back on it (toMenu), the screen opens; in the player's own world the chat
+        /// says it and the screen shows it when opened.
+        public static void Failed(JoinError e, bool toMenu = false)
+        {
+            if (e == null) return;
+            LastError = PendingError = e;
+            Plugin.Log.LogInfo("join error " + e.Code + ": " + e.Title + (e.Details.Length > 0 ? " | " + e.Details.Replace('\n', ' ') : ""));
+            if (MpScreen.IsOpen) { MpScreen.Refresh(); return; }
+            bool mainMenu = DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu;
+            if (toMenu) return;   // ShowInMenu: the screen opens on the menu that replaces this world
+            if (mainMenu) { ShowInMenu = true; ShowInMenuNotOn = null; }
+        }
+
+        /// The loading screen ended the join (refused at the Welcome, the connection lost, an error while loading):
+        /// back to the menu when the host's world had begun to load, and the screen says why.
+        internal static void JoinEnded(JoinError e)
+        {
+            var c = Mp.Client;
+            bool toMenu = c != null && c.MyId > 0 && TestSafety.InHostWorld;
+            EndReason = e.Text; EndCode = c != null ? c.RejectCode : (byte)0;
+            Leave();
+            Show(1, "", EndReason);
+            if (toMenu) { ShowInMenu = true; ShowInMenuNotOn = menuhandler.s; }
+            Failed(e, toMenu);
         }
 
         /// Leaving the host's world: the main menu (the copy of the host's world must not autosave over the player's own).
@@ -411,6 +473,7 @@ namespace TLDRevamp.Net
             var c = Mp.Client;
             return "{\"inGame\":" + (InGame ? "true" : "false") + ",\"players\":[" + string.Join(",", rows) + "],\"lines\":[" + string.Join(",", lines) + "]" +
                    ",\"shown\":" + ChatShown + ",\"endReason\":" + Json.Str(EndReason) + ",\"endCode\":" + EndCode +
+                   ",\"error\":" + Json.Str(LastError?.Code) + ",\"errorTitle\":" + Json.Str(LastError?.Title) + ",\"errorShown\":" + (LastError != null && PendingError == null ? "true" : "false") +
                    ",\"password\":" + (Mp.Server != null ? (Mp.Server.Password.Length > 0 ? "true" : "false") : "null") +
                    ",\"relayed\":" + (Mp.Server != null ? Mp.Server.ChatRelayed : 0) + ",\"dropped\":" + (Mp.Server != null ? Mp.Server.ChatDropped : 0) +
                    ",\"reject\":" + Json.Str(c != null ? c.RejectReason : null) + ",\"rejectCode\":" + (c != null ? c.RejectCode : 0) + ",\"presence\":" + Json.Str(_presence) + "}";

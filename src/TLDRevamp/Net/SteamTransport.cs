@@ -30,6 +30,8 @@ namespace TLDRevamp.Net
         public string LastEnd = "";
         /// The last connection that ended never got to Connected: the other side was never reached.
         public bool LastEndUnreached;
+        /// Steam's end reason (ESteamNetConnectionEnd) and its text, apart: JoinErrors.FromSteamEnd reads them.
+        public int LastEndCode; public string LastEndText = "";
 
         private HSteamListenSocket _listen = HSteamListenSocket.Invalid, _listenP2P = HSteamListenSocket.Invalid;
         private readonly NetReader _reader = new NetReader();
@@ -85,6 +87,14 @@ namespace TLDRevamp.Net
         }
 
         public const ushort DefaultPort = 27070;
+
+        /// An address Steam can connect to: an IP address with an optional port (no host names).
+        public static bool ValidAddress(string address)
+        {
+            var addr = new SteamNetworkingIPAddr();
+            addr.Clear();
+            return !string.IsNullOrWhiteSpace(address) && addr.ParseString(address.Trim());
+        }
 
         public static SteamTransport ConnectIP(string address)
         {
@@ -165,6 +175,7 @@ namespace TLDRevamp.Net
                 case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ClosedByPeer:
                 case ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_ProblemDetectedLocally:
                     LastEnd = s.m_info.m_eEndReason + (string.IsNullOrEmpty(s.m_info.m_szEndDebug) ? "" : " " + s.m_info.m_szEndDebug);
+                    LastEndCode = (int)s.m_info.m_eEndReason; LastEndText = s.m_info.m_szEndDebug ?? "";
                     LastEndUnreached = s.m_eOldState != ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected;
                     Plugin.Log.LogInfo($"net: connection {s.m_info.m_szConnectionDescription} ended{(LastEndUnreached ? " before it connected" : "")}: {s.m_info.m_eState}, reason {LastEnd}");
                     SteamNetworkingSockets.CloseConnection(c, 0, null, false);

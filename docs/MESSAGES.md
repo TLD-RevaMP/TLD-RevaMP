@@ -31,8 +31,8 @@ breakables, trailers or mod objects.
 | id | name | dir | kind | heal | note |
 |---|---|---|---|---|---|
 | 1 | Hello | c>s | session | - | Refused with a Reject that names the reason. |
-| 2 | Welcome | s>c | session | - | Bad session fields return silently; only a bad settings snapshot names a reason. |
-| 3 | Reject | s>c | session | - | |
+| 2 | Welcome | s>c | session | - | Bad session fields, a bad settings snapshot or another map type end the join with a JoinErrors message. |
+| 3 | Reject | s>c | session | - | The whole message as text, then the JoinErrors code and its facts (docs/JOIN-ERRORS.md). |
 | 4 | Ready | c>s | session | - | Opens the gate: entity and mod messages before it are dropped, except lease traffic and the mod clock. |
 | 5 | Chat | both | session | - | Flood limit: 5 lines in 5 s, the rest dropped. |
 | 6 | Voice | both | session | - | Unreliable; needs the speaker's position on the server. |

@@ -9,7 +9,7 @@ namespace TLDRevamp.Net
     {
         public const byte LiveUsable = 93;   // unreliable item: net, epoch, item, usable, seq/stamp, u16 values; net=0: WritePoi + seq/stamp (building)
         public const byte JoinLoading = 110; // reliable: phase 0 + varuint count + u32 net ids; phase 1 = initial records sent
-        public const ushort Version = 64; // what each number changed, and when it changes: docs/PROTOCOL.md
+        public const ushort Version = 65; // what each number changed, and when it changes: docs/PROTOCOL.md
         public const byte ModsNeeded = 81; // reliable s?c: host name, required identities, problem lines (ModsNeeded.Write)
         public const byte SessionSettings = 111; // reliable, server to clients: one validated full settings snapshot
 
@@ -38,7 +38,7 @@ namespace TLDRevamp.Net
 
         // server → client
         public const byte Welcome = 2;        // varint yourId, i32 seed, u16 tickHz, i32 startCar, i32 map, world time, storm schedule, game mode, session id, clock, date, session settings, u8 terrain mode (the LAST byte)
-        public const byte Reject = 3;         // str reason, u8 code (RejectOther / RejectPassword / RejectKicked / RejectFull)
+        public const byte Reject = 3;         // str reason, u8 code (RejectOther / RejectPassword / RejectKicked / RejectFull), str join-error code, varint n, n x (str key, str value) (JoinErrors.Write)
         public const byte RejectOther = 0, RejectPassword = 1, RejectKicked = 2, RejectFull = 3;
         public const byte PlayerJoined = 11;  // varint id, u64 steamId, str name
         public const byte PlayerLeft = 12;    // varint id
