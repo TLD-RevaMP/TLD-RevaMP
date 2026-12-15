@@ -11,7 +11,7 @@ namespace TLDRevamp.Net
     public sealed class JoinError
     {
         public string Code = JoinErrors.Refused, Title = "", What = "", Fix = "", Details = "", HostLine = "";
-        /// What a button on the error screen could do about it (JoinErrorScreen.ExtraAction: the updater's
+        /// What a button on the error screen could do about it (JoinErrors.ExtraAction: the updater's
         /// "update to join" for UpdateRevamp, with Args["host"] the version to update to).
         public JoinErrors.Remedy Remedy;
         /// The player was in the host's world (kicked, the connection lost): the session ended rather than the join.
