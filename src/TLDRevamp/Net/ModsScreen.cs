@@ -105,6 +105,44 @@ namespace TLDRevamp.Net
         }
         internal static string Question => ListOpen && _dialog != null && _dialog.activeSelf ? _dialogText.text : null;
 
+        /// For the bridge and tests: press the question's button <paramref name="index"/> (0 = the first).
+        internal static bool AnswerChoice(int index)
+        {
+            if (Question == null) return false;
+            var act = index == 0 ? _yes : index == 1 ? _no : index == 2 ? _third : null;
+            _dialog.SetActive(false);
+            act?.Invoke();
+            return true;
+        }
+
+        /// A question over the main menu, on the mod list's card (the RevaMP updater's question). False when the list
+        /// can't open now (another screen is up): ask again later.
+        internal static bool AskOverMenu(string question, params (string Label, Color Colour, Action Act)[] choices)
+        {
+            if (MpScreen.IsOpen || Question != null) return false;
+            if (!ListOpen)
+            {
+                if (IsOpen) return false;          // the required-mods tapes are up
+                Open(null, false);
+                if (!ListOpen) return false;
+                _openedForQuestion = true;
+            }
+            // answered: the list goes again if it was opened only for this question (and no next question took the card)
+            var wrapped = new (string, Color, Action)[choices.Length];
+            for (int i = 0; i < choices.Length; i++)
+            {
+                var act = choices[i].Act;
+                wrapped[i] = (choices[i].Label, choices[i].Colour, () =>
+                {
+                    act?.Invoke();
+                    if (_openedForQuestion && Question == null) { _openedForQuestion = false; Close(); }
+                });
+            }
+            AskChoice(question, wrapped);
+            return true;
+        }
+        private static bool _openedForQuestion;
+
         /// Every catalog mod with a newer catalog version than the installed one; byHand gets the ones installed by hand
         /// in a DLL that also holds other mods (those can't be updated from here).
         internal static List<KeyValuePair<ModCatalog.Mod, ModCatalog.Release>> Updates(List<string> byHand)

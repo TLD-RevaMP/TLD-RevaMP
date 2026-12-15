@@ -19,6 +19,8 @@ namespace TLDRevamp.Net
     public static partial class ModsScreen
     {
         private static GameObject _list, _dialog, _versions;
+        private static Button _dialogYes, _dialogNo, _dialogThird;
+        private static Action _third;               // the question's third button (AskChoice)
         private static RectTransform _versionRows;
         private static TextMeshProUGUI _versionsTitle;
         private static ModCatalog.Mod _versionsFor;
@@ -72,7 +74,36 @@ namespace TLDRevamp.Net
         private static void AskList(string question, Action yes, Action no)
         {
             _dialogText.text = Esc(question); _yes = yes; _no = no ?? Refresh;
+            Choices(("Yes", ButtonGreen), ("No", ButtonRed));
             _dialog.transform.SetAsLastSibling(); _dialog.SetActive(true);
+        }
+
+        /// The same question card with one to three buttons (the RevaMP update question: Update, Later, Skip this version).
+        internal static void AskChoice(string question, params (string Label, Color Colour, Action Act)[] choices)
+        {
+            _dialogText.text = Esc(question);
+            _yes = choices.Length > 0 ? choices[0].Act : null;
+            _no = choices.Length > 1 ? choices[1].Act : null;
+            _third = choices.Length > 2 ? choices[2].Act : null;
+            var shown = new (string, Color)[choices.Length];
+            for (int i = 0; i < choices.Length; i++) shown[i] = (choices[i].Label, choices[i].Colour);
+            Choices(shown);
+            _dialog.transform.SetAsLastSibling(); _dialog.SetActive(true);
+        }
+
+        /// Labels, colours and places of the card's buttons: one centred, two at ±170, three side by side.
+        private static void Choices(params (string Label, Color Colour)[] shown)
+        {
+            var buttons = new[] { _dialogYes, _dialogNo, _dialogThird };
+            float[] xs = shown.Length == 1 ? new[] { 0f } : shown.Length == 2 ? new[] { -170f, 170f } : new[] { -330f, 0f, 330f };
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                bool on = i < shown.Length;
+                buttons[i].gameObject.SetActive(on);
+                if (!on) continue;
+                SetButton(buttons[i], shown[i].Label, shown[i].Colour, true);
+                ((RectTransform)buttons[i].transform).anchoredPosition = new Vector2(xs[i], 36f);
+            }
         }
 
         // ---------------------------------------------------------------- building
@@ -192,9 +223,11 @@ namespace TLDRevamp.Net
             dr.offsetMin = new Vector2(50f, 140f); dr.offsetMax = new Vector2(-50f, -70f);
             _dialogText.enableWordWrapping = true; _dialogText.enableAutoSizing = true; _dialogText.fontSizeMax = 40f; _dialogText.fontSizeMin = 20f;
             _dialogText.fontStyle = FontStyles.Bold;
-            var yes = NewButton(card, "Yes", ButtonGreen, 55f, () => { _dialog.SetActive(false); _yes?.Invoke(); });
-            var no = NewButton(card, "No", ButtonRed, 55f, () => { _dialog.SetActive(false); _no?.Invoke(); });
-            foreach (var (b, x) in new[] { (yes, -170f), (no, 170f) })
+            var yes = _dialogYes = NewButton(card, "Yes", ButtonGreen, 55f, () => { _dialog.SetActive(false); _yes?.Invoke(); });
+            var no = _dialogNo = NewButton(card, "No", ButtonRed, 55f, () => { _dialog.SetActive(false); _no?.Invoke(); });
+            var third = _dialogThird = NewButton(card, "", ButtonGrey, 55f, () => { _dialog.SetActive(false); _third?.Invoke(); });
+            third.gameObject.SetActive(false);
+            foreach (var (b, x) in new[] { (yes, -170f), (no, 170f), (third, 330f) })
             {
                 var r = (RectTransform)b.transform; r.anchorMin = r.anchorMax = r.pivot = new Vector2(.5f, 0f);
                 r.anchoredPosition = new Vector2(x, 36f); r.sizeDelta = new Vector2(280f, 88f);
