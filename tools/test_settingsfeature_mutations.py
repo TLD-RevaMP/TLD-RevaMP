@@ -48,15 +48,15 @@ MUTATIONS = [
   "id": "M13b-bridge-gate-spelled-out-again",
   "desc": "the bridge decides the exemption itself again, where it can drift from the rule",
   "file": "src/TLDRevamp.Dev/DebugBridge.cs",
-  "old": """            if (!Net.SessionSettingsPolicy.BridgeAllowed(Net.Mp.Server != null, Net.DeveloperAccess.Allowed, ReadOnlyCmd(cmd, arg), cmd, arg))
+  "old": """            if (!TLDRevamp.Net.SessionSettingsPolicyTools.BridgeAllowed(Net.Mp.Server != null, Net.DeveloperAccess.Allowed, ReadOnlyCmd(cmd, arg), cmd, arg))
             {
-                Net.DeveloperAccess.DenyBridge();
+                TLDRevamp.Net.DeveloperAccessTools.DenyBridge();
                 return Net.SessionSettingsPolicy.PolicyDenied;
             }""",
   "new": """            bool hostControl = cmd == "mp" && (arg == "policy" || arg.StartsWith("policy "));
             if (!ReadOnlyCmd(cmd, arg) && !hostControl && !Net.DeveloperAccess.Allowed)
             {
-                Net.DeveloperAccess.DenyBridge();
+                TLDRevamp.Net.DeveloperAccessTools.DenyBridge();
                 return "{\"error\":\"developer access is disabled by the host's session policy\"}";
             }""",
   "must_fail": ["S-P1.10", "S-P1.11", "S-P1.12", "S-P1.15"],
@@ -84,11 +84,11 @@ MUTATIONS = [
   "id": "M7-malformed-snapshot-silent",
   "desc": "a malformed snapshot in Welcome is dropped with no visible reason (the join hangs)",
   "file": "src/TLDRevamp/Net/Mp.cs",
-  "old": """                        RejectReason = SessionSettingsPolicy.MalformedSnapshotReason();
-                        RejectCode = Protocol.RejectOther;
-                        Plugin.Log.LogWarning("join refused: " + RejectReason);
-                        break;""",
-  "new": "                    if (!SessionSettingsSnapshot.TryRead(r, out var hostSettings)) return;",
+  "old": """                RejectReason = SessionSettingsPolicy.MalformedSnapshotReason();
+                RejectCode = Protocol.RejectOther;
+                Plugin.Log.LogWarning("join refused: " + RejectReason);
+                return;""",
+  "new": "                return;",
   "must_fail": ["S-P1.17", "S-P1.18", "S-P1.19", "S-P1.20"],
  },
  {
@@ -120,12 +120,12 @@ MUTATIONS = [
   "id": "M11b-joiner-rows-not-refreshed-on-a-snapshot",
   "desc": "the joiner's rows are not refreshed when the host's snapshot arrives, so they stay stale",
   "file": "src/TLDRevamp/Net/Mp.cs",
-  "old": """                        DeveloperAccess.ApplyClientSnapshot(updated, false);
-                        // The panel's rows are filled on every refresh now, but the host may have changed a
-                        // setting while this client's panel was closed: the rows are refreshed here so the
-                        // panel never shows a stale value.
-                        MpScreen.RefreshSessionRows();""",
-  "new": """                        DeveloperAccess.ApplyClientSnapshot(updated, false);""",
+  "old": """                DeveloperAccess.ApplyClientSnapshot(updated, false);
+                // The panel's rows are filled on every refresh now, but the host may have changed a
+                // setting while this client's panel was closed: the rows are refreshed here so the
+                // panel never shows a stale value.
+                MpScreen.RefreshSessionRows();""",
+  "new": """                DeveloperAccess.ApplyClientSnapshot(updated, false);""",
   "must_fail": ["S-P1.36"],
  },
 ]
@@ -197,6 +197,15 @@ def main():
     print(json.dumps(results, indent=1))
     return 0 if all(r["verdict"] == "CAUGHT" for r in results) else 1
 
+
+import unittest
+
+
+class SettingsMutations(unittest.TestCase):
+    """The same run under `python3 -m unittest` (as a script it found no tests there and reported 0 run)."""
+
+    def test_every_settings_mutation_is_caught(self):
+        self.assertEqual(0, main(), "a settings mutation was not caught (its verdict is printed above)")
 
 if __name__ == "__main__":
     sys.exit(main())
