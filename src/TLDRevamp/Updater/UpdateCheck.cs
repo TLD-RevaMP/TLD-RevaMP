@@ -1,0 +1,213 @@
+using System;
+using System.Collections;
+using System.Diagnostics;
+using System.IO;
+using System.IO.Compression;
+using BepInEx.Configuration;
+using HarmonyLib;
+using TLDRevamp.Net;
+using UnityEngine;
+using UnityEngine.Networking;
+
+namespace TLDRevamp.Updater
+{
+    /// The updater's in-game half (docs/plans/AUTO-UPDATE-PLAN.md): read the signed manifest once per start, and when it
+    /// names a newer RevaMP, ask the player on the main menu: Update, Later or Skip this version. Nothing is downloaded
+    /// before Update; then the release zip is checked against the manifest and RevaMP's own files are staged for the
+    /// preloader (UpdaterPatcher), which puts them in place at the next start. Off by default ([Updates] Enabled): it
+    /// stays off for players until the first updater release.
+    internal static class UpdateCheck
+    {
+        internal const string DefaultUrl = "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/update.json";
+        internal static ConfigEntry<bool> Enabled;
+        internal static ConfigEntry<string> Url;
+        /// what the check found or did, for the log and the bridge (tools/updater_test.py)
+        internal static string Status = "off";
+        internal static string Timings = "";
+
+        static MonoBehaviour _host;
+        static string _upd;
+        static UpdateManifest _offer;
+        static byte[] _offerJson;
+        static string _offerSig;
+        static bool _offerFromFile, _asked, _menuSeen, _busy;
+        static string _notice, _done;
+        static readonly Stopwatch Clock = Stopwatch.StartNew();
+
+        internal static void Awake(ConfigFile cfg)
+        {
+            Enabled = cfg.Bind("Updates", "Enabled", false,
+                "Check for RevaMP updates when the game starts and ask before installing one (off until the first release with the updater).");
+            Url = cfg.Bind("Updates", "ManifestUrl", DefaultUrl,
+                "Where the signed update manifest is read (HTTPS, or a file URI for local testing). Only releases signed by a RevaMP maintainer are offered.");
+            if (!Enabled.Value) return;
+            try
+            {
+                // the coroutines run on an object of our own: the game disables or destroys BepInEx's manager object during
+                // loading, which stopped them there (the first in-game run: every check stuck at "checking")
+                var go = new GameObject("TLDRevampUpdater") { hideFlags = HideFlags.HideAndDontSave };
+                UnityEngine.Object.DontDestroyOnLoad(go);
+                _host = go.AddComponent<CoroutineHost>();
+                _upd = UpdateSwap.Dir(BepInEx.Paths.GameRootPath);
+                Directory.CreateDirectory(_upd);   // the preloader acts only when this folder exists
+                if (UpdateKeys.HasTestKey) Plugin.Log.LogWarning("updates: this build trusts a TEST key (a test build, never a release)");
+                string notice = Path.Combine(_upd, "notice.txt");
+                if (File.Exists(notice)) { _notice = File.ReadAllText(notice).Trim(); File.Delete(notice); }
+                Status = "waiting for the main menu";
+            }
+            catch (Exception e) { Status = "error: " + e.Message; Plugin.Log.LogWarning("updates: " + e); }
+        }
+
+        /// For the bridge: read the manifest again now (a second request in the same run, for timings).
+        internal static void CheckNow() { if (_host != null && !_busy) { _asked = false; Check(); } }
+
+        static void Check() { Status = "checking"; _host.StartCoroutine(Fetch()); }
+
+        static IEnumerator Get(string url, int limit, Action<byte[], string> done)
+        {
+            double startedAt = Clock.Elapsed.TotalSeconds;
+            var t = Stopwatch.StartNew();
+            var dl = new ModCatalog.LimitedDownload(limit);
+            using (var req = new UnityWebRequest(url, "GET", dl, null) { timeout = 30, redirectLimit = 8 })
+            {
+                yield return req.SendWebRequest();
+                string err = dl.Exceeded ? "too large" : req.result != UnityWebRequest.Result.Success ? req.result + ": " + req.error : null;
+                string what = Path.GetFileName(new Uri(url).AbsolutePath);
+                Timings += what + " " + t.Elapsed.TotalMilliseconds.ToString("F0") + " ms (asked " + startedAt.ToString("F1") + " s after load" +
+                           (err != null ? ", " + err : "") + "); ";
+                Plugin.Log.LogInfo("updates: " + what + " in " + t.Elapsed.TotalMilliseconds.ToString("F0") + " ms" + (err != null ? " (" + err + ")" : ""));
+                done(err == null ? dl.Bytes : null, err);
+            }
+        }
+
+        static IEnumerator Fetch()
+        {
+            string url = Url.Value ?? "";
+            bool file = url.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
+            if (!file && !url.StartsWith("https://", StringComparison.Ordinal)) { Status = "manifest URL must be HTTPS"; yield break; }
+            byte[] json = null, sig = null; string err = null;
+            yield return Get(url, UpdateManifest.MaxBytes, (b, e) => { json = b; err = e; });
+            if (json == null) { Status = "manifest unavailable: " + err; yield break; }
+            yield return Get(url + ".sig", 1024, (b, e) => { sig = b; err = e; });
+            if (sig == null) { Status = "signature unavailable: " + err; yield break; }
+            try
+            {
+                string sigHex = System.Text.Encoding.ASCII.GetString(sig);
+                if (!UpdateManifest.Signed(json, sigHex, UpdateKeys.Trusted())) { Status = "manifest not signed by a maintainer: ignored"; yield break; }
+                var m = UpdateManifest.Parse(json, allowFileZip: file);
+                var state = UpdateSwap.ReadState(_upd);
+                if (m.Seq < state.Seq) { Status = "an older manifest than one seen before: ignored"; yield break; }
+                if (m.Seq > state.Seq) { state.Seq = m.Seq; UpdateSwap.WriteState(_upd, state); }
+                string v = m.Newest.Version;
+                if (!UpdateManifest.Newer(v, Plugin.Version)) { Status = "up to date (" + Plugin.Version + ", newest " + v + ")"; yield break; }
+                if (state.Skipped.Contains(v)) { Status = "skipped " + v; yield break; }
+                if (UpdateSwap.ReadTrial(_upd) != null || Directory.Exists(Path.Combine(_upd, "staged"))) { Status = "an update is already waiting for the next start"; yield break; }
+                _offer = m; _offerJson = json; _offerSig = sigHex; _offerFromFile = file;
+                Status = "offer " + v;
+                Plugin.Log.LogInfo("updates: RevaMP " + v + " is available (running " + Plugin.Version + ")");
+            }
+            catch (Exception e) { Status = "manifest refused: " + e.Message; Plugin.Log.LogWarning("updates: " + Status); }
+        }
+
+        /// Every frame on the main menu (UpdateMenu): the trial's ok mark, then any notice, then the question.
+        internal static void MainMenu()
+        {
+            if (_upd == null) return;
+            if (!_menuSeen)
+            {
+                _menuSeen = true;
+                try { UpdateSwap.MarkOk(BepInEx.Paths.GameRootPath, Plugin.Version); } catch (Exception e) { Plugin.Log.LogWarning("updates: ok mark: " + e.Message); }
+                // the manifest is read now, not from Awake: started while the game loads, the first HTTPS request took
+                // 12 s under Proton (0.4 s from the main menu, tools/updater_test.py start 10); the question shows here anyway
+                if (!DedicatedServer.Enabled) Check();
+            }
+            if (DedicatedServer.Enabled) return;
+            if (_notice != null) { if (ModsScreen.AskOverMenu(_notice, ("OK", Grey, null))) _notice = null; return; }
+            if (_done != null) { if (ModsScreen.AskOverMenu(_done, ("Quit now", Orange, Application.Quit), ("OK", Grey, null))) _done = null; return; }
+            if (_offer == null || _asked || _busy) return;
+            var r = _offer.Newest;
+            string notes = string.IsNullOrEmpty(r.Notes) ? "" : "\n" + r.Notes.Trim() + "\n";
+            string saves = r.SavesChanged ? "\nIt changes the save format: going back to " + Plugin.Version + " afterwards won't work." : "";
+            string q = "RevaMP " + r.Version + " is available (you have " + Plugin.Version + ")." + notes + saves +
+                       "\nUpdate downloads it now; it installs the next time you start the game.";
+            if (ModsScreen.AskOverMenu(q, ("Update", Green, StartDownload), ("Later", Grey, Later), ("Skip this version", Orange, Skip)))
+            { _asked = true; Status = "asked " + r.Version; }
+        }
+
+        static readonly Color Green = new Color32(0x4F, 0xB8, 0x1E, 0xFF), Grey = new Color32(0x82, 0x82, 0x82, 0xFF), Orange = new Color32(0xFF, 0x64, 0x00, 0xFF);
+
+        static void Later() { Status = "later " + _offer?.Newest.Version; Plugin.Log.LogInfo("updates: " + Status); }
+
+        static void Skip()
+        {
+            if (_offer == null) return;
+            var state = UpdateSwap.ReadState(_upd); state.Skipped.Add(_offer.Newest.Version); UpdateSwap.WriteState(_upd, state);
+            Status = "skipped " + _offer.Newest.Version; Plugin.Log.LogInfo("updates: " + Status);
+            _offer = null;
+        }
+
+        static void StartDownload() { if (_offer != null && !_busy) { _busy = true; Status = "downloading " + _offer.Newest.Version; _host.StartCoroutine(Download()); } }
+
+        static IEnumerator Download()
+        {
+            var r = _offer.Newest;
+            byte[] zip = null; string err = null;
+            yield return Get(r.Zip, (int)Math.Min(r.Size, UpdateManifest.MaxZip), (b, e) => { zip = b; err = e; });
+            try
+            {
+                if (zip == null) throw new IOException(err);
+                if (zip.LongLength != r.Size || ModCatalog.Sha256(zip) != r.Sha256) throw new InvalidDataException("the download differs from the signed manifest");
+                Stage(zip);
+                Status = "staged " + r.Version;
+                _done = "RevaMP " + r.Version + " is ready. It installs the next time you start the game.";
+                Plugin.Log.LogInfo("updates: " + Status);
+            }
+            catch (Exception e)
+            {
+                Status = "download failed: " + e.Message;
+                _done = "RevaMP " + r.Version + " couldn't be downloaded (" + e.Message + "). It will be offered again at the next start.";
+                Plugin.Log.LogWarning("updates: " + Status);
+            }
+            _busy = false; _offer = null;
+        }
+
+        /// RevaMP's own files out of the release zip, each checked against the manifest, into staged/ with the signed
+        /// manifest; the folder is renamed into place last, so the preloader sees all of it or none.
+        static void Stage(byte[] zip)
+        {
+            string part = Path.Combine(_upd, "staged.part"), staged = Path.Combine(_upd, "staged");
+            if (Directory.Exists(part)) Directory.Delete(part, true);
+            using (var z = new ZipArchive(new MemoryStream(zip, false), ZipArchiveMode.Read))
+                foreach (var f in _offer.Newest.Files)
+                {
+                    var entry = z.GetEntry(f.Path) ?? throw new InvalidDataException("the release zip has no " + f.Path);
+                    if (entry.Length <= 0 || entry.Length > UpdateManifest.MaxZip) throw new InvalidDataException("bad size: " + f.Path);
+                    var bytes = new byte[entry.Length];
+                    using (var s = entry.Open()) { int got = 0, n; while (got < bytes.Length && (n = s.Read(bytes, got, bytes.Length - got)) > 0) got += n; if (got != bytes.Length) throw new InvalidDataException("truncated: " + f.Path); }
+                    if (ModCatalog.Sha256(bytes) != f.Sha256) throw new InvalidDataException("hash differs from the manifest: " + f.Path);
+                    string to = UpdateSwap.Local(Path.Combine(part, "files"), f.Path);
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    File.WriteAllBytes(to, bytes);
+                }
+            File.WriteAllBytes(Path.Combine(part, "update.json"), _offerJson);
+            File.WriteAllText(Path.Combine(part, "update.json.sig"), _offerSig);
+            if (Directory.Exists(staged)) Directory.Delete(staged, true);
+            Directory.Move(part, staged);
+        }
+    }
+
+    /// runs UpdateCheck's coroutines (a hidden object that lives across scenes)
+    internal sealed class CoroutineHost : MonoBehaviour { }
+
+    [HarmonyPatch(typeof(menuhandler), "Update")]
+    internal static class UpdateMenu
+    {
+        [HarmonyPostfix]
+        static void Postfix(menuhandler __instance)
+        {
+            if (!UpdateCheck.Enabled?.Value ?? true) return;
+            if (__instance == menuhandler.s && DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu && Time.timeSinceLevelLoad > 1f)
+                UpdateCheck.MainMenu();
+        }
+    }
+}
