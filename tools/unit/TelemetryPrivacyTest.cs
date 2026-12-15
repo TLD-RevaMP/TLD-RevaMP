@@ -216,6 +216,8 @@ static class TelemetryPrivacyTest
         UnityEngine.Time.realtimeSinceStartupAsDouble = 104.9; UnityEngine.Time.frameCount = 1; UnityEngine.Time.fixedTimeAsDouble = 0;
         SessionLog.Frame(16, telemetry.Breakdown);
         UnityEngine.Time.frameCount = 2; UnityEngine.Time.fixedTimeAsDouble = .12;
+        // (and a building spawned in that frame: 250 ms inside the game's spawn call)
+        TelemetryHooks.BuildCount++; TelemetryHooks.BuildTicks += System.Diagnostics.Stopwatch.Frequency / 4; TelemetryHooks.BuildMaxTicks = System.Diagnostics.Stopwatch.Frequency / 4;
         UnityEngine.Time.realtimeSinceStartupAsDouble = 106;
         SessionLog.Frame(600, telemetry.Breakdown);
         UnityEngine.Time.frameCount = 0;   // (frames after this one are not consecutive: no steps counted)
@@ -250,6 +252,9 @@ static class TelemetryPrivacyTest
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.GetProperty("physicsSteps").GetInt32() == 6), "the hitch line counts that frame's physics steps");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("physics").GetProperty("maxPerFrame").GetInt32() == 6 &&
             l.GetProperty("physics").GetProperty("steps").GetInt32() == 6 && l.GetProperty("physics").GetProperty("frames4Plus").GetInt32() == 1), "the tick counts the interval's physics steps and its catch-up frames");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.TryGetProperty("buildMs", out var buildMs) && Math.Abs(buildMs.GetDouble() - 250) < .01), "the hitch line has the time of the building spawned in that frame");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("buildSpawn").GetProperty("n").GetInt32() == 1 &&
+            Math.Abs(l.GetProperty("buildSpawn").GetProperty("ms").GetDouble() - 250) < .01 && Math.Abs(l.GetProperty("buildSpawn").GetProperty("maxMs").GetDouble() - 250) < .01), "the tick has the interval's building spawns and their time");
         Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("work").GetProperty("stackedFrames").GetInt32() == 1 &&
             l.GetProperty("work").GetProperty("terrain").GetInt32() == 1 && l.GetProperty("work").GetProperty("buildings").GetInt32() == 1 &&
             l.GetProperty("work").GetProperty("maxInstantiated").GetInt32() == 40 && l.GetProperty("work").GetProperty("destroyed").GetInt32() == 3), "the tick sums the interval's streaming work and its stacked frames");

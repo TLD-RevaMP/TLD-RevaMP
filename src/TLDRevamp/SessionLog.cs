@@ -61,6 +61,9 @@ namespace TLDRevamp
         // Physics steps a frame (catch-up after a long frame): counted from the fixed clock, no hook.
         private static double _fixedTime = -1;
         private static int _fixedFrame = -2, _stepsNow, _steps, _stepsMax, _steps4;
+        // Building spawns (TelemetryHooks times poiGenScript.Spawn): this frame's, and where the interval started.
+        private static long _buildSeen, _buildAtInterval, _buildNow;
+        private static int _buildCountAtInterval;
         // World streaming work over the interval (TelemetryHooks' per-frame counts summed), and how it bunched up.
         private static int _wTerrain, _wRoads, _wScenery, _wBuildings, _wInstantiated, _wDestroyed, _wActivated, _wMaxInstantiated, _wMaxDestroyed, _wStacked;
         /// GC.GetAllocatedBytesForCurrentThread counts here (it returns 0 in the beta's Mono/Boehm runtime).
@@ -171,6 +174,7 @@ namespace TLDRevamp
             var ev = TelemetryHooks.Previous;
             CountSteps();
             CountWork(work);
+            long buildTicks = TelemetryHooks.BuildTicks; _buildNow = buildTicks - _buildSeen; _buildSeen = buildTicks;
             long heap = GC.GetTotalMemory(false); _alloc += Math.Max(0, heap - _heap); _heap = heap;
             int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
             int d0 = g0 - LastGc[0], d1 = g1 - LastGc[1], d2 = g2 - LastGc[2];
@@ -280,6 +284,7 @@ namespace TLDRevamp
         }
         private static void ResetInterval(double now)
         {
+            _buildAtInterval = TelemetryHooks.BuildTicks; _buildCountAtInterval = TelemetryHooks.BuildCount; TelemetryHooks.BuildMaxTicks = 0;
             _wTerrain = _wRoads = _wScenery = _wBuildings = _wInstantiated = _wDestroyed = _wActivated = _wMaxInstantiated = _wMaxDestroyed = _wStacked = 0;
             _steps = _stepsMax = _steps4 = 0;
             Array.Clear(Hist, 0, Hist.Length); _frames = _alloc = 0; _hitches = _dropped = 0; _max = 0; _intervalStart = now;
@@ -314,6 +319,9 @@ namespace TLDRevamp
              .Append(",\"buildings\":").Append(_wBuildings).Append(",\"stackedFrames\":").Append(_wStacked)
              .Append(",\"instantiated\":").Append(_wInstantiated).Append(",\"destroyed\":").Append(_wDestroyed).Append(",\"activated\":").Append(_wActivated)
              .Append(",\"maxInstantiated\":").Append(_wMaxInstantiated).Append(",\"maxDestroyed\":").Append(_wMaxDestroyed).Append('}');
+            b.Append(",\"buildSpawn\":{\"n\":").Append(TelemetryHooks.BuildCount - _buildCountAtInterval)
+             .Append(",\"ms\":").Append(Json.Num((TelemetryHooks.BuildTicks - _buildAtInterval) * 1000.0 / Stopwatch.Frequency, "F2"))
+             .Append(",\"maxMs\":").Append(Json.Num(TelemetryHooks.BuildMaxTicks * 1000.0 / Stopwatch.Frequency, "F2")).Append('}');
             b.Append(",\"physicsAllOwned\":").Append(Net.Entities.TelemetryAllOwnedPhysics ? "true" : "false").Append(",\"physicsSkipped\":").Append(Net.Entities.TelemetryPhysicsSkipped);
             for (int i = 0; i < 3; i++) b.Append(",\"gc").Append(i).Append("\":").Append(IntervalGc[i]);
             b.Append(",\"allocKBps\":").Append(Json.Num(_alloc / 1024.0 / Math.Max(.001, now - _intervalStart)))
@@ -364,6 +372,7 @@ namespace TLDRevamp
                 b.Append(",\"gen\":").Append(GenJson()).Append(",\"genDone\":{\"terrain\":").Append(ev.Terrain).Append(",\"roads\":").Append(ev.Roads)
                     .Append(",\"scenery\":").Append(ev.Scenery).Append(",\"buildings\":").Append(ev.Buildings).Append("},\"speedKmh\":").Append(Json.Num(r.Speed))
                     .Append(",\"physicsSteps\":").Append(_stepsNow);
+                if (_buildNow > 0) b.Append(",\"buildMs\":").Append(Json.Num(_buildNow * 1000.0 / Stopwatch.Frequency, "F2"));
                 var e = breakdown.Extra;
                 b.Append(",\"gpuBound\":").Append(e[FrameBreakdown.GpuBoundIndex] > 0 ? "true" : "false").Append(",\"frame\":{");
                 for (int i = 0; i < FrameBreakdown.GpuBoundIndex; i++) b.Append(i > 0 ? "," : "").Append(TelemetryPrivacy.Str(FrameBreakdown.ExtraNames[i])).Append(':').Append(Json.Num(e[i]));

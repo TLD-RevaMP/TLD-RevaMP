@@ -197,6 +197,8 @@ namespace TLDRevamp
         internal struct Events { internal int Flags, Terrain, Roads, Scenery, Buildings, Instantiated, Destroyed, Activated, Bodies, BodiesDropped, Moved; }
         internal static int SpawnMethods, SpawnSkipped;
         internal static bool Saving;
+        internal static long BuildTicks, BuildMaxTicks;
+        internal static int BuildCount;
         internal static Events Previous => default;
         internal static Events TakeWork() => default;
         internal static void DrainSaves() { }
