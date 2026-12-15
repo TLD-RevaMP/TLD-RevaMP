@@ -8,6 +8,9 @@ signs TEST files for the M0 spike and the unit tests. A key it makes is a test k
   tools/updatesign.py keygen <secret-file>          a new random test key; prints its public key (hex)
   tools/updatesign.py sign <secret-file> <file>     writes <file>.sig (the 64-byte signature, hex)
   tools/updatesign.py verify <public-hex> <file>    checks <file>.sig
+
+The mod catalog is signed the same way: sign <key> packaging/mods.json writes packaging/mods.json.sig, which the game
+reads next to the catalog (ModCatalog.Trust "Signed"); tools/validate_manifest.py --pubkey <hex> checks it.
 """
 import hashlib, os, pathlib, sys
 
