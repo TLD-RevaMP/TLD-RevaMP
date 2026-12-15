@@ -506,12 +506,51 @@ with the multiplayer API.
 The Mods screen is a list like the RevaMP launcher's Mods page, drawn with the game's own menu pieces: tabs **All mods**
 and **Installed**, a search (name, author, description, id, tags), a sort (*Most downloaded*, *Recently updated*,
 *Name*), and one row per mod with its buttons. A mod may carry optional `"tags"` in the catalog (at most six short
-words; the launcher shows them too) and an optional `"icon"`: an https PNG or JPEG of at most 256 KB, shown in the
-row at 95% of its height, at its left edge (cropped to a square, kept a week in `BepInEx/cache/tldrevamp-modicons/`; the
-launcher reads the same field). A mod without one shows its initials on a plain square in a colour from its id. Download counts and dates come from GitHub's release lists of the repositories
+words; the launcher shows them too) and an optional `"icon"`: a PNG or JPEG of at most 256 KB, shown in the row at
+95% of its height, at its left edge (cropped to a square; the launcher reads the same field). A mod without one shows its
+initials on a plain square in a colour from its id; one whose icon is still on its way shows the square plain.
+Clicking a row opens the mod's card (see "Mod pictures" below). Download counts and dates come from GitHub's release lists of the repositories
 the catalog's URLs name (`api.github.com/repos/<owner>/<repo>/releases`), summed over a mod's versions by tag/file;
 each list is kept for an hour in `BepInEx/cache/tldrevamp-modstats/`, and a list that can't be fetched leaves its
 mods without numbers. The required-mods screen shown when joining (below) keeps the tapes.
+
+### Mod pictures
+
+A catalog mod may show what it looks like before it is installed (docs/plans/MOD-MENU-IMAGES.md). Its catalog entry
+may carry, besides `"icon"`:
+
+```json
+"iconSha256": "<sha256 of the icon file>", "iconSize": 41213,
+"screenshots": [ { "url": "https://.../1.jpg", "sha256": "<sha256>", "size": 301877, "caption": "The radio in the dash" } ]
+```
+
+- `screenshots`: at most six, each a PNG or JPEG of at most 1 MB and 2560x1440 pixels (1920x1080 JPEG is best), with
+  its `sha256` and `size` (an entry without them is dropped); `caption` at most 80 characters.
+- `iconSha256` and `iconSize` together: the icon is checked and kept by its hash. Without them it is kept a week by its
+  address and fetched again after that.
+- Addresses are `https` (no query, fragment, user or port) or a path relative to the catalog's own address, so a
+  `file://` test catalog's pictures can sit beside it.
+- The catalog's optional top-level `"imageMirror"` (an https folder ending in `/`) is asked once for `<sha256>` when a
+  picture's own address fails; the hash check means it can serve nothing else.
+- Old RevaMP ignores all of these.
+
+`tools/modimages.py <id> <icon> <screenshot>...` makes them: the icon cut square at 256x256, the screenshots scaled to
+fit 1920x1080 as JPEGs under 1 MB, every picture's metadata (EXIF: camera, place, user name) left out, and the catalog
+lines printed with hashes and sizes. Pictures show the mod itself in the game: no adverts, no other mods' work, and
+nobody makes pictures for another author's mod without them.
+
+In game, clicking a row opens the mod's card: its screenshots (a big picture with the game's arrows, the count and the
+caption, a strip of thumbnails; clicking the picture fills the screen with it; Left/Right page, Esc steps back), the whole
+description, the numbers and the row's main button. A mod without screenshots says "No pictures yet". Rows with
+pictures say how many. Pictures are fetched only when something on screen needs them (icons for the rows, screenshots
+for an open card), two at a time, with plain GETs that carry no id, version or cookie; the image host sees the player's
+address, as for any download. Each is checked against its catalog hash and pixel limits (read from the file's header,
+before any decoder), kept in `BepInEx/cache/tldrevamp-modimages/<sha256>.img` (48 MB at most, least recently used
+first) and never fetched again; a picture that fails isn't asked for again in that game run. Decoding is Unity's
+texture download reading the kept file, off the main thread; icons and thumbnails are scaled down on the GPU, and a
+card holds at most three full pictures. Closing the Mods list frees every picture's texture (the files stay).
+`tools/unit/ModImageCacheTest.csproj` tests the cache and checks; the bridge's `mods view detail=<id> gallery=...` and
+`mods images` drive and count them in game.
 
 Managed installs have **Disable / Enable** and **Remove** controls, including local entries when the catalog is
 offline. A row's state reads **On**, **Off**, **On at next start** or **Off at next start** (with *· update to v…*

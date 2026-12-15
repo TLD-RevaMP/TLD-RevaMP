@@ -93,7 +93,8 @@ mods look before they install them", every piece in the UI language the Mods lis
 
 Plain GETs with Unity's default headers: no query string, cookies, ids, version or catalog position in any image
 request. Image hosts are whatever the reviewed catalog names (GitHub raw, the tldrevamp.com mirror); they see the
-player's IP, as for any download. `docs/TELEMETRY.md` gets a sentence.
+player's IP, as for any download. Written down in docs/MODDING-MULTIPLAYER.md ("Mod pictures"); docs/TELEMETRY.md
+is about what the game records locally, so it is not the place.
 
 ## Where images show
 
@@ -110,8 +111,11 @@ player's IP, as for any download. `docs/TELEMETRY.md` gets a sentence.
 
 ## Big look choice (for Volkan, with in-game shots at 1080p and 1440p)
 
-The detail card's layout: **A** picture left, text right (default) or **B** picture on top, text below. Built as a
-developer switch, shot both ways; the losing layout's code is removed after he picks.
+The card has one layout (picture left, text right, as built): a stacked card (picture on top) leaves no room for the
+description at 1080 lines without a taller card than the screen. The real choice is the list itself:
+**A** (default) rows as today with the icon only; the screenshots are on the card. **B** each row also shows its first
+screenshot beside the text (more to see at a glance; every row fetches a screenshot on first open, and the text gets
+narrower). B is a developer switch (bridge `rowshots=on`) until he picks; the losing option's code goes.
 
 ## Pieces (one commit each, branch feat/mod-menu-images)
 

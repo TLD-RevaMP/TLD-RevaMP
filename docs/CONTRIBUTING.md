@@ -67,7 +67,9 @@ unknown fields ignored). Versions are newest first; URLs must be HTTPS GitHub re
 DLL inside a ZIP; omit it for a bare DLL. `size` is the download size; `sha256` hashes the DLL, not the archive.
 `revamp` is the oldest RevaMP the release works with: an older RevaMP does not offer that release (it offers the
 newest one that fits, or shows `Needs RevaMP <version>`). Optional `tags` (at most six, up to 24 characters each)
-show in the list and are searched.
+show in the list and are searched. Optional pictures (an `icon` and up to six `screenshots`, each with its sha256 and
+size) show on the mod's row and card: make them with `tools/modimages.py`, from the mod itself in the game
+(docs/MODDING-MULTIPLAYER.md, "Mod pictures").
 The catalog is the list of installable releases: the downloaded DLL must match its catalog SHA-256. Publishing a
 new catalog entry makes that release available without a RevaMP update (players read the catalog live from `dev`).
 Players may also take a listed mod's newer GitHub releases before they are in the catalog, with the Unverified switch on

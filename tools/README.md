@@ -574,7 +574,11 @@ synthetic headers; tests also create report zips and corrupt inputs in temporary
   line, case-insensitive, at `$TLD_PRIVACY_DENY`, `$TLD_PUBLISH_DENY` or `~/.config/tld-revamp/publish-deny`.
   The mod browser's parser, URL allowlist, trust/ZIP/size checks and install/update/remove operations also run without
   the game: `dotnet run --project tools/unit/ModCatalogTest.csproj`. It links the production plain C# functions,
-  uses synthetic bytes and temporary folders, and never downloads or loads a mod.
+  uses synthetic bytes and temporary folders, and never downloads or loads a mod. The Mods list's picture cache and checks:
+  `dotnet run --project tools/unit/ModImageCacheTest.csproj`.
+- `tools/modimages.py <mod id> <icon> <screenshot>... [--captions "a|b"] [--base https://.../]`: a mod's pictures for
+  the catalog (icon 256x256 PNG, screenshots fitted to 1920x1080 JPEG under 1 MB, no metadata) and the catalog lines
+  with their hashes and sizes.
 - `tools/tvsound.py [--no-build] [--youtube]`: the TV Browser's sound in one game: a page's tone reaches the TV and the
   TV's source, quieter farther away and gone beyond 20 m, a media file, YouTube, and no sound once the TV is off.
 - `tools/modupdatecheck.py [--no-build]`: the start-up mod update check in one game, against the real catalog on GitHub.
