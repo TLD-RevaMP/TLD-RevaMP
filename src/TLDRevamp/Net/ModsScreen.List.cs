@@ -608,9 +608,9 @@ namespace TLDRevamp.Net
 
             // the picture: 95% of the row's height (asked 2026-11-26), an even margin above, below and left of it
             const float side = height * 0.95f, margin = (height - side) / 2f;
-            // the mod's icon filling that square (cropped,
-            // not squashed); without one, its initials on a flat square in a colour from its id
-            var icon = ModIcons.For(m);
+            // the mod's icon filling that square (cropped, not squashed); without one, its initials on a flat square in a
+            // colour from its id; while its icon is on its way, the square stays plain (no letters flashing before it)
+            var icon = ModImages.Icon(m, out bool iconLoading);
             if (icon != null)
             {
                 var pic = (RectTransform)new GameObject("Icon", typeof(RectTransform), typeof(RawImage)).transform;
@@ -625,7 +625,7 @@ namespace TLDRevamp.Net
                 tile.SetParent(rt, false); TopLeft(tile, margin, margin, side, side);
                 var timg = tile.GetComponent<Image>(); timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
                 var initials = NewText(tile, _paperStyle, 68f, Color.white, TextAlignmentOptions.Center, "Initials");
-                Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
+                Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = iconLoading ? "" : Esc(ModList.Initials(m.Name ?? m.Id));
             }
 
             const float textLeft = height + 26f, textRight = 360f;
@@ -726,7 +726,7 @@ namespace TLDRevamp.Net
         {
             _refreshAt = Time.unscaledTime + 0.25f;
             if (_list == null) return;
-            ModStatsFetch.Begin(false); ModStatsFetch.Poll(); ModIcons.Poll();
+            ModStatsFetch.Begin(false); ModStatsFetch.Poll();
             var sort = _sort != null ? (ModList.Sort)Mathf.Clamp(_sort.value, 0, 2) : ModList.Sort.Downloads;
             // Each row reads its mod's files (installed, enabled, pending): some twenty directory listings a mod, which
             // four times a second could stutter the pause menu in a session (review, 2026-11-20). The rows are read
@@ -734,7 +734,7 @@ namespace TLDRevamp.Net
             // starting or ending, the catalog or the download numbers arriving - or every 2 s for changes made outside
             // the list. The message under the list (the download's progress) stays live.
             string quick = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|')
-                .Append(ModStatsFetch.Version).Append('|').Append(ModIcons.Version).Append('|').Append(ModCatalog.Busy).Append('|').Append(ModCatalog.DownloadingId).Append('|')
+                .Append(ModStatsFetch.Version).Append('|').Append(ModImages.IconVersion).Append('|').Append(ModCatalog.Busy).Append('|').Append(ModCatalog.DownloadingId).Append('|')
                 .Append(ModCatalog.CatalogUnavailable).ToString();
             if (_shown != null && quick == _quick && ReferenceEquals(_quickCatalog, ModCatalog.Current) && Time.unscaledTime < _diskAt)
             { ListMessage(); return; }
@@ -747,7 +747,7 @@ namespace TLDRevamp.Net
             var shown = ModList.View(all, _search != null ? _search.text : "", _installedTab, Has, sort, ModStatsFetch.Stats);
 
             var states = new List<KeyValuePair<ModCatalog.Mod, RowState>>();
-            var key = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|').Append(ModStatsFetch.Version).Append('|').Append(ModIcons.Version).Append('|').Append(ModCatalog.Busy);
+            var key = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|').Append(ModStatsFetch.Version).Append('|').Append(ModImages.IconVersion).Append('|').Append(ModCatalog.Busy);
             foreach (var m in shown)
             {
                 var s = Describe(m, ModList.ForMod(m, ModStatsFetch.Stats));

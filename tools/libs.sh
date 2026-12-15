@@ -9,7 +9,7 @@ for f in Assembly-CSharp com.rlabrecque.steamworks.net Unity.TextMeshPro UnityEn
          UnityEngine.ImageConversionModule UnityEngine.IMGUIModule UnityEngine.InputLegacyModule UnityEngine.JSONSerializeModule \
          UnityEngine.ParticleSystemModule UnityEngine.PhysicsModule UnityEngine.ScreenCaptureModule UnityEngine.TerrainModule \
          UnityEngine.TextRenderingModule UnityEngine.UI UnityEngine.UIModule UnityEngine.VehiclesModule \
-         UnityEngine.VideoModule UnityEngine.UnityWebRequestModule; do
+         UnityEngine.VideoModule UnityEngine.UnityWebRequestModule UnityEngine.UnityWebRequestTextureModule; do
   cp "$M/$f.dll" "$ROOT/lib/"
 done
 # OpenXR runtime support shipped with the game (issue #41). Kept optional here because older supported game copies may
