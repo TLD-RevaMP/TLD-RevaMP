@@ -71,7 +71,10 @@ namespace TLDRevamp.Net
                     Runner();
                 }
             }
-            if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f) { _rejoinChecked = true; Rejoin(); }
+            // the rejoin waits for Steam (under Proton it can still be logging on seconds after the menu is in): a join
+            // tried before that throws, and the set lasts this one start only (2026-12-18: a friend's rejoin failed
+            // unseen, he restarted to get back in and was on his own mods again)
+            if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f && (ReadyToJoin() || Time.timeSinceLevelLoad > RejoinWaitSeconds)) { _rejoinChecked = true; Rejoin(); }
             if (_question != null)
             {
                 // the card's text may shrink further for mod sync's lists; any other question gets the usual floor back
@@ -307,19 +310,51 @@ namespace TLDRevamp.Net
 
         // ------------------------------------------------------------------ the next start: rejoin
 
+        /// TODO(mod sync, UNTESTED in game 2026-12-18): the wait for Steam and the shown rejoin failure below are built and
+        /// unit-tested around (ModSetsTest) but not yet run in a real two-player rejoin. Verify: join a host whose mods
+        /// differ, Quit now, start again: the rejoin connects, or the join error and RejoinFailedLine show.
+        /// How long the rejoin waits for Steam before it tries anyway (and a failure is shown).
+        internal const float RejoinWaitSeconds = 60f;
+
+        /// Steam is up and logged on, and the game's own lobby isn't on: a join can start (Mp.JoinCanStart's checks).
+        static bool ReadyToJoin()
+        {
+            try { return SteamTransport.SteamReady && Steamworks.SteamUser.BLoggedOn() && !MpScreen.GameMultiplayerOn; }
+            catch { return false; }
+        }
+
         static void Rejoin()
         {
+            string host = "the host";
             try
             {
                 if (!ModSets.TakeRejoin(Bep, DateTime.UtcNow, out ulong sid, out string addr)) return;
-                string host = ModSets.HostOf(Bep, ModSets.Active(Bep)) ?? "the host";
-                Plugin.Log.LogInfo("mod sync: rejoining " + host + " with their mods");   // no ids or addresses in the log
+                host = ModSets.HostOf(Bep, ModSets.Active(Bep)) ?? host;
+                Plugin.Log.LogInfo("mod sync: rejoining " + host + " with their mods after " + Time.timeSinceLevelLoad.ToString("F0") + " s");   // no ids or addresses in the log
                 Status = "rejoining";
                 if (sid != 0) { Session.LastJoinSteamId = sid; Session.LastJoinAddress = null; Mp.JoinFriend(sid); }
                 else { Session.LastJoinAddress = addr; Session.LastJoinSteamId = 0; Mp.Join(addr); }
             }
-            catch (Exception e) { Status = "rejoin failed: " + e.Message; Plugin.Log.LogWarning("mod sync: rejoin: " + e.Message); }
+            catch (JoinErrorException je)
+            {
+                // shown like any join that can't start, not only logged: this start still runs the host's mods, so a
+                // join from the Multiplayer screen now gets in; a restart would bring the player's own mods back
+                Status = "rejoin failed: " + je.Error.Code;
+                Plugin.Log.LogWarning("mod sync: rejoin can't start: " + je.Error.Code);
+                MenuLine = RejoinFailedLine(host);
+                Session.Failed(je.Error);
+            }
+            catch (Exception e)
+            {
+                Status = "rejoin failed: " + e.Message;
+                Plugin.Log.LogWarning("mod sync: rejoin: " + e);
+                MenuLine = RejoinFailedLine(host);
+            }
         }
+
+        static string RejoinFailedLine(string host) =>
+            "Playing with " + host + "'s mods for this start, but joining them again didn't start. Join them from Multiplayer now: " +
+            "restarting the game brings your own mods back.";
 
         // ------------------------------------------------------------------ what this game has
 
