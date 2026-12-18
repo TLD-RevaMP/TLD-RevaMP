@@ -80,6 +80,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/MountAnything",
       "versions": [
         {
+          "version": "0.4.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.4.0/MountAnything-0.4.0.zip",
+          "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
+          "sha256": "c5e05b15f1ddc48c57581bb81a830a232a24077f6b4498ac85ec0c0e442ae316",
+          "size": 69101,
+          "revamp": "0.69.3"
+        },
+        {
           "version": "0.3.1",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.3.1/MountAnything-0.3.1.zip",
           "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
