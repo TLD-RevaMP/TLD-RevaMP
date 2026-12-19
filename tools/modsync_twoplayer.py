@@ -126,7 +126,8 @@ try:
             f"status {sync.get('status')!r}, active {sync.get('active')!r}, menu line {sync.get('menuLine')!r}")
     if not joined:
         print("   mp status:", json.dumps(L("mp status"))[:600], "\n   joiner's log:\n" + joiner_log(("mod sync", "join", "MP ", "rror", "Steam")), flush=True)
-    L("mp stop")
+    L("mp stop")   # joined: leaving the host's world goes back to the main menu; the Mods screen is opened there
+    until(lambda: L("get DataFromMenuScript.s.mainmenu").get("value") is True, 90, 2); time.sleep(5)
     L("mods open"); time.sleep(2)
     verdict("1 the Mods screen says whose mods this start runs", "This start runs" in L("mods card").get("question", ""))
     L("mods answer 1"); L.close()
