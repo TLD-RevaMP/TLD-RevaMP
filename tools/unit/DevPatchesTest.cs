@@ -36,6 +36,7 @@ static class DevPatchesTest
         ("Diagnostics/PoiAlignLog.cs", "poiGenScript.AlignPosToRoad", 1, "log"),
         ("Diagnostics/SceneChangeLog.cs", "menuhandler.LoadScene", 1, "log"),
         ("Diagnostics/SlotPartDestroyLog.cs", "tosaveitemscript.OnDestroy", 1, "log"),
+        ("Diagnostics/SnowLab.cs", "fpscontroller.RayStuff", 1, "snowball probe: presses pickup/use once when asked from the bridge"),
         ("Fixes/LoadAudit.cs", "fpscontroller.Update", 1, "load diagnostic"),
         ("Fixes/LoadAudit.cs", "mapSettingScript.Update", 1, "load diagnostic"),
         ("Fixes/LoadAudit.cs", "menuhandler.LoadMap", 1, "load diagnostic"),
