@@ -10,13 +10,14 @@ runs both here). The host's Car01 and the IFA trailer (Bus02UtanfutoFull) 0.7 m 
               one-step speed change with and without the take-out
   F  #21      the joiner alone by 30 objects the host left 400 m behind: what the joiner owns and sends afterwards
   G  snowballs (the probe's retry): the host makes one from snow, the joiner must see it; the joiner a snow wall, the host
+  H  #12's throw, A/B (not in the default run): the joiner hitches by hand with Entities.HitchPlayerGentle off and on
   tools/mpround.py [--only A,B,...]"""
 import sys, time, math, json, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game, mplib
 from roadkit import clear_road, car_ready, until
 
-ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else set("ABCDEFG")
+ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else set("ABCDEFG")   # H: #12's throw A/B
 WAIT = 8.0
 VERDICTS = []
 def verdict(name, ok, detail=""):
@@ -79,6 +80,28 @@ def main():
         stand_j = lambda: L(f"tpground {ball[0] - F[0] * 2 + R[0] * 1.5} {ball[2] - F[1] * 2 + R[1] * 1.5}")
         stand_h = lambda: h(f"tpground {ball[0] + R[0] * 6} {ball[2] + R[1] * 6}")
         stand_j(); time.sleep(4); stand_h(); time.sleep(2)
+
+        if "H" in ONLY:
+            # H: #12's throw, A/B: the joiner hitches by hand with Entities.HitchPlayerGentle off and on, twice each; what its
+            # own body did and what it was inside at each fast frame (`mount deathwatch`, touching = the player's overlaps)
+            rows = []
+            for k, gentle in enumerate((False, True, False, True)):
+                for s in (h, L): s(f"set TLDRevamp.Net.Entities.HitchPlayerGentle {gentle}")
+                stand_j(); time.sleep(3)
+                L("mount deathwatch reset")
+                pick_and_attach(L, tr, f"H{k + 1}")
+                ok, st, t = both(sides, tr, lambda v: v.get("attached") and v.get("car") == car)
+                time.sleep(3); dw = L("mount deathwatch")
+                rows.append((gentle, ok, dw.get("vMax"), dw.get("dvMax")))
+                print(f"  H{k + 1} gentle {gentle}: hitched {ok} in {t:.1f} s; joiner's body top {dw.get('vMax')} m/s, largest change {dw.get('dvMax')} m/s, "
+                      f"deadly frames {dw.get('deadlyFrames')}; gentled {L('get TLDRevamp.Net.Entities.HitchPlayerGentled')['value']}", flush=True)
+                print(f"     push: {dw.get('push')}", flush=True)
+                if ok:
+                    L(f"mount playerunhitch {tr}"); both(sides, tr, lambda v: not v.get("attached")); time.sleep(2)
+            for s in (h, L): s("set TLDRevamp.Net.Entities.HitchPlayerGentle True")
+            off = [r for r in rows if not r[0] and r[1]]; on = [r for r in rows if r[0] and r[1]]
+            verdict("H #12 WITH THE GENTLE PLAYER THE HITCH DOESN'T THROW THE JOINER (top < 4 m/s in every hitch with it on)",
+                    on and all((r[2] or 99) < 4 for r in on), f"on {[(r[2], r[3]) for r in on]}, off {[(r[2], r[3]) for r in off]}")
 
         if ONLY & set("ABCD"):
             # A: the joiner hitches the host's trailer to the host's car

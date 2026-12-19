@@ -46,6 +46,29 @@ namespace TLDRevamp.Net
             finally { TLDRevamp.Net.EntityProxyTools.TestAsPlayer = was; }
             return "{\"uncraft\":" + (off ? "true" : "false") + ",\"attachedNow\":" + (at.attached ? "true" : "false") + ",\"trailerOwner\":" + tr.OwnerId + ",\"trailerProxy\":" + (tr.Proxy ? "true" : "false") + "}";
         }
+        /// What the player's own colliders are inside right now (#12's throw): "root/collider depth m kin|dyn|static", deepest
+        /// first, at most four.
+        private static string Touching(fpscontroller pl)
+        {
+            var hits = new List<KeyValuePair<float, string>>();
+            foreach (var pc in pl.GetComponentsInChildren<Collider>())
+            {
+                if (pc == null || pc.isTrigger || !pc.enabled) continue;
+                foreach (var c in Physics.OverlapSphere(pc.bounds.center, pc.bounds.extents.magnitude + 0.2f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (c == null || c.transform.IsChildOf(pl.transform)) continue;
+                    if (!Physics.ComputePenetration(pc, pc.transform.position, pc.transform.rotation, c, c.transform.position, c.transform.rotation, out _, out float d) || d < 0.005f) continue;
+                    var rb = c.attachedRigidbody;
+                    hits.Add(new KeyValuePair<float, string>(d, c.transform.root.name + "/" + c.name + " " + d.ToString("F2", CultureInfo.InvariantCulture) + (rb == null ? " static" : rb.isKinematic ? " kin" : " dyn")));
+                }
+            }
+            if (hits.Count == 0) return "nothing";
+            hits.Sort((x, y) => y.Key.CompareTo(x.Key));
+            var parts = new List<string>();
+            for (int i = 0; i < hits.Count && i < 4; i++) parts.Add(hits[i].Value);
+            return string.Join("; ", parts);
+        }
+
         private static string PlayerMount(float reach)
         {
             var pl = mainscript.s != null ? mainscript.s.player : null;
@@ -151,7 +174,7 @@ namespace TLDRevamp.Net
                     }
                 }
                 // on foot and fast: what moved the player — the nearest car copy's own step speed vs its state speed
-                if (DeathWatchOn && !__instance.Bsitting && __instance.RB.velocity.magnitude > 6f && DeathPush.Length < 1500)
+                if (DeathWatchOn && !__instance.Bsitting && __instance.RB.velocity.magnitude > 6f && DeathPush.Length < 3000)
                 {
                     var pp = __instance.transform.position; Ent nc = null; float nd = 8f;
                     foreach (var e in ObservedEntities.Values)
@@ -162,7 +185,8 @@ namespace TLDRevamp.Net
                     }
                     DeathPush += "[f" + Time.frameCount + " v " + __instance.RB.velocity.magnitude.ToString("F1") + " last " + __instance.lastVelocity.ToString("F1") +
                         (nc != null ? " copy " + nc.Root.name + " " + nd.ToString("F1") + " m step " + nc.StepSpeed.ToString("F1") + " state " + nc.LastVel.magnitude.ToString("F1") +
-                                      (nc.StepExtrap ? " extrap" : "") + (nc.Physical ? " physical" : "") : " no car copy within 8 m") + "] ";
+                                      (nc.StepExtrap ? " extrap" : "") + (nc.Physical ? " physical" : "") : " no car copy within 8 m") +
+                        " depen " + __instance.RB.maxDepenetrationVelocity.ToString("F1", CultureInfo.InvariantCulture) + " touching " + Touching(__instance) + "] ";
                 }
                 if (dv <= __instance.deathVelocityChange) return;
                 DeathFrames++;
