@@ -42,7 +42,10 @@ namespace TLDRevamp.Net
         {
             if (_busy) return;
             _host = host; HostName = string.IsNullOrEmpty(hostName) ? "the host" : hostName; _steam = steamId; _address = address;
-            if (!ModCatalog.Busy) ModCatalog.Refresh();   // a host may use a release just added to the live catalog
+            // a host may use a release just added to the live catalog. In the background: a fetch for the Mods screen is
+            // cancelled while that screen is closed, as it is here, and a game that had no catalog yet labelled every mod
+            // "Not available" (2026-12-19, two Steam accounts; the bench's own runs had always fetched one first)
+            if (!ModCatalog.Busy) ModCatalog.Refresh(true);
             _showWhenReady = true; Status = "reading the mod list";
         }
 
@@ -105,6 +108,7 @@ namespace TLDRevamp.Net
             for (int i = 0; i < p.Rows.Count && i < shown; i++) { var r = p.Rows[i]; lines.Add(ModSync.Words.Row(r) + "   " + ModSync.Words.Size(r.Bytes) + "   " + ModSync.Words.LabelText(r.Mod)); }
             if (p.Rows.Count > shown) lines.Add("and " + (p.Rows.Count - shown) + " more");
             lines.Add("");
+            if (!CatalogTrusted) lines.Add(ModSync.Words.CatalogUnread);   // offline: "Not available" isn't the host's doing
             if (_hand.Count > 0) lines.Add(ModSync.Words.Unavailable(_hand, HostName));
             long bytes = 0; foreach (var r in fetch) bytes += r.Bytes;
             if (bytes > ModSync.MaxJoinBytes) { lines.Add(ModSync.Words.TooBig(bytes)); Status = "too big"; Say(string.Join("\n", lines), ("OK", Grey, null)); return; }
