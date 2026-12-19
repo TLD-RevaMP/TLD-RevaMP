@@ -256,6 +256,9 @@ static class ModSyncTest
         Check("host log names the files by path", ModSync.Words.HostLog(host.Mods[2]).Contains("BepInEx/plugins/Hand/Hand.dll") && ModSync.Words.HostLog(host.Mods[2]).Contains("Hand Mod 2.0"));
         Check("host chat names the files", ModSync.Words.HostChat("Client 2", new List<string> { "Hand.dll" }) == "Client 2 needs a file you installed by hand: Hand.dll. Send it to Client 2.");
         Check("refused for mods inside the player's own world: the question is on the main menu", ModSync.Words.InWorld.Contains("main menu") && ModSync.Words.InWorld.Split(' ').Length <= 12);
+        Check("rejoin: a friend join goes back by Steam id, never by an address too", ModSync.RejoinTarget(76561198000000001UL, "a") == (76561198000000001UL, (string)null));
+        Check("rejoin: a join by address goes back to that address", ModSync.RejoinTarget(0, "host.example:27070") == (0UL, "host.example:27070"));
+        Check("rejoin: nothing known, nothing to rejoin", ModSync.RejoinTarget(0, "") == (0UL, (string)null) && ModSync.RejoinTarget(0, null).Address == null);
         Check("menu: a fetch running waits", ModSync.MenuStep(true, false, false) == ModSync.Step.Wait && ModSync.MenuStep(true, true, true) == ModSync.Step.Wait);
         Check("menu: no catalog, not read again yet: read it once more", ModSync.MenuStep(false, false, false) == ModSync.Step.Refetch);
         Check("menu: no catalog after the second read: ask (the card says the list couldn't be read)", ModSync.MenuStep(false, false, true) == ModSync.Step.Ask);

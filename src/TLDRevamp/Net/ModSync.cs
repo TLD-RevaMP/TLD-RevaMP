@@ -374,6 +374,10 @@ namespace TLDRevamp.Net
         /// still runs (the main-menu flag is set before the menu scene replaces the world: a card asked there went with
         /// the world, 2026-12-19); read the catalog once more when there is none (the fetch the refusal started ended
         /// with the world it began in); or ask.
+        /// Where the rejoin after the restart goes: the refused join's own target (its host's Steam id, else its address).
+        public static (ulong SteamId, string Address) RejoinTarget(ulong hostSteamId, string joinAddress) =>
+            hostSteamId != 0 ? (hostSteamId, (string)null) : (0UL, string.IsNullOrEmpty(joinAddress) ? null : joinAddress);
+
         public enum Step { Wait, Refetch, Ask }
         public static Step MenuStep(bool fetching, bool haveCatalog, bool refetched, bool worldMenu = false) =>
             fetching || worldMenu ? Step.Wait : !haveCatalog && !refetched ? Step.Refetch : Step.Ask;

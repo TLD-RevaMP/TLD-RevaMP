@@ -350,7 +350,10 @@ namespace TLDRevamp.Net
                 // the host's mods differ: mod sync's one question takes over from the error screen. It asks on the main
                 // menu (the Multiplayer screen makes room for it); joined from inside the player's own world, the error
                 // says so and the question waits for the menu (2026-12-19, two Steam accounts: nothing was shown at all)
-                ModSyncPrompt.Show(needed, needed.Host, Session.LastJoinSteamId, Session.LastJoinAddress);
+                // the rejoin after the restart goes where this join went: the client's own target, whatever started it
+                // (LastJoin* is the Multiplayer screen's Join button only: another join wrote no rejoin, 2026-12-19)
+                var to = ModSync.RejoinTarget(c.HostSteamId, c.JoinAddress);
+                ModSyncPrompt.Show(needed, needed.Host, to.SteamId, to.Address);
                 if (onMenu || inHostWorld) MpScreen.Close();
                 else
                 {

@@ -114,7 +114,9 @@ try:
         verdict("1 the refusal is the prompt: one row, Official RevaMP", p and len(p["rows"]) == 1 and p["rows"][0]["label"] == "Official RevaMP", str((p or {}).get("rows")))
         L("mods sync download")
         r = until(lambda: (lambda x: x if x["status"].startswith(("ready", "failed")) else None)(L("mods sync")), 180)
-        verdict("1 downloaded, set pended, rejoin marked", r and r["status"].startswith("ready") and r["pending"].startswith("s-"), (r or {}).get("status"))
+        marked = (pathlib.Path(tldenv.second_copy()["TLD_DIR"]) / "BepInEx/revamp-mods/rejoin.txt").exists() if tldenv.SECOND_LOCAL else True
+        verdict("1 downloaded, set pended, rejoin marked", r and r["status"].startswith("ready") and r["pending"].startswith("s-") and marked,
+                f"{(r or {}).get('status')}, rejoin marker {'there' if marked else 'MISSING'}")
     L.close()
     restart_joiner()                                   # the player's own restart after "Quit now"
     L = Agent()
@@ -145,8 +147,9 @@ try:
         p = until(lambda: (lambda x: x if x.get("open") else None)(L("mods sync")), 90)
         q = (p or {}).get("question", "")
         verdict("2 the hand file is named with its folder and fingerprint", "FeaturesMod.dll (" in q and "BepInEx/TLDLoaderMods/" in q and "send you the file" in q, q[:300])
-        log = (BEP / "LogOutput.log").read_text(errors="replace")
-        verdict("2 the host's log names the file by path", "BepInEx/TLDLoaderMods/FeaturesMod.dll" in log)
+        # the host's log is written to disk in its own time: wait for the line rather than read it once
+        named = until(lambda: "BepInEx/TLDLoaderMods/FeaturesMod.dll" in (BEP / "LogOutput.log").read_text(errors="replace"), 30)
+        verdict("2 the host's log names the file by path", named)
         L("mods sync cancel")
 
         # ------------------------------------------------------------ 3: a third-party mirror (only with --mirror)
