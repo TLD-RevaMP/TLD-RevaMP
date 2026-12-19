@@ -576,6 +576,23 @@
           "caption": "The front lid opens, and comes off: the frunk under it holds cargo"
         }
       ]
+    },
+    {
+      "id": "tldrevamp.roadkill",
+      "name": "Roadkill",
+      "author": "Normal99",
+      "description": "Blood when a car runs something over: on the car where it hit, on the body and as a stain on the road. Washable, saved with the world, and shared in multiplayer (the body's own blood stays on the machine that hit it).",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Roadkill",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadkill-v0.2.0/Roadkill-0.2.0.zip",
+          "file": "BepInEx/plugins/Roadkill/Roadkill.dll",
+          "sha256": "b6ae26e5f33247aaf562f706d79c182378b9da2d4acdf0dcd6efba6365fd98c5",
+          "size": 29042,
+          "revamp": "0.69.5"
+        }
+      ]
     }
   ]
 }
