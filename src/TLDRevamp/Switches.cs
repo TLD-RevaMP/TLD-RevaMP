@@ -77,6 +77,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.FallRescue.FallingNotBelow", Kind.Test, "false: a body falling under it counts as something to land on (before 2026-11-29)."),
             ("TLDRevamp.Fixes.FallRescue.UnderM", Kind.OptIn, "Other values tune under m for FallRescue."),
             ("TLDRevamp.Fixes.FarItemLookup.BudgetMs", Kind.Test, "Other values tune budget ms for FarItemLookup."),
+            ("TLDRevamp.Fixes.CrashJolt.Enabled", Kind.Test, "false: a car's crash damage counts every one-frame speed change, also a body pushed out of it with no impact (before 2026-12-19)."),
             ("TLDRevamp.Fixes.FarItemLookup.Spread", Kind.Config, "false: disables spread in FarItemLookup."),
             ("TLDRevamp.Fixes.FarItemLookup.SpreadMultiplayer", Kind.Test, "true: enables spread multiplayer in FarItemLookup."),
             ("TLDRevamp.Fixes.FarItemLookup.Verify", Kind.Test, "true: runs the FarItemLookup verification/comparison path in addition to normal work."),

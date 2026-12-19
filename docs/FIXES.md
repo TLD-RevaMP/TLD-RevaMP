@@ -24,6 +24,8 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | --- | --- |
 | [BlankPlates](../src/TLDRevamp/Fixes/GameBugs/BlankPlates.cs) | Licence plates saved before they rolled a number loaded with no text for good |
 | [CarTieDown](../src/TLDRevamp/Fixes/GameBugs/CarTieDown.cs) | A car carried on a transporter or trailer fell off when the carrier tipped |
+| [CrashJolt](../src/TLDRevamp/Fixes/GameBugs/CrashJolt.cs) | A body pushed out of a car (a corpse loaded into it) counted as a crash: parts off, the driver dead with no impact |
+| [CrashJoltRules](../src/TLDRevamp/Fixes/GameBugs/CrashJoltRules.cs) | Its rule, without Unity, for the unit test |
 | [DetachUnattached](../src/TLDRevamp/Fixes/GameBugs/DetachUnattached.cs) | Taking off a rigid mount that was never put on threw (finished food, mount mods) |
 | [EmptyTankLoad](../src/TLDRevamp/Fixes/GameBugs/EmptyTankLoad.cs) | An emptied container came back full after streaming in or reloading |
 | [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up |
