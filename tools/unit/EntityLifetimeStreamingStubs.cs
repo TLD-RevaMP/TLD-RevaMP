@@ -8,7 +8,7 @@ using UnityEngine;
 public partial class attachablescript { public void FallOFf() { } }
 public partial class save_attachable { public uint id; }
 public class cheatedStuff : Component { public void Delete() { } }
-public partial class tosaveitemscript { public object useThisForDistance; public void FStart() { } }
+public partial class tosaveitemscript { public object useThisForDistance; public void FStart() { } public void FStart(uint _key) { } }
 public partial class fpscontroller { public void usePickedUpStuff() { } }
 public partial class PoseInterpolator { public double Hold, Target; public double OwnTarget(double now) => Target; }
 public partial class mountStuff { public List<tosaveitemscript> storedcars = new List<tosaveitemscript>(); }
@@ -43,6 +43,8 @@ namespace LifetimeStreamingFakes
         internal Data data = new Data();
         internal Dictionary<uint, tosaveitemscript> items = new Dictionary<uint, tosaveitemscript>();
         internal static bool IndexOfID(List<int> rows, uint id, out int index) { index = rows.IndexOf((int)id); return index >= 0; }
+        internal uint NextKey = 500;
+        internal uint GetNewKey() => NextKey++;
     }
     internal sealed class Menu
     {

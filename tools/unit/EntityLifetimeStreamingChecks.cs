@@ -75,6 +75,16 @@ static partial class EntitySplitTest
         LK.LifetimeInSession = false; ActionStart(player); New(item, false); ActionEnd(player); Row("action-outside-session", Made()); LK.LifetimeInSession = true;
         ActionStart(player); var bad = new tosaveitemscript { Go = new GameObject { Destroyed = true }, started = true }; New(bad, false); ActionEnd(player); Row("action-no-share-count", Made());
         item.started = false; object[] startedArgs = { item, true }; LifetimeHook("NewItemInAction", "Prefix", startedArgs); Row("new-item-prefix-state", startedArgs[1]);
+        // a snowball (RayStuff: GetNewKey, then InitAfterSpawn -> FStart(key)): a key handed out in the action is a new item
+        void NewKey(uint key) => LifetimeHook("NewKeyInAction", "Postfix", key);
+        void Keyed(tosaveitemscript it, uint key, bool started) => LifetimeHook("NewKeyedItemInAction", "Postfix", it, key, started);
+        var snowball = new tosaveitemscript { started = true };
+        ActionStart(player); NewKey(501); Keyed(snowball, 501, false); Row("snowball-queued", Made()); ActionEnd(player); Row("snowball-shared", Made());
+        var streamed = new tosaveitemscript { started = true };
+        ActionStart(player); NewKey(502); Keyed(streamed, 777, false); ActionEnd(player); Row("old-key-start-not-shared", Made());
+        ActionStart(player); Keyed(streamed, 502, false); ActionEnd(player); Row("keys-end-with-their-action", Made());
+        NewKey(503); ActionStart(player); Keyed(snowball, 503, false); ActionEnd(player); Row("key-outside-action-ignored", Made());
+        ActionStart(player); NewKey(504); Keyed(snowball, 504, true); ActionEnd(player); Row("already-started-not-queued", Made());
 
         foreach (int idx in new[] { 0, 127, 128, 16384, int.MaxValue })
         { var writer = new NetWriter(); writer.U8(99); EntityLifetimeStreaming.WriteMemberGone(writer, 0x12345678, idx); Row("member-gone-" + idx, Convert.ToHexString(writer.Buf.AsSpan(0, writer.Len))); }
