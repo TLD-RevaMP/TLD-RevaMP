@@ -20,7 +20,7 @@ namespace TLDRevamp.Fixes
         private class Row
         {
             public tosaveitemscript It; public string Name; public uint Save; public float Seen, FreeAt = -1, StoredAt = -1, UnstoredAt = -1, MaxAt = -1, HoldMaxAt = -1;
-            public bool FrozenAtSeen, WasStored, Parented, Wheel; public float Gap0 = -1; public string Under0 = ""; public Vector3d P0; public Transform Anchor; public string AnchorName = ""; public Vector3 Rel0;
+            public bool FrozenAtSeen, WasStored, Parented, Wheel; public float Gap0 = -1, GapFree = -1; public string Under0 = "", UnderFree = ""; public Vector3d P0; public Transform Anchor; public string AnchorName = ""; public Vector3 Rel0;
             public float Max, HoldMax, TopV, FreeDuringHold = -1, EarlyAt = -1, RefrozeAt = -1, EarlyFreeS; public int FreeFramesDuringHold, Early;
         }
         private static readonly List<Row> _rows = new List<Row>();
@@ -37,6 +37,11 @@ namespace TLDRevamp.Fixes
         private static int _frame = -1;
         private static bool _wasHolding;
         private static readonly RaycastHit[] _hits = new RaycastHit[16];
+        // the world's origin shift (mainscript.visszarakva) moves every transform and the offset in steps that the frame
+        // can see apart: world-frame distances are not counted for a couple of frames after it changes
+        private static Vector3d _origin;
+        private static int _shiftQuiet;
+        public static long OriginShifts;
 
         [HarmonyPostfix]
         private static void Postfix()
@@ -53,6 +58,12 @@ namespace TLDRevamp.Fixes
             float t = now - _t0;
             if (t > WatchS) return;
             bool holding = LoadFreeze.Holding;
+            if (mainscript.s != null)
+            {
+                var o = mainscript.s.visszarakva;
+                if ((o - _origin).magnitude > 0.01) { _origin = o; _shiftQuiet = 3; OriginShifts++; }
+                else if (_shiftQuiet > 0) _shiftQuiet--;
+            }
             if (_wasHolding && !holding && _releaseAt < 0) _releaseAt = t;
             _wasHolding |= holding;
             foreach (var kv in savedatascript.s.items)
@@ -71,11 +82,12 @@ namespace TLDRevamp.Fixes
                 if (!stored && r.WasStored && r.UnstoredAt < 0) r.UnstoredAt = t;
                 r.WasStored |= stored;
                 bool free = rb != null && !rb.isKinematic && !stored && it.transform.parent == null && !(it.P != null && (it.P.pickedUp || it.P.inRightHand));
-                if (free && r.FreeAt < 0) r.FreeAt = t;
+                if (free && r.FreeAt < 0) { r.FreeAt = t; GapAt(r); }
                 if (r.Early > 0 && r.RefrozeAt < 0 && !free) { r.RefrozeAt = t; }
                 if (free && (holding || _releaseAt < 0)) { r.FreeFramesDuringHold++; if (r.FreeDuringHold < 0) r.FreeDuringHold = t; }
                 if (free) { float v = rb.velocity.magnitude; if (v > r.TopV) r.TopV = v; }
                 if (r.Anchor == null && r.FreeAt < 0 && t - r.Seen < 10f && !r.Parented) FindAnchor(r);   // what it rests on may come later
+                if (_shiftQuiet > 0 && r.Anchor == null) continue;
                 float d = Moved(r);
                 if (d > r.Max) { r.Max = d; r.MaxAt = t; }
                 if ((holding || _releaseAt < 0) && d > r.HoldMax) { r.HoldMax = d; r.HoldMaxAt = t; }
@@ -146,6 +158,21 @@ namespace TLDRevamp.Fixes
             if (r.Gap0 < 0) { r.Gap0 = under != null ? best - 0.3f : 99f; r.Under0 = under != null ? under.name.Replace("(Clone)", "") : "nothing within 3 m"; }
             // only what can move carries it in its frame: a car, a basket, a box (a building or the terrain: the world)
             if (under != null && (under.GetComponentInChildren<Rigidbody>() != null || under.GetComponent<tosaveitemscript>() != null)) SetAnchor(r, under);
+        }
+
+        /// How far what it rests on is under the item's lowest collider when it is let go (99: nothing within 3 m).
+        private static readonly List<Collider> _cols = new List<Collider>();
+        private static void GapAt(Row r)
+        {
+            var it = r.It; var root = it.transform.root;
+            _cols.Clear(); it.GetComponentsInChildren(false, _cols);
+            float bottom = float.MaxValue; foreach (var c in _cols) if (c != null && c.enabled && !c.isTrigger) bottom = Mathf.Min(bottom, c.bounds.min.y);
+            if (bottom == float.MaxValue) bottom = it.transform.position.y;
+            var from = it.transform.position; from.y = bottom + 0.3f;
+            int n = Physics.RaycastNonAlloc(from, Vector3.down, _hits, 3.3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue; Transform under = null;
+            for (int i = 0; i < n; i++) { var c = _hits[i].collider; if (c == null || c.transform.root == root) continue; if (_hits[i].distance < best) { best = _hits[i].distance; under = c.transform.root; } }
+            r.GapFree = under != null ? best - 0.3f : 99f; r.UnderFree = under != null ? under.name.Replace("(Clone)", "") : "";
         }
 
         private static void SetAnchor(Row r, Transform a)
@@ -247,7 +274,7 @@ namespace TLDRevamp.Fixes
                 .Append(",\"seenFree\":").Append(seenFree).Append(",\"freeDuringHold\":").Append(freeInHold)
                 .Append(",\"moved1cm\":").Append(moved1).Append(",\"moved5cm\":").Append(moved5).Append(",\"moved20cm\":").Append(moved20).Append(",\"moved1m\":").Append(moved100)
                 .Append(",\"movedDuringHold1cm\":").Append(holdMoved1).Append(",\"worst\":").Append(worst.ToString("F3", ic)).Append(",\"worstDuringHold\":").Append(worstHold.ToString("F3", ic))
-                .Append(",\"earlyUnfreezes\":").Append(EarlyUnfreezes)
+                .Append(",\"earlyUnfreezes\":").Append(EarlyUnfreezes).Append(",\"originShifts\":").Append(OriginShifts)
                 .Append(",\"frames\":{\"map\":").Append(_fMap).Append(",\"firstRun\":").Append(_fFirstRun).Append(",\"player\":").Append(_fPlayer).Append(",\"hold\":").Append(_fHold).Append(",\"firstEarly\":").Append(_fFirstEarly)
                 .Append(",\"tFirstRun\":").Append((_tFirstRun - _tMap).ToString("F2", ic)).Append(",\"tPlayer\":").Append((_tPlayer - _tMap).ToString("F2", ic)).Append(",\"tHold\":").Append((_tHold - _tMap).ToString("F2", ic)).Append("}").Append(",\"stored\":").Append(stored).Append(",\"storedLate\":").Append(storedLate).Append(",\"rows\":[");
             var list = new List<Row>(_rows); list.Sort((a, b) => b.Max.CompareTo(a.Max));
@@ -265,7 +292,7 @@ namespace TLDRevamp.Fixes
                   .Append(",\"max\":").Append(r.Max.ToString("F3", ic)).Append(",\"maxAt\":").Append(r.MaxAt.ToString("F2", ic))
                   .Append(",\"holdMax\":").Append(r.HoldMax.ToString("F3", ic)).Append(",\"now\":").Append(Moved(r).ToString("F3", ic)).Append(",\"topV\":").Append(r.TopV.ToString("F2", ic))
                   .Append(",\"anchor\":").Append(Json.Str(r.Anchor != null ? r.AnchorName : r.AnchorName.Length > 0 ? r.AnchorName + " (gone)" : "world"))
-                  .Append(",\"early\":").Append(r.Early).Append(",\"earlyAt\":").Append(r.EarlyAt.ToString("F2", ic)).Append(",\"refrozeAt\":").Append(r.RefrozeAt.ToString("F2", ic)).Append(",\"gap0\":").Append(r.Gap0.ToString("F2", ic)).Append(",\"under0\":").Append(Json.Str(r.Under0))
+                  .Append(",\"early\":").Append(r.Early).Append(",\"earlyAt\":").Append(r.EarlyAt.ToString("F2", ic)).Append(",\"refrozeAt\":").Append(r.RefrozeAt.ToString("F2", ic)).Append(",\"gap0\":").Append(r.Gap0.ToString("F2", ic)).Append(",\"gapFree\":").Append(r.GapFree.ToString("F2", ic)).Append(",\"underFree\":").Append(Json.Str(r.UnderFree)).Append(",\"under0\":").Append(Json.Str(r.Under0))
                   .Append(",\"p0\":[").Append(r.P0.x.ToString("F2", ic)).Append(',').Append(r.P0.y.ToString("F2", ic)).Append(',').Append(r.P0.z.ToString("F2", ic)).Append("]")
                   .Append(",\"wheel\":").Append(r.Wheel ? "true" : "false").Append(",\"parented\":").Append(r.Parented ? "true" : "false")
                   .Append(",\"pos\":[").Append(g.x.ToString("F2", ic)).Append(',').Append(g.y.ToString("F2", ic)).Append(',').Append(g.z.ToString("F2", ic)).Append("]}");
