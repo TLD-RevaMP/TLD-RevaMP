@@ -548,6 +548,34 @@
           "size": 38466
         }
       ]
+    },
+    {
+      "id": "anonymoustld.lamborghinifixes",
+      "name": "Car 11 Fix",
+      "author": "YujiroX2 and Normal99",
+      "description": "Finishes the beta's unfinished Car 11, the wedge-shaped mid-engine supercar: it turns up in the world like any car, with collision that follows its shape, storage and a frunk, a front lid and gauges that come off, doors with working glass, and multiplayer.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Car11Fix",
+      "versions": [
+        {
+          "version": "0.3.0",
+          "revamp": "0.69.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/car11fix-v0.3.0/Car11Fix-0.3.0.zip",
+          "file": "BepInEx/plugins/Car11Fix/Car11Fix.dll",
+          "sha256": "0675432c621289a932bab37bfbce9780a575dad20bad4923605fbf28c6aab952",
+          "size": 59411
+        }
+      ],
+      "icon": "anonymoustld.lamborghinifixes/icon.png",
+      "iconSha256": "23a9230058987c987d3bd9789dbc5c707976f4bb79cf1eec6a6e118a8515a3bd",
+      "iconSize": 78555,
+      "screenshots": [
+        {
+          "url": "anonymoustld.lamborghinifixes/1.jpg",
+          "sha256": "268248fc984d5898bed1614177615072180179978fc7356cb38644dd8e223cca",
+          "size": 196143,
+          "caption": "The front lid opens, and comes off: the frunk under it holds cargo"
+        }
+      ]
     }
   ]
 }
