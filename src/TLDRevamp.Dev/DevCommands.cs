@@ -12,6 +12,7 @@ namespace TLDRevamp
     {
         internal static void Install()
         {
+            PartGrab.Install();
             DebugBridge.Register("mp recsize", arg => EntityCommands.Run("mp recsize", arg));
             DebugBridge.Register("mp copies", arg => EntityCommands.Run("mp copies", arg));
             DebugBridge.Register("mp sitobj", arg => EntityCommands.Run("mp sitobj", arg));
