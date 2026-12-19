@@ -48,7 +48,7 @@ def spawn_trailer(s, ifa, x, z, yaw):
     return min(new, key=lambda e: math.dist((e["pos"][0], e["pos"][2]), (x, z)))["net"] if new else None
 
 def pick_and_attach(side, tr, tag):
-    side(f"mount pickgrip {tr} stand"); time.sleep(1.5)
+    side(f"mount pickgrip {tr} side"); time.sleep(1.5)   # beside the drawbar: `stand` is inside the car when the drawbar is short of the ball
     print(f"  [{tag}] picks up the drawbar:", side(f"mount pickgrip {tr}"), flush=True); time.sleep(1.5)
     print(f"  [{tag}] presses attach:", side("mount playermount 3"), flush=True)
 
@@ -87,9 +87,13 @@ def main():
             rows = []
             for k, gentle in enumerate((False, True, False, True)):
                 for s in (h, L): s(f"set TLDRevamp.Net.Entities.HitchPlayerGentle {gentle}")
-                stand_j(); time.sleep(3)
+                # beside the drawbar, off the car, facing it (`mount pickgrip stand` puts the player 0.8 m past the drawbar toward the
+                # car: inside its rear bumper when the drawbar is 0.7 m short of the ball, and the game pushed it out at
+                # 10 m/s: the run-1 "throw"); settled before the watch starts, so only the hitch itself is measured
+                L(f"mount pickgrip {tr} side"); time.sleep(3)
                 L("mount deathwatch reset")
-                pick_and_attach(L, tr, f"H{k + 1}")
+                print(f"  [H{k + 1}] picks up the drawbar:", L(f"mount pickgrip {tr}"), flush=True); time.sleep(1.5)
+                print(f"  [H{k + 1}] presses attach:", L("mount playermount 3"), flush=True)
                 ok, st, t = both(sides, tr, lambda v: v.get("attached") and v.get("car") == car)
                 time.sleep(3); dw = L("mount deathwatch")
                 rows.append((gentle, ok, dw.get("vMax"), dw.get("dvMax")))

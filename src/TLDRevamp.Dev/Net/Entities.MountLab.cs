@@ -496,10 +496,13 @@ namespace TLDRevamp.Net
                 var grip = tr != null && tr.attachable != null ? tr.attachable.GetComponent<pickupable>() : null;
                 if (pl == null || grip == null) return "{\"error\":\"no player or drawbar\"}";
                 var gp = grip.transform.position;
-                if (a.Length > 2 && a[2] == "stand")
+                if (a.Length > 2 && (a[2] == "stand" || a[2] == "side"))
                 {
                     var away = gp - tr.transform.position; away.y = 0f;
                     away = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.forward;
+                    // side: 1 m off the drawbar square to the trailer's axis (stand's 0.8 m on toward the car is inside a
+                    // car's rear bumper when the drawbar is short of the ball: the game then pushes the player out at 10 m/s)
+                    if (a[2] == "side") away = Vector3.Cross(Vector3.up, away).normalized * 1.25f;
                     pl.Teleport(new Vector3(gp.x, gp.y + 0.1f, gp.z) + away * 0.8f);
                     pl.BodyRot.rotation = Quaternion.LookRotation(-away);
                     return "{\"standing\":true}";
