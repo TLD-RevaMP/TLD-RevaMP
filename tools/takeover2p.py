@@ -78,10 +78,12 @@ def takeover(h, L, rows):
             h(f"spawncar {car_id} 0 {ux:.2f} {uy:.2f} {uz:.2f} 90")
             time.sleep(5)
             if not cap: h("jolt depen 10")
-            sp = h(f"jolt {corpse_id} seat 1 keep")
+            sp = h(f"jolt {corpse_id} seat 1 keep shared")
             time.sleep(10)   # the corpse settles on the host; its copy reaches the joiner
             if k == 1: print("corpse spawned on the host:", sp, flush=True)
             if not cap: L("jolt depen 10")
+            seen = [(e["net"], e["owner"], e["proxy"]) for e in L("mp entities")["entities"] if "agdol" in e.get("name", "").lower()]
+            if k == 1: print("joiner's corpse entities:", seen, flush=True)
             ins = L("jolt inside")
             w = L("jolt watch 10")
             sat = None

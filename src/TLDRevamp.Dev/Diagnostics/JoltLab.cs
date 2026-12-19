@@ -41,7 +41,7 @@ namespace TLDRevamp.Diagnostics
             if (a[0] == "drop") return Drop(a.Length > 1 ? float.Parse(a[1], System.Globalization.CultureInfo.InvariantCulture) : 15f);
             bool named = a.Length >= 2 && (a[1] == "seat" || a[1] == "dash" || a[1] == "com");
             if (a.Length < 2 || (!named && a.Length < 4))
-                return "{\"error\":\"jolt <item id> <x> <y> <z>|seat [i]|dash [m]|com [kin] [joint] [keep] | jolt drop <m> | jolt watch [s] | jolt inside | jolt result\"}";
+                return "{\"error\":\"jolt <item id> <x> <y> <z>|seat [i]|dash [m]|com [kin] [joint] [keep] [shared] | jolt drop <m> | jolt watch [s] | jolt inside | jolt result\"}";
             int id = int.Parse(a[0]);
             var ci = System.Globalization.CultureInfo.InvariantCulture;
             var local = !named ? new Vector3(float.Parse(a[1], ci), float.Parse(a[2], ci), float.Parse(a[3], ci)) : Vector3.zero;
@@ -78,8 +78,20 @@ namespace TLDRevamp.Diagnostics
                 at = car.IgnitionHandPos.position + car.transform.forward * m;
             }
             else if (a[1] == "com") at = car.RB.worldCenterOfMass;   // the middle of the car's body
-            var go = Object.Instantiate(prefab, at, car.transform.rotation);
-            savedatascript.s.InitAfterSpawn(go, savedatascript.s.GetNewKey());
+            // shared: through the game's own spawn (mainscript.Spawn, as the dev menu spawns), which multiplayer shares like
+            // any spawned item, so a second player gets a copy of it; otherwise instantiated here, on this machine only
+            GameObject go;
+            if (System.Array.IndexOf(a, "shared") > 0)
+            {
+                go = mainscript.s.Spawn(prefab, Color.white, 0, -1, false);
+                if (go == null) return "{\"error\":\"spawn failed\"}";
+                go.transform.SetPositionAndRotation(at, car.transform.rotation);
+            }
+            else
+            {
+                go = Object.Instantiate(prefab, at, car.transform.rotation);
+                savedatascript.s.InitAfterSpawn(go, savedatascript.s.GetNewKey());
+            }
             // flags after the point: kin = the item kinematic (a frozen/physlocked item, a kinematic copy: infinitely heavy to the
             // car), joint = the item fixed to the car by a joint while inside it (glued or linked: the joint and the contact fight)
             bool kin = System.Array.IndexOf(a, "kin") > 0, joint = System.Array.IndexOf(a, "joint") > 0;

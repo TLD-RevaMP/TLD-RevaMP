@@ -13,7 +13,7 @@ namespace TLDRevamp.Diagnostics
     {
         private static int _armed;   // 0 none, 1 pickup, 2 use
         private static Quaternion _camRot;
-        private static bool _turned;
+        private static bool _turned, _crsr;
         public static string Last = "{\"state\":\"none\"}";
 
         public static string Command(string arg)
@@ -58,23 +58,28 @@ namespace TLDRevamp.Diagnostics
             private static void Pre(fpscontroller __instance)
             {
                 if (_armed == 0 || __instance != (mainscript.s != null ? mainscript.s.player : null) || __instance.Cam == null || __instance.input == null) return;
-                // look at the ground 1.5 m ahead of the feet for this one call, then back (Post)
+                // look nearly straight down for this one call (the game reaches FrayRange, 1.85 m: a 50 degree look ran past it), then back (Post)
                 var cam = __instance.Cam.transform;
                 _camRot = cam.rotation; _turned = true;
                 var flat = Vector3.ProjectOnPlane(cam.forward, Vector3.up);
                 if (flat.sqrMagnitude < 1e-4f) flat = Vector3.forward;
-                cam.rotation = Quaternion.LookRotation(flat.normalized * 0.8f + Vector3.down, Vector3.up);
+                cam.rotation = Quaternion.LookRotation(flat.normalized * 0.2f + Vector3.down, Vector3.up);
                 if (_armed == 1) __instance.input.pickupDown = true; else __instance.input.useDown = true;
+                // RayStuff does nothing while the cursor is free (a hidden test game never locks it): locked for this call
+                _crsr = mainscript.s.crsrLocked; mainscript.s.crsrLocked = true;
             }
 
             [HarmonyLib.HarmonyPostfix]
             private static void Post(fpscontroller __instance)
             {
                 if (!_turned || __instance != (mainscript.s != null ? mainscript.s.player : null)) return;
-                __instance.Cam.transform.rotation = _camRot; _turned = false;
+                __instance.Cam.transform.rotation = _camRot; _turned = false; mainscript.s.crsrLocked = _crsr;
+                var cam = __instance.Cam.transform;
+                string looked = Physics.Raycast(cam.position, Quaternion.LookRotation(Vector3.ProjectOnPlane(cam.forward, Vector3.up).normalized * 0.2f + Vector3.down, Vector3.up) * Vector3.forward, out var hit, __instance.FrayRange, __instance.useLayer)
+                    ? hit.collider.name + " layer " + hit.transform.gameObject.layer + " at " + hit.distance.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " m" : "nothing within " + __instance.FrayRange.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) + " m";
                 var held = __instance.pickedUp != null ? __instance.pickedUp.name : "";
                 Last = "{\"state\":\"done\",\"press\":" + Json.Str(_armed == 1 ? "pickup" : "use") + ",\"biome\":" + mainscript.s.GetCurrentBiome() +
-                       ",\"held\":" + Json.Str(held) + "}";
+                       ",\"held\":" + Json.Str(held) + ",\"looked\":" + Json.Str(looked) + "}";
                 _armed = 0;
             }
         }
