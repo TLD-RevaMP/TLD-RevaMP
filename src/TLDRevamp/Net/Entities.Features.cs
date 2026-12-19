@@ -270,6 +270,9 @@ namespace TLDRevamp.Net
         internal static void SyncHitchDetach(Ent entity) => SendDetachSync(entity);
         internal static void SendHitchRequest(NetWriter writer, bool reliable) => ToServer(writer, reliable);
         internal static void HitchDamageGrace(Ent car, float until) => DamageGraceUntil[car.Root.car] = until;
+        /// A hitch window on `e` until `until`, never shortened: the fall guard (HitchFallGuard) and the damage-anomaly
+        /// labels read it.
+        internal static void HitchWindow(Ent e, float until) { if (e != null && until > e.HitchUntil) e.HitchUntil = until; }
         // End hitch client boundary.
 
         internal static bool HasTpaCopy(uint net) => ByNet.ContainsKey(net);

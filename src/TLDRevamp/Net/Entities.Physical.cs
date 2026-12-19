@@ -344,7 +344,7 @@ namespace TLDRevamp.Net
         public static void FixedTick()
         {
             if (!InSession) return;
-            HitchTick(); HitchPlayerTick(); EntityEditBack.EditBackTick();
+            HitchTick(); EntityEditBack.EditBackTick();
             HitchPhysicsTelemetry();
             DevHooks.EntityTrace?.Invoke();
             TelemetryPhysicsTick();

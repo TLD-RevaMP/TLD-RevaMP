@@ -10,14 +10,14 @@ runs both here). The host's Car01 and the IFA trailer (Bus02UtanfutoFull) 0.7 m 
               one-step speed change with and without the take-out
   F  #21      the joiner alone by 30 objects the host left 400 m behind: what the joiner owns and sends afterwards
   G  snowballs (the probe's retry): the host makes one from snow, the joiner must see it; the joiner a snow wall, the host
-  H  #12's throw, A/B (not in the default run): the joiner hitches by hand with Entities.HitchPlayerGentle off and on
+  H  #12's throw (not in the default run): the joiner hitches by hand four times; its body must not be thrown
   tools/mpround.py [--only A,B,...]"""
 import sys, time, math, json, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game, mplib
 from roadkit import clear_road, car_ready, until
 
-ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else set("ABCDEFG")   # H: #12's throw A/B
+ONLY = set(sys.argv[sys.argv.index("--only") + 1].split(",")) if "--only" in sys.argv else set("ABCDEFG")   # H: #12's throw
 WAIT = 8.0
 VERDICTS = []
 def verdict(name, ok, detail=""):
@@ -82,11 +82,10 @@ def main():
         stand_j(); time.sleep(4); stand_h(); time.sleep(2)
 
         if "H" in ONLY:
-            # H: #12's throw, A/B: the joiner hitches by hand with Entities.HitchPlayerGentle off and on, twice each; what its
-            # own body did and what it was inside at each fast frame (`mount deathwatch`, touching = the player's overlaps)
+            # H: #12's throw: the joiner hitches by hand four times; what its own body did and what it was inside at each fast
+            # frame (`mount deathwatch`, touching = the player's overlaps)
             rows = []
-            for k, gentle in enumerate((False, True, False, True)):
-                for s in (h, L): s(f"set TLDRevamp.Net.Entities.HitchPlayerGentle {gentle}")
+            for k in range(4):
                 # beside the drawbar, off the car, facing it (`mount pickgrip stand` puts the player 0.8 m past the drawbar toward the
                 # car: inside its rear bumper when the drawbar is 0.7 m short of the ball, and the game pushed it out at
                 # 10 m/s: the run-1 "throw"); settled before the watch starts, so only the hitch itself is measured
@@ -96,16 +95,15 @@ def main():
                 print(f"  [H{k + 1}] presses attach:", L("mount playermount 3"), flush=True)
                 ok, st, t = both(sides, tr, lambda v: v.get("attached") and v.get("car") == car)
                 time.sleep(3); dw = L("mount deathwatch")
-                rows.append((gentle, ok, dw.get("vMax"), dw.get("dvMax")))
-                print(f"  H{k + 1} gentle {gentle}: hitched {ok} in {t:.1f} s; joiner's body top {dw.get('vMax')} m/s, largest change {dw.get('dvMax')} m/s, "
-                      f"deadly frames {dw.get('deadlyFrames')}; gentled {L('get TLDRevamp.Net.Entities.HitchPlayerGentled')['value']}", flush=True)
+                rows.append((ok, dw.get("vMax"), dw.get("dvMax")))
+                print(f"  H{k + 1}: hitched {ok} in {t:.1f} s; joiner's body top {dw.get('vMax')} m/s, largest change {dw.get('dvMax')} m/s, "
+                      f"deadly frames {dw.get('deadlyFrames')}", flush=True)
                 print(f"     push: {dw.get('push')}", flush=True)
                 if ok:
                     L(f"mount playerunhitch {tr}"); both(sides, tr, lambda v: not v.get("attached")); time.sleep(2)
-            for s in (h, L): s("set TLDRevamp.Net.Entities.HitchPlayerGentle True")
-            off = [r for r in rows if not r[0] and r[1]]; on = [r for r in rows if r[0] and r[1]]
-            verdict("H #12 WITH THE GENTLE PLAYER THE HITCH DOESN'T THROW THE JOINER (top < 4 m/s in every hitch with it on)",
-                    on and all((r[2] or 99) < 4 for r in on), f"on {[(r[2], r[3]) for r in on]}, off {[(r[2], r[3]) for r in off]}")
+            done = [r for r in rows if r[0]]
+            verdict("H #12 A HAND HITCH DOESN'T THROW THE JOINER (body top < 4 m/s in every hitch)",
+                    len(done) == len(rows) and all(r[1] is not None and r[1] < 4 for r in done), f"{[(r[1], r[2]) for r in rows]}")
 
         if ONLY & set("ABCD"):
             # A: the joiner hitches the host's trailer to the host's car

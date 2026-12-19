@@ -41,7 +41,8 @@ namespace TLDRevamp.Net
             var op = new HitchOp { Trailer = tr.NetId, Car = car.NetId, TrailerEpoch = tr.Epoch, CarEpoch = car.Epoch,
                 Slot = car.Root.partslotscripts.IndexOf(slot), From = Entities.HitchLocalId, Connect = connect, ReleaseBrake = releaseBrake };
             SessionLog.Event("hitch-request", op.Trailer, op.Car, from: Entities.HitchLocalId, to: car.OwnerId, slot: op.Slot, epoch: tr.Epoch, result: connect ? "connect" : "disconnect");
-            // the window opens at the press: the drawbar is loose against the player until the owner attaches it (#12)
+            // the window opens at the press (#12): the drawbar lies loose until the owner attaches it, and the fall guard
+            // (HitchFallGuard) began only with the freeze message after it
             float until = Time.time + HitchRequestWindowS; Entities.HitchWindow(tr, until); Entities.HitchWindow(car, until);
             var w = new NetWriter(); w.U8(Entities.HitchRequest); WriteHitch(w, op); Entities.SendHitchRequest(w, true);
         }
@@ -494,7 +495,6 @@ namespace TLDRevamp.Net
         }
         private static void HitchReset(bool wasHost)
         {
-            ResetHitchPlayer();
             foreach (var e in ByNet.Values) if (wasHost) e.OwnerId = e.HitchAuthorityOwner = MyId;
             foreach (var tr in ByNet.Values)
             {
