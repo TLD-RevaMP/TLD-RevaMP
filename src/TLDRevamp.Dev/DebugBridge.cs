@@ -205,7 +205,7 @@ namespace TLDRevamp
         // The read-only commands: they change nothing, so a session that denies developer access still allows
         // them (a joiner must be able to ask what the policy is, and the tests read the state through them).
         private static readonly System.Collections.Generic.HashSet<string> _readCmds = new System.Collections.Generic.HashSet<string> { "get", "gpos", "ground", "tpalanding", "errors", "ping", "status", "roadpoint", "seatraw", "items", "telemetry", "genbacklog", "devaccess", "vr", "terrainhorizon", "terrainhorizonstats",
-                                                                                "ragdolls", "worldcheck" };
+                                                                                "ragdolls", "worldcheck", "motionprobe" };
         private static readonly System.Collections.Generic.HashSet<string> _readMp = new System.Collections.Generic.HashSet<string> { "entities", "status", "copyjoints", "players", "breakables", "carparts", "physical", "sitestate", "farrec", "caps", "ownerlog",
                                                                                 "attachedparts", "carslots", "pcs", "wheelpose", "physlocks", "ipdump", "attach", "anomalies", "recsize", "mods", "saverecords", "usables", "poiu", "poius",
                                                                                 // the death test's reads: these are `mp` commands (they sat in the top-level list, so a joiner was refused them)
@@ -904,6 +904,8 @@ namespace TLDRevamp
                 case "handlayers": return TLDRevamp.Fixes.HandLayersAfterVr.Json();
                 case "seatwhy": { var sw2 = arg.Split(' '); return Net.EntitySeats.SeatWhy(uint.Parse(sw2[0]), int.Parse(sw2[1])); }
                 case "leasetable": return TLDRevamp.Net.EntityWorldLeases.LeaseTable();
+                case "motionprobe": return MotionProbe.Command(arg);
+                case "motiongrab": return MotionProbe.Grab(arg);
                 case "picknearest": return TLDRevamp.Net.EntityLifecycleTools.PickupNearest(arg.Length > 0 ? float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture) : 3f);
                 case "pickupcar": return TLDRevamp.Net.EntityLifecycleTools.PickupCar(uint.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
                 case "deleteshare": return Net.Entities.DeleteShared(uint.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
