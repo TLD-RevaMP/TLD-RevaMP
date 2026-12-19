@@ -50,6 +50,18 @@ class BarePngTests(unittest.TestCase):
                                     + self.chunk(b"IDAT", b"y") + self.chunk(b"IEND")))
         self.assertFalse(self.check(b"GIF89a" + b"\0" * 20))
 
+    def test_catalog_pictures_pass_only_bare_and_only_in_their_folder(self):
+        jpeg = b"\xff\xd8\xff\xdb\x00\x04\x00\x00\xff\xc0\x00\x0b\x08\x00\x10\x00\x10\x01\x01\x11\x00\xff\xda\x00\x02\x00\xff\xd9"
+        exif = b"\xff\xd8\xff\xe1\x00\x08Exif\x00\x00" + jpeg[2:]
+        for name, data, ok in (("a", jpeg, True), ("b", exif, False), ("c", b"junk", False)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "1.jpg"; p.write_bytes(data)
+                self.assertEqual(ps.bare_jpeg(p), ok)
+        for rel, ok in (("packaging/mod-images/tldrevamp.headunit/1.jpg", True), ("packaging/mod-images/tldrevamp.headunit/icon.png", True),
+                        ("packaging/mod-images/tldrevamp.headunit/7.jpg", False), ("packaging/mod-images/x/../../evil.jpg", False),
+                        ("packaging/other/1.jpg", False), ("packaging/mod-images/a/b/1.jpg", False)):
+            self.assertEqual(bool(ps.MOD_PICTURE.match(rel)), ok, rel)
+
     def test_the_tracked_atlas_is_bare(self):
         for rel in ps.IMAGES:
             with self.subTest(rel=rel):

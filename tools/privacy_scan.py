@@ -189,6 +189,39 @@ def bundle_bytes(data):
         return None
 
 
+# The catalog's pictures (docs/CONTRIBUTING.md, "Adding pictures for your mod"): only these paths, only a PNG icon or a
+# JPEG screenshot with no metadata, each under 1 MB (the size check below already holds for them).
+MOD_PICTURE = re.compile(r"\Apackaging/mod-images/[a-z0-9][a-z0-9.\-]*/(?:icon\.png|[1-6]\.jpg)\Z")
+
+
+def bare_jpeg(p):
+    """A JPEG whose segments are all picture data: no EXIF, XMP, comment or other application block (APP0 JFIF is fine)."""
+    data = p.read_bytes()
+    if data[:3] != b"\xff\xd8\xff": return False
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF: return False
+        marker = data[i + 1]
+        if marker == 0xFF: i += 1; continue
+        if marker == 0xD9: return i + 2 == len(data)
+        if marker == 0xDA: return data.rfind(b"\xff\xd9") == len(data) - 2      # the scan itself runs to the end
+        if marker in (0xFE, 0xE1, 0xE2, 0xED, 0xEE, 0xEF) or 0xE3 <= marker <= 0xEC: return False   # COM, EXIF/XMP, ICC, IPTC...
+        n = int.from_bytes(data[i + 2:i + 4], "big")
+        if n < 2: return False
+        i += 2 + n
+    return False
+
+
+def bare_png_pixels(p):
+    """A PNG with no text, EXIF or time chunks (colour and gamma chunks are picture data)."""
+    data = p.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n": return False
+    i, kinds = 8, set()
+    while i + 8 <= len(data):
+        n = int.from_bytes(data[i:i + 4], "big"); kinds.add(data[i + 4:i + 8]); i += 12 + n
+    return i == len(data) and not kinds & {b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"}
+
+
 def program_strings(p):
     data = p.read_bytes()
     if data[:4] != b"\x7fELF" and data[:2] != b"MZ": return None
@@ -229,6 +262,10 @@ def scan(paths, deny=None):
             found.append((rel, 0, "a binary file", "")); continue
         if p.stat().st_size > 1_000_000:
             found.append((rel, 0, "a file over 1 MB", "")); continue
+        if MOD_PICTURE.match(rel):
+            ok = bare_jpeg(p) if rel.endswith(".jpg") else bare_png_pixels(p)
+            if not ok: found.append((rel, 0, "a catalog picture with metadata (or not a PNG/JPEG)", ""))
+            continue
         if rel in IMAGES:
             if not bare_png(p): found.append((rel, 0, "an image with metadata (or not a PNG)", ""))
             continue
