@@ -99,6 +99,7 @@ namespace TLDRevamp.Net
         internal static Transform[] CargoLimbs(Ent entity) => EntityRagdolls.Limbs(entity);
         internal static bool CargoLimp(Ent entity) => EntityRagdolls.Limp(entity);
         internal static void SetCargoProxy(Ent entity, bool proxy) => SetProxy(entity, proxy);
+        internal static void CargoGentleInCar(Ent entity) => EntityLocks.GentleClaimInCar(entity);
         internal static void WriteCargoClaim(NetWriter writer, uint net, ClaimReason reason) => WriteClaim(writer, net, reason);
         internal static void SendCargoRequest(NetWriter writer, bool reliable) => ToServer(writer, reliable);
         internal static void CargoClaimSent() => ClaimsSent++;

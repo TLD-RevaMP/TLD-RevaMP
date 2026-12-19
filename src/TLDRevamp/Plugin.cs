@@ -410,7 +410,7 @@ namespace TLDRevamp
         {
             try { Net.Entities.FixedTick(); } catch (Exception e) { Fault(12, "entities fixed", e); }
             try { ModHost.FixedTick(); GroundPlacement.FixedTick(); } catch (Exception e) { Fault(13, "mods/placement fixed", e); }
-            try { Fixes.DrivingAssists.FixedTick(); Net.JoinLoading.FixedTick(); Fixes.LoadFreeze.FixedTick(); } catch (Exception e) { Fault(14, "assists/join/load fixed", e); }
+            try { Fixes.DrivingAssists.FixedTick(); Net.JoinLoading.FixedTick(); Fixes.LoadFreeze.FixedTick(); Fixes.CarDepenetration.FixedTick(); } catch (Exception e) { Fault(14, "assists/join/load fixed", e); }
         }
         private void LateUpdate() { Net.EntityHands.WornLate(); Net.EntityDoors.LateSample(); }
 

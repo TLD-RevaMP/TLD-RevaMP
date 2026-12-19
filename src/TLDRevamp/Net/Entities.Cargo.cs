@@ -73,6 +73,7 @@ namespace TLDRevamp.Net
             // refusal (held there after all) hands it back
             PlaceAtNewest(e);
             Entities.SetCargoProxy(e, false);
+            Entities.CargoGentleInCar(e);   // dynamic now: out of a car it overlaps gently, not at the game's 10 m/s
             if (ClaimTrace) TraceClaim(e, reason);
             e.OwnerId = Entities.CargoLocalId;
             W.Reset(); Entities.WriteCargoClaim(W, e.NetId, reason); Entities.SendCargoRequest(W, true);

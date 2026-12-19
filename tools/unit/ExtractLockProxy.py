@@ -53,7 +53,7 @@ target.write_text('using System;\nusing UnityEngine;\nusing System.Collections.G
 
 # Compile the cargo transaction on its owner, with the same named kernel seams as production.
 features = (Path(__file__).resolve().parents[2] / 'src/TLDRevamp/Net/Entities.Features.cs').read_text(encoding='utf-8')
-names = ('IsCargoBody', 'CargoRidesParent', 'CargoLimbs', 'CargoLimp', 'SetCargoProxy', 'CargoLocalId', 'WriteCargoClaim', 'SendCargoRequest', 'CargoClaimSent')
+names = ('IsCargoBody', 'CargoRidesParent', 'CargoLimbs', 'CargoLimp', 'SetCargoProxy', 'CargoLocalId', 'WriteCargoClaim', 'SendCargoRequest', 'CargoClaimSent', 'CargoGentleInCar')
 boundaries = '\n'.join(next(line for line in features.splitlines() if ' static ' in line and (name + '(' in line or name + ' =>' in line)) for name in names)
 with target.open('a', encoding='utf-8') as output:
     output.write('namespace TLDRevamp.Net { public static partial class Entities {\n' + boundaries + '\n} internal static partial class EntityCargoInteraction {\n' + cargo_claim + '\n} }')

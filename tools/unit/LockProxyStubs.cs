@@ -69,6 +69,7 @@ namespace TLDRevamp.Net
     internal static partial class EntityLocks
     {
         internal static void EndGhostOnOwn(Entities.Ent e) { e.ReleaseGhost = false; }
+        internal static void GentleClaimInCar(Entities.Ent e) { }
     }
 
 

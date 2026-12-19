@@ -26,6 +26,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | File | What it fixes |
 | --- | --- |
 | [BlankPlates](../src/TLDRevamp/Fixes/GameBugs/BlankPlates.cs) | Licence plates saved before they rolled a number loaded with no text for good |
+| [CarDepenetration](../src/TLDRevamp/Fixes/GameBugs/CarDepenetration.cs) | Something lying inside a car (a fallen-off gauge, a corpse) threw the car out of it, up to 270 m |
 | [CarTieDown](../src/TLDRevamp/Fixes/GameBugs/CarTieDown.cs) | A car carried on a transporter or trailer fell off when the carrier tipped |
 | [CrashJolt](../src/TLDRevamp/Fixes/GameBugs/CrashJolt.cs) | A body pushed out of a car (a corpse loaded into it) counted as a crash: parts off, the driver dead with no impact |
 | [CrashJoltRules](../src/TLDRevamp/Fixes/GameBugs/CrashJoltRules.cs) | Its rule, without Unity, for the unit test |
