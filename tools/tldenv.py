@@ -59,7 +59,11 @@ ILSPY = _path("TLD_ILSPY", "~/.dotnet/tools/ilspycmd")
 
 # The second machine of two-machine tests, as ssh's user@host (empty: single-machine tests only), and the key ssh uses
 # for it (empty: ssh's own default and ~/.ssh/config).
-SECOND = os.environ.get("TLD_SECOND", "")
+# TLD_SECOND_LOCAL=1: "the second machine" is a second game copy on THIS machine, described by the TLD_REMOTE_* settings
+# (its game folder, prefix, bridge port, Steam client) and reached without ssh: every tool that would run something on the
+# second machine runs it here with that copy's settings as its own (second_env, tools/README.md "Both games on one machine").
+SECOND_LOCAL = os.environ.get("TLD_SECOND_LOCAL", "").strip().lower() in ("1", "true", "yes")
+SECOND = os.environ.get("TLD_SECOND", "") or ("local" if SECOND_LOCAL else "")
 SSH_KEY = os.path.expanduser(os.environ.get("TLD_SSH_KEY", ""))
 # Paths on the second machine, as its shell sees them ($HOME expands there).
 REMOTE_GAME = os.environ.get("TLD_REMOTE_DIR") or "$HOME/.local/share/Steam/steamapps/common/The Long Drive"
@@ -79,7 +83,7 @@ DESKTOP = os.environ.get("TLD_DESKTOP") or "session"
 # account can't reach each other by Steam ID
 JOIN = os.environ.get("TLD_JOIN") or "steam"
 # the second machine's LAN address, for tests that join it by IP (default: the host part of TLD_SECOND)
-SECOND_IP = os.environ.get("TLD_SECOND_IP") or SECOND.rpartition("@")[2]
+SECOND_IP = os.environ.get("TLD_SECOND_IP") or ("127.0.0.1" if SECOND_LOCAL else SECOND.rpartition("@")[2])
 
 
 def lan_ip():
@@ -127,3 +131,33 @@ def rsync_path(path):
 def remote_quote(path):
     """A remote path for a shell command line: $HOME expands, spaces don't split."""
     return '"' + path.replace('"', '\\"') + '"'
+
+
+def is_ssh(remote):
+    """Is `remote` a machine reached over ssh (not this one's own second copy, TLD_SECOND_LOCAL)?"""
+    return bool(remote) and not SECOND_LOCAL
+
+
+def _expand(value):
+    return os.path.expandvars(os.path.expanduser(value)) if value else value
+
+
+def second_copy():
+    """The second game copy's settings as THIS machine's own (TLD_SECOND_LOCAL): the TLD_REMOTE_* settings with $HOME expanded,
+    under the names the local tools read."""
+    env = {"TLD_DIR": _expand(REMOTE_GAME), "TLD_TEST_COMPAT": _expand(REMOTE_TEST_COMPAT),
+           "TLD_BRIDGE_PORT": os.environ.get("TLD_REMOTE_BRIDGE_PORT", ""), "TLD_DESKTOP": REMOTE_DESKTOP,
+           "TLD_STEAM": _expand(REMOTE_STEAM), "TLD_PROTON": _expand(REMOTE_PROTON), "TLD_SLR": _expand(REMOTE_SLR),
+           "TLD_PREFIX": _expand(REMOTE_PREFIX), "TLD_STEAM_NS": os.environ.get("TLD_REMOTE_STEAM_NS", ""),
+           "TLD_STEAM_NS_BY_SLR": os.environ.get("TLD_REMOTE_STEAM_NS_BY_SLR", "")}
+    return {k: v for k, v in env.items() if v}
+
+
+def second_env(remote=None):
+    """The environment of a tool run that acts on the second machine: TLD_REMOTE=<it> over ssh, or (TLD_SECOND_LOCAL) this
+    machine with the second copy's settings as its own and no TLD_REMOTE at all."""
+    if SECOND_LOCAL:
+        env = {k: v for k, v in os.environ.items() if k not in ("TLD_REMOTE", "TLD_REMOTE_BRIDGE_PORT")}
+        env.update(second_copy())
+        return env
+    return dict(os.environ, TLD_REMOTE=remote or need_second())

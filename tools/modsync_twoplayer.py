@@ -60,7 +60,7 @@ def unplant():
     PLANTED.clear()
 
 def restart_joiner():
-    env = dict(os.environ, TLD_REMOTE=REMOTE_HOST)
+    env = tldenv.second_env(REMOTE_HOST)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "quit"], env=env)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "launch"], env=env, check=True)
 
