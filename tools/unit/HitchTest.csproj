@@ -13,6 +13,7 @@
     <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
     <Compile Include="../../src/TLDRevamp.Dev/Net/Entities.Hitch.cs" />
     <Compile Include="../../src/TLDRevamp/Net/Entities.OwnerChange.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/Entities.HitchPlayer.cs" />
   </ItemGroup>
   <Target Name="ExtractHitchBoundary" BeforeTargets="CoreCompile">
     <PropertyGroup>

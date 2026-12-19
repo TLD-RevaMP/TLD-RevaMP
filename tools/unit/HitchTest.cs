@@ -239,6 +239,21 @@ namespace TLDRevamp.Net
             check(!(bool)fall.Invoke(null, new object[] { player }) && player.lastVelocity == 50, "handover speed spike cannot invoke the game's fall-death check");
             player.lastVelocity = 0; Time.time = 2;
             check((bool)fall.Invoke(null, new object[] { player }), "fall-death guard expires after handover");
+            // #12: the player's own body leaves an overlap gently while a hitch window is open within 6 m of it
+            {
+                var gentle = ByNet[20]; float keep = gentle.HitchUntil; var at = gentle.Root.transform.position;
+                var pl = new fpscontroller { RB = new Rigidbody() }; mainscript.s = new mainscript { player = pl };
+                Time.time = 0; pl.transform.position = at + new Vector3(3, 0, 0);
+                HitchWindow(gentle, 2f); HitchPlayerTick();
+                check(pl.RB.maxDepenetrationVelocity == HitchPlayerDepenetration, "a player within 6 m of a hitch window leaves an overlap at HitchPlayerDepenetration");
+                HitchPlayerGentle = false; HitchPlayerTick();
+                check(pl.RB.maxDepenetrationVelocity == 10f, "switch off: the player's own depenetration");
+                HitchPlayerGentle = true; pl.transform.position = at + new Vector3(7, 0, 0); HitchPlayerTick();
+                check(pl.RB.maxDepenetrationVelocity == 10f, "beyond 6 m of the window: the player's own depenetration");
+                pl.transform.position = at + new Vector3(3, 0, 0); HitchPlayerTick(); Time.time = 2.5f; HitchPlayerTick();
+                check(pl.RB.maxDepenetrationVelocity == 10f && HitchWindows.Count == 0, "the window over: the player's own value back, the window dropped");
+                gentle.HitchUntil = keep; Time.time = 0;
+            }
             Time.time = 0; mainscript.s = null;
             // An unhitch can reach the server after it requested a freeze but before the acknowledgement.
             Packets.Clear(); Requests.Clear(); _hitchOps.Clear(); _hitchTransfers.Clear();
@@ -512,6 +527,7 @@ namespace UnityEngine
     public class Rigidbody : Component
     {
         public bool isKinematic; public Vector3 velocity, angularVelocity;
+        public float maxDepenetrationVelocity = 10f;
         public bool DeferredTransform;
         public Vector3 position { get => transform.position; set { if (!DeferredTransform) transform.position = value; } }
         public Quaternion rotation { get => transform.rotation; set { if (!DeferredTransform) transform.rotation = value; } }
@@ -542,6 +558,7 @@ namespace UnityEngine
         public static float Abs(float f) => MathF.Abs(f);
         public static float Sqrt(float f) => MathF.Sqrt(f);
         public static float Max(float a, float b) => MathF.Max(a, b);
+        public static float Min(float a, float b) => MathF.Min(a, b);
         public static int RoundToInt(float f) => (int)MathF.Round(f);
         public static int Clamp(int v, int lo, int hi) => v < lo ? lo : v > hi ? hi : v;
     }

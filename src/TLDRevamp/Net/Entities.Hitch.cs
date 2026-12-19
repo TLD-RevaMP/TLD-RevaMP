@@ -33,11 +33,16 @@ namespace TLDRevamp.Net
         internal static HitchOp ReadHitch(NetReader r) => new HitchOp { Trailer = r.U32(), Car = r.U32(), TrailerEpoch = r.U32(), CarEpoch = r.U32(),
             Slot = r.VarI32(), From = r.VarI32(), Connect = r.Bool(), ReleaseBrake = r.Bool() };
 
+        /// How long a hitch window lasts from the player's own request: a round trip, the transfer and the owner's attach.
+        internal static float HitchRequestWindowS = 2f;
+
         internal static void RequestHitch(Entities.Ent tr, Entities.Ent car, partslotscript slot, bool connect, bool releaseBrake = false)
         {
             var op = new HitchOp { Trailer = tr.NetId, Car = car.NetId, TrailerEpoch = tr.Epoch, CarEpoch = car.Epoch,
                 Slot = car.Root.partslotscripts.IndexOf(slot), From = Entities.HitchLocalId, Connect = connect, ReleaseBrake = releaseBrake };
             SessionLog.Event("hitch-request", op.Trailer, op.Car, from: Entities.HitchLocalId, to: car.OwnerId, slot: op.Slot, epoch: tr.Epoch, result: connect ? "connect" : "disconnect");
+            // the window opens at the press: the drawbar is loose against the player until the owner attaches it (#12)
+            float until = Time.time + HitchRequestWindowS; Entities.HitchWindow(tr, until); Entities.HitchWindow(car, until);
             var w = new NetWriter(); w.U8(Entities.HitchRequest); WriteHitch(w, op); Entities.SendHitchRequest(w, true);
         }
 
@@ -120,7 +125,7 @@ namespace TLDRevamp.Net
                 w.F32(lp.x); w.F32(lp.y); w.F32(lp.z);
                 EntityCodec.WriteRot(w, at != null ? Quaternion.Inverse(q) * at.transform.rotation : Quaternion.identity);
             }
-            tr.HitchWaiting = true; tr.HitchUntil = Time.time + 1f;
+            tr.HitchWaiting = true; Entities.HitchWindow(tr, Time.time + 1f);
             HitchRemoveJoint(at); HitchFreezeBodies(tr);
             SessionLog.Event("hitch-frozen", net, from: Entities.HitchLocalId, epoch: epoch);
             Entities.SendHitchRequest(w, true);
@@ -300,8 +305,8 @@ namespace TLDRevamp.Net
             var car = Entities.HitchGroupEntity(slot.tosaveitem); var rb = car != null && car.Root != null ? car.Root.GetComponent<Rigidbody>() : null;
             var velocity = rb != null ? rb.GetPointVelocity(slot.T.position) : Vector3.zero;
             HitchMove(tr, slot.T.position - tr.Root.attachable.transform.position, velocity);
-            tr.LastVel = velocity; tr.HitchHasVelocity = false; tr.HitchUntil = Time.time + 1f;
-            if (car != null) { car.HitchUntil = tr.HitchUntil; if (car.Root.car != null) Entities.HitchDamageGrace(car, tr.HitchUntil); }
+            tr.LastVel = velocity; tr.HitchHasVelocity = false; Entities.HitchWindow(tr, Time.time + 1f);
+            if (car != null) { Entities.HitchWindow(car, tr.HitchUntil); if (car.Root.car != null) Entities.HitchDamageGrace(car, tr.HitchUntil); }
         }
 
         internal static void HitchRestore(Entities.Ent tr)
@@ -477,7 +482,7 @@ namespace TLDRevamp.Net
                 if (!HitchTrailer(tr)) continue;
                 if (tr != e && HitchCar(tr.Root.attachable) != e) continue;
                 EntityHitches.HitchRemoveJoint(tr.Root.attachable);
-                tr.HitchUntil = e.HitchUntil = Time.time + 1f;
+                HitchWindow(tr, Time.time + 1f); HitchWindow(e, Time.time + 1f);
                 if (e.Root != null && e.Root.car != null) DamageGraceUntil[e.Root.car] = e.HitchUntil;
                 if (tr != e && tr.OwnerId == MyId && owner != MyId) { tr.HitchWaiting = true; EntityHitches.HitchFreezeBodies(tr); }
             }
@@ -489,6 +494,7 @@ namespace TLDRevamp.Net
         }
         private static void HitchReset(bool wasHost)
         {
+            ResetHitchPlayer();
             foreach (var e in ByNet.Values) if (wasHost) e.OwnerId = e.HitchAuthorityOwner = MyId;
             foreach (var tr in ByNet.Values)
             {
