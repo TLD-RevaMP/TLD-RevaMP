@@ -38,8 +38,13 @@ someone else's world has its own hold (`Net/JoinLoading`): their items are copie
    An item that waits more than 2 minutes is let go anyway.
 7. **At rest stays at rest.** An item that lay still when it was saved, with something solid touching its underside,
    comes back asleep and doesn't start to roll or slide by itself
-   ([RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs)). It moves as soon as anything touches it. Cars and
-   anything on wheels or joints settle normally.
+   ([RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs)).
+   - This only happens at a load: during the hold and for 10 s after it, never in normal play.
+   - If something wakes it in those 10 s while it is still slow and in place, it is put back to sleep. On a slower
+     machine the terrain under it is still being refined at that point.
+   - It moves as soon as anything really touches it.
+   - Cars, and anything on wheels or joints, settle normally.
+   - An item saved in the air falls as before.
 8. **Afterwards.** Something that still falls through the world is put back on the surface
    ([FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs)).
 
