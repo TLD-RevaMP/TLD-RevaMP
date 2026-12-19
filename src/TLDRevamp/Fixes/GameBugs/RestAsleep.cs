@@ -19,7 +19,7 @@ namespace TLDRevamp.Fixes
     /// UnfreezeOnGround.NotGroundYet). Something saved in the air falls as before.
     ///
     /// Woken again soon after (on a slower machine the terrain is still being refined at the release, and a collider
-    /// rebuilt under a sleeping body wakes it: the OptiPlex's barrels rolled 2-27 m with the first version), it is put
+    /// rebuilt under a sleeping body wakes it: on a 4-core test machine the barrels rolled 2-27 m with the first version), it is put
     /// back to sleep while it is still slow (KeepMs) and where it lay (KeepM), until WindowS after the release. Anything
     /// that touches it for real gives it more than that, and from then on it is left alone.
     ///
