@@ -23,13 +23,14 @@ mods look before they install them", every piece in the UI language the Mods lis
 ```json
 {
   "format": 1,
+  "imageBase": "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/",
   "imageMirror": "https://tldrevamp.com/mod-images/",
   "mods": [{
     "id": "tldrevamp.headunit",
-    "icon": "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/tldrevamp.headunit/icon.png",
+    "icon": "tldrevamp.headunit/icon.png",
     "iconSha256": "<64 hex>", "iconSize": 41213,
     "screenshots": [
-      { "url": "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/tldrevamp.headunit/1.jpg",
+      { "url": "tldrevamp.headunit/1.jpg",
         "sha256": "<64 hex>", "size": 301877, "caption": "The radio in the dash" }
     ]
   }]
@@ -43,6 +44,10 @@ mods look before they install them", every piece in the UI language the Mods lis
   dropped. `caption` optional, at most 80 characters. A PNG or JPEG of at most 1 MB and at most 2560x1440 px
   (recommended: 1920x1080 JPEG at quality ~85, 200-450 KB).
 - No query string, fragment or user info in any image URL (nothing that could carry an id or a token).
+- `imageBase` (catalog root, optional): where relative picture paths are read from, an https folder ending in `/` or a
+  folder relative to the catalog (`"mod-images/"`); without it, the catalog's own address. The one setting the hosting
+  choice changes: a repository of their own (`https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/`) or a folder
+  next to the catalog in this repository (`"mod-images/"`); the entries stay `"<mod id>/<file>"` either way.
 - `imageMirror` (catalog root, optional): an https base; when an image can't be had from its `url`, the client asks
   for `<imageMirror><sha256>` once. The hash check makes the mirror unable to serve anything else.
 - Old RevaMP (0.69.5 and older) ignores `screenshots`, `iconSha256`, `iconSize` and `imageMirror` (the
@@ -115,7 +120,9 @@ The card has one layout (picture left, text right, as built): a stacked card (pi
 description at 1080 lines without a taller card than the screen. The real choice is the list itself:
 **A** (default) rows as today with the icon only; the screenshots are on the card. **B** each row also shows its first
 screenshot beside the text (more to see at a glance; every row fetches a screenshot on first open, and the text gets
-narrower). B is a developer switch (bridge `rowshots=on`) until he picks; the losing option's code goes.
+narrower).
+
+Decided 2026-12-19: **A**. B stays a developer switch (bridge `mods view rowshots=on`), off for players.
 
 ## Pieces (one commit each, branch feat/mod-menu-images)
 

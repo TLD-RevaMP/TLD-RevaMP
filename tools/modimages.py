@@ -9,8 +9,9 @@ put in the mod's catalog entry:
   - icon.png: the icon, cut to the middle square and scaled to 256x256;
   - 1.jpg ... 6.jpg: the screenshots, scaled to fit 1920x1080 (never up), JPEG, each at most 1 MB;
   - nothing of the originals' metadata: EXIF and the like can carry a camera, a place or a user name.
-Each picture's address is --base + "<mod id>/<file>" (default: a path relative to the catalog), with its sha256 and
-size, which the game checks before showing it. Needs Pillow (pip install pillow).
+Each picture's address is --base + "<mod id>/<file>" (default: a relative path, read against the catalog's
+"imageBase", else the catalog's own address: keep it relative and let imageBase say where the pictures are kept), with
+its sha256 and size, which the game checks before showing it. Needs Pillow (pip install pillow).
 The pictures must show the mod itself in the game: no adverts, no other mods' work (docs/CONTRIBUTING.md)."""
 import argparse, hashlib, io, json, pathlib, re, sys
 

@@ -36,6 +36,10 @@ namespace TLDRevamp.Net
             /// optional: an https folder holding every catalog picture by its sha256 (tldrevamp.com), asked once when a
             /// picture can't be had from its own address; the hash check means it can serve nothing else
             [DataMember(Name = "imageMirror")] public string ImageMirror;
+            /// optional: the folder the mods' relative picture paths are read against (ending in /): an https address, or
+            /// a path relative to the catalog's own address. Without it they are read against the catalog's address. The
+            /// one place that says where the pictures are kept (ImageRoot).
+            [DataMember(Name = "imageBase")] public string ImageBase;
         }
         [DataContract] public sealed class Mod
         {
@@ -203,6 +207,15 @@ namespace TLDRevamp.Net
             return Regex.IsMatch(h, @"\A[0-9a-f]{64}\z") ? h : null;
         }
 
+        /// The folder relative picture paths are read against: the catalog's imageBase made absolute (ImageUrl, so https
+        /// or a path from the catalog's own address, and it must end in /), else the catalog's own address; null for none.
+        public static string ImageRoot(string imageBase, string catalog)
+        {
+            if (string.IsNullOrEmpty(imageBase)) return catalog;
+            string root = imageBase.EndsWith("/", StringComparison.Ordinal) ? ImageUrl(imageBase, catalog) : null;
+            return root != null && root.EndsWith("/", StringComparison.Ordinal) ? root : null;
+        }
+
         /// The mirror's address for a picture by its hash, or null without a (valid) mirror.
         public static string MirrorUrl(string mirror, string hash) =>
             mirror != null && HashOf(hash) != null ? mirror + HashOf(hash) : null;
@@ -222,13 +235,16 @@ namespace TLDRevamp.Net
             if (c == null || c.Format != 1 || c.Mods == null) throw new InvalidDataException("Unsupported mod catalog format (expected 1).");
             var ids = new HashSet<string>(StringComparer.Ordinal);
             c.Mods.RemoveAll(m => m == null || string.IsNullOrEmpty(m.Id) || !ids.Add(m.Id) || m.Versions == null);
+            // pictures' relative paths: against imageBase when the catalog gives one, else against the catalog itself
+            string pictures = ImageRoot(c.ImageBase, address);
+            c.ImageBase = string.IsNullOrEmpty(c.ImageBase) ? null : pictures;
             foreach (var m in c.Mods)
             {
                 m.Versions.RemoveAll(v => v == null || !releaseUrl(v.Url) || FilesProblem(v.Files) != null);
                 foreach (var v in m.Versions)
                     if (v.Files != null) foreach (var f in v.Files) f.Hash = f.Hash.ToLowerInvariant();
                 if (!SourceUrl(m.Source)) m.Source = null;
-                m.Icon = ImageUrl(m.Icon, address);
+                m.Icon = ImageUrl(m.Icon, pictures);
                 m.IconHash = m.Icon != null && m.IconSize > 0 && m.IconSize <= MaxIconBytes ? HashOf(m.IconHash) : null;
                 if (m.IconHash == null) m.IconSize = 0;
                 // screenshots: each with a good address, hash and size, a short caption, at most MaxScreenshots, none twice
@@ -236,7 +252,7 @@ namespace TLDRevamp.Net
                 foreach (var p in m.Screenshots ?? new List<Screenshot>())
                 {
                     if (p == null || shots.Count >= MaxScreenshots) continue;
-                    p.Url = ImageUrl(p.Url, address); p.Hash = HashOf(p.Hash);
+                    p.Url = ImageUrl(p.Url, pictures); p.Hash = HashOf(p.Hash);
                     if (p.Url == null || p.Hash == null || p.Size <= 0 || p.Size > MaxScreenshotBytes || shots.Exists(x => x.Hash == p.Hash)) continue;
                     string caption = Regex.Replace(p.Caption ?? "", @"\s+", " ").Trim();
                     p.Caption = caption.Length > MaxCaption ? caption.Substring(0, MaxCaption) : caption;

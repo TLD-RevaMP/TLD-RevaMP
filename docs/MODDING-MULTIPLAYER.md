@@ -528,8 +528,10 @@ may carry, besides `"icon"`:
   its `sha256` and `size` (an entry without them is dropped); `caption` at most 80 characters.
 - `iconSha256` and `iconSize` together: the icon is checked and kept by its hash. Without them it is kept a week by its
   address and fetched again after that.
-- Addresses are `https` (no query, fragment, user or port) or a path relative to the catalog's own address, so a
-  `file://` test catalog's pictures can sit beside it.
+- Addresses are `https` (no query, fragment, user or port) or a relative path. A relative path is read against the
+  catalog's optional top-level `"imageBase"` (an https folder ending in `/`, or a folder relative to the catalog, like
+  `"mod-images/"`), else against the catalog's own address, so a `file://` test catalog's pictures can sit beside it.
+  `imageBase` is the one place that says where the pictures are kept: entries stay `"<mod id>/icon.png"`.
 - The catalog's optional top-level `"imageMirror"` (an https folder ending in `/`) is asked once for `<sha256>` when a
   picture's own address fails; the hash check means it can serve nothing else.
 - Old RevaMP ignores all of these.

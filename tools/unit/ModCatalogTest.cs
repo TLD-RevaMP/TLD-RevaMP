@@ -94,6 +94,23 @@ static class ModCatalogTest
             var c = ModCatalog.Parse(Encoding.UTF8.GetBytes("{\"format\":1,\"imageMirror\":\"" + mirror + "\",\"mods\":[]}"));
             Check("mirror refused: " + mirror, c.ImageMirror == null);
         }
+        // imageBase: the one place that says where the pictures are kept (a repository of their own, or a folder of this one)
+        string Based(string b) => "{\"format\":1,\"imageBase\":\"" + b + "\",\"mods\":[" + Entry("relative", "\"icon\":\"pics/relative/icon.png\",\"iconSha256\":\"" + h1 + "\",\"iconSize\":5," +
+            "\"screenshots\":[" + Shot("pics/relative/1.jpg", h2, 10) + "]") + "]}";
+        const string cat = "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/mods.json";
+        var repo = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based("https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/")), cat);
+        Check("imageBase https: relative pictures read against it", repo.ImageBase == "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/" &&
+            M(repo, "relative").Icon == "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/pics/relative/icon.png" &&
+            M(repo, "relative").Screenshots[0].Url == "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/pics/relative/1.jpg");
+        var folder = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based("mod-images/")), cat);
+        Check("imageBase relative: a folder beside the catalog", M(folder, "relative").Icon == "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/mod-images/pics/relative/icon.png");
+        var local = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based("mod-images/")), "file:///C:/test/catalog/mods.json");
+        Check("imageBase relative in a file catalog: files beside it", M(local, "relative").Screenshots[0].Url == "file:///C:/test/catalog/mod-images/pics/relative/1.jpg");
+        foreach (string bad in new[] { "http://example.com/i/", "https://example.com/i", "https://example.com/i/?x=1", "../up/", "/abs/", "https://user:pw\u0040example.com/i/" })
+        {
+            var c = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based(bad)), cat);
+            Check("imageBase refused, its relative pictures dropped: " + bad, c.ImageBase == null && M(c, "relative").Icon == null && M(c, "relative").Screenshots.Count == 0);
+        }
         Check("hashes: 64 hex only", ModCatalog.HashOf(" " + h1 + " ") == h1 && ModCatalog.HashOf(h1 + "0") == null && ModCatalog.HashOf(null) == null);
     }
 
