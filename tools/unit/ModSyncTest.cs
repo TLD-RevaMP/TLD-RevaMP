@@ -260,6 +260,7 @@ static class ModSyncTest
         Check("menu: no catalog, not read again yet: read it once more", ModSync.MenuStep(false, false, false) == ModSync.Step.Refetch);
         Check("menu: no catalog after the second read: ask (the card says the list couldn't be read)", ModSync.MenuStep(false, false, true) == ModSync.Step.Ask);
         Check("menu: a catalog: ask", ModSync.MenuStep(false, true, false) == ModSync.Step.Ask);
+        Check("menu: the world's own menu while the menu scene loads: wait, even with a catalog", ModSync.MenuStep(false, true, false, true) == ModSync.Step.Wait && ModSync.MenuStep(false, false, false, true) == ModSync.Step.Wait);
         Check("RevaMP's list unread: says so, and what to do", ModSync.Words.CatalogUnread.Contains("connection") && ModSync.Words.CatalogUnread.Split(' ').Length <= 25);
         Check("with no third-party mod the legend says only what Official means", ModSync.Words.Legend("Client 1", false) == "Official: checked by RevaMP.");
         Check("Mods screen, a server's set running: whose, and when the player's own come back", ModSync.Words.SetActive("Client 1") == "This start runs Client 1's mods. Your own mods are back the next time you start the game.");

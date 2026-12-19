@@ -370,12 +370,13 @@ namespace TLDRevamp.Net
             public ModCatalog.Release Release;
         }
 
-        /// The main menu's next step with a refusal waiting to be asked: wait for a fetch, read the catalog once more when
-        /// there is none (the fetch the refusal started ended with the world it began in: 2026-12-19, joined from inside
-        /// a world, the menu asked with no catalog), or ask.
+        /// The main menu's next step with a refusal waiting to be asked: wait for a fetch, or while the world's own menu
+        /// still runs (the main-menu flag is set before the menu scene replaces the world: a card asked there went with
+        /// the world, 2026-12-19); read the catalog once more when there is none (the fetch the refusal started ended
+        /// with the world it began in); or ask.
         public enum Step { Wait, Refetch, Ask }
-        public static Step MenuStep(bool fetching, bool haveCatalog, bool refetched) =>
-            fetching ? Step.Wait : !haveCatalog && !refetched ? Step.Refetch : Step.Ask;
+        public static Step MenuStep(bool fetching, bool haveCatalog, bool refetched, bool worldMenu = false) =>
+            fetching || worldMenu ? Step.Wait : !haveCatalog && !refetched ? Step.Refetch : Step.Ask;
 
         public static Labelled LabelOf(Mod m, ModCatalog.Catalog catalog, bool catalogSigned)
         {

@@ -47,11 +47,14 @@ namespace TLDRevamp.Net
             // "Not available" (2026-12-19, two Steam accounts; the bench's own runs had always fetched one first)
             if (!ModCatalog.Busy) ModCatalog.Refresh(true);
             _showWhenReady = true; _refetched = false; Status = "reading the mod list";
+            // refused in the player's own world: that world's menu is not where to ask (it goes with the world)
+            _worldMenu = DataFromMenuScript.s != null && !DataFromMenuScript.s.mainmenu ? menuhandler.s : null;
         }
 
         /// The main menu's line in a start that runs a server's set (ModSyncRunner draws it), else null.
         internal static string MenuLine;
         static bool _refetched;
+        static menuhandler _worldMenu;
         static bool _lineChecked;
 
         /// Every main-menu frame (ModSyncMenu).
@@ -72,7 +75,8 @@ namespace TLDRevamp.Net
             // tried before that throws, and the set lasts this one start only (2026-12-18: a friend's rejoin failed
             // unseen, he restarted to get back in and was on his own mods again)
             if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f && (ReadyToJoin() || Time.timeSinceLevelLoad > RejoinWaitSeconds)) { _rejoinChecked = true; Rejoin(); }
-            if (_question != null)
+            bool worldMenu = _worldMenu != null && ReferenceEquals(menuhandler.s, _worldMenu);   // the menu scene isn't in yet
+            if (_question != null && !worldMenu)
             {
                 // the card's text may shrink further for mod sync's lists; any other question gets the usual floor back
                 var asked = _choices;
@@ -81,7 +85,7 @@ namespace TLDRevamp.Net
                 if (ModsScreen.AskOverMenu(_question, fit)) { _question = null; ModsScreen.FitLong(true); }
             }
             if (_showWhenReady)
-                switch (ModSync.MenuStep(ModCatalog.Busy, ModCatalog.Current != null, _refetched))
+                switch (ModSync.MenuStep(ModCatalog.Busy, ModCatalog.Current != null, _refetched, worldMenu))
                 {
                     case ModSync.Step.Refetch: _refetched = true; ModCatalog.Refresh(true); break;   // a failed start: Ask next frame
                     case ModSync.Step.Ask: _showWhenReady = false; Ask(); break;
