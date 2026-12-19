@@ -59,6 +59,44 @@ namespace TLDRevamp.Net
                 };
                 MeasureLockCost("locked N=" + n + " entities=" + ByNet.Count, before, after);
             }
+            // streaming in a played world: 12,000 shared objects, 20 items we own locked in our car's container, the count of
+            // shared objects changing every frame (objects shared and stored as the world streams in), every locked item
+            // resolving its frame again on its next state. Before: each walked every object for each transform up its chain
+            // (bench, 2026-12-19: ResolveLockFrame median 53 ms, max 96 ms in a hitch); now one index per frame.
+            {
+                ByNet.Clear();
+                for (uint id = 1; id <= 12000; id++) ByNet[id] = new Ent { NetId = id };
+                var car = ByNet[12000]; car.Items.Add(car.Root);
+                var mount = new TestMount { parentTosave = car.Root };
+                mount.transform.parent = new Transform { parent = new Transform { parent = car.Root.transform } };
+                car.Root.Add(new[] { mount });
+                var cargo = new Ent[20];
+                for (int i = 0; i < cargo.Length; i++)
+                {
+                    cargo[i] = new Ent { NetId = (uint)(20000 + i) };
+                    cargo[i].Root.P = new TestPickup { transform = cargo[i].Root.transform, physlock = mount };
+                    ByNet.Add(cargo[i].NetId, cargo[i]);
+                }
+                uint next = 30000;
+                (double ms, uint frame) Run(bool index)
+                {
+                    LockRootIndex = index;
+                    var sw = new Stopwatch(); uint parent = 0;
+                    for (int f = 0; f < 60; f++)
+                    {
+                        Time.frameCount++;
+                        ByNet[++next] = new Ent { NetId = next };   // the world streams: the count changes every frame
+                        if (f == 10) sw.Start();
+                        foreach (var e in cargo) parent = LockedFrame(e, mount, e.Root.transform, out _, out _, out _, out _);
+                    }
+                    sw.Stop(); LockRootIndex = true;
+                    return (sw.Elapsed.TotalMilliseconds / 50, parent);
+                }
+                var old = Run(false); var now = Run(true);
+                Console.WriteLine($"Lock benchmark streaming entities={ByNet.Count} locked=20: before {old.ms:F3} ms/frame; after {now.ms:F3} ms/frame (managed surfaces)");
+                Check(old.frame == 12000 && now.frame == 12000, "both find the car as the frame");
+                Check(now.ms * 5 < old.ms, "one index per frame instead of a walk of every object per item and chain step");
+            }
             var all = new List<TestBolt>();
             for (uint i = 1; i <= 10000; i++) all.Add(new TestBolt(i / 4 + 1, i));
             var bolts = new FarBoltIndex<TestBolt>(a => a.Parent); int frame = 0;

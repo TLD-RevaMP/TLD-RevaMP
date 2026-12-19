@@ -36,7 +36,11 @@ namespace TLDRevamp.Net
         private static readonly Dictionary<tosaveitemscript, Ent> _byItem = new Dictionary<tosaveitemscript, Ent>(RefEq<tosaveitemscript>.I);
         private static readonly Dictionary<Transform, Ent> _byOwn = new Dictionary<Transform, Ent>(RefEq<Transform>.I);
         private static int _placedFrame = -1, _fullFrame = -1000, _itemsSeen = -1, _netsSeen = -1, _dormantFrame = -1000;
-        private static bool _placedDirty = true;
+        private static bool _placedDirtyFlag = true;
+        /// Set when something was shared, bound or replaced since this frame's list: the next lookups search every object.
+        /// Each setting counts a generation, so an index made from the lookup set (Entities.LockPose) knows it is stale.
+        private static bool _placedDirty { get => _placedDirtyFlag; set { if (value) PlacedGeneration++; _placedDirtyFlag = value; } }
+        private static int PlacedGeneration;
         /// Host: the server's objects locked in something (a container, a car's bed), which follow it at its states.
         private static readonly HashSet<SEnt> _serverLocked = new HashSet<SEnt>();
 

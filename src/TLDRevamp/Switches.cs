@@ -370,6 +370,7 @@ namespace TLDRevamp
             ("TLDRevamp.Net.EntityLifetimeStreaming.LinkedHoldMaxS", Kind.OptIn, "Other values tune linked hold max s for Entities."),
             ("TLDRevamp.Net.Entities.LockPlaceToleranceM", Kind.OptIn, "Other values tune lock place tolerance m for Entities."),
             ("TLDRevamp.Net.EntityPhysics.LodKeepsPartsOff", Kind.Test, "false: before (every member's colliders go with the car's)."),
+            ("TLDRevamp.Net.Entities.LockRootIndex", Kind.Test, "false: an item locked in a container resolves its frame by walking every shared object for each transform up its mount chain, again whenever the count of shared objects changes (hitches up to ~100 ms while the world streams in, before 2026-12-19)."),
             ("TLDRevamp.Net.Entities.LoopPlacedOnly", Kind.Test, "false: disables loop placed only in Entities."),
             ("TLDRevamp.Net.Entities.LostPartMembers", Kind.Test, "false: before v0.69.2."),
             ("TLDRevamp.Net.EntityHoses.MountedM", Kind.OptIn, "Other values tune how near an open cap a siphon hose's end must be shown to be mounted there when the hose becomes ours."),

@@ -182,6 +182,7 @@ namespace TLDRevamp.Net
         internal static bool Resolve(Ent e) => e.Root != null;
         internal static Ent PlacedOfTransform(Transform root) => ByNet.Values.FirstOrDefault(e => e.Root?.transform.root == root);
         private static IEnumerable<Ent> LookupSet() => ByNet.Values;
+        private static int PlacedGeneration;   // Entities.Placed: nothing marks the set dirty here
         internal static List<tankscript> TanksOf(Ent e) => e.Items.Where(it => it.tanks != null).SelectMany(it => it.tanks).ToList();
         internal static tankscript TankOf(uint net, int ti) => ByNet.TryGetValue(net, out var e) && ti >= 0 && ti < TanksOf(e).Count ? TanksOf(e)[ti] : null;
         internal static void ToServer(NetWriter w, bool reliable) => SendToServer(w, reliable);

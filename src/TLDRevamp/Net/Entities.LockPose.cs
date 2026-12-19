@@ -81,25 +81,68 @@ namespace TLDRevamp.Net
             cache.Parent = null; cache.Item = cache.Index = -1; cache.Chain.Clear(); cache.Candidates.Clear(); cache.Streaming.Clear();
             cache.AddressParent = null; cache.AddressItem = cache.AddressIndex = -1;
             for (var a = mount.transform; a != null; a = a.parent) cache.Chain.Add(a);
-            var set = LookupSet();   // was every shared object for each transform up the mount chain
             foreach (var a in cache.Chain)
-                foreach (var c in set)
+            {
+                if (LockRootIndex)
                 {
-                    if (c == e || c.Root == null || c.Root.transform != a) continue;
-                    // Attached/worn entities do not stream a world frame. Use world poses unless a streaming ancestor
-                    // also owns the mount reference; otherwise a quiet child would inherit a stale server fallback.
-                    int item = c.Items.IndexOf(mount.parentTosave);
-                    if (item < 0) continue;
-                    bool streaming = StreamsLockFrame(c);
-                    cache.Candidates.Add(c); cache.Streaming.Add(streaming);
-                    var mounts = EntityLocks.LockMounts(mount.parentTosave);
-                    int index = System.Array.IndexOf(mounts, mount);
-                    if (index < 0) continue;
-                    if (cache.AddressParent == null) { cache.AddressParent = c; cache.AddressItem = item; cache.AddressIndex = index; }
-                    if (!streaming) continue;
-                    cache.Parent = c; cache.Item = item; cache.Index = index;
-                    return;
+                    var at = LockRootsAt(a);
+                    if (at != null) for (int i = 0; i < at.Count; i++) if (LockCandidate(e, mount, cache, a, at[i])) return;
                 }
+                else foreach (var c in LookupSet()) if (LockCandidate(e, mount, cache, a, c)) return;   // before 2026-12-19
+            }
+        }
+
+        /// One shared object whose root may be `a` (a transform up the mount chain): noted as a candidate when it holds the
+        /// container; true when it is the streaming parent the frame is resolved to.
+        private static bool LockCandidate(Ent e, mountStuff mount, LockFrameCache cache, Transform a, Ent c)
+        {
+            if (c == e || c.Root == null || c.Root.transform != a) return false;
+            // Attached/worn entities do not stream a world frame. Use world poses unless a streaming ancestor
+            // also owns the mount reference; otherwise a quiet child would inherit a stale server fallback.
+            int item = c.Items.IndexOf(mount.parentTosave);
+            if (item < 0) return false;
+            bool streaming = StreamsLockFrame(c);
+            cache.Candidates.Add(c); cache.Streaming.Add(streaming);
+            var mounts = EntityLocks.LockMounts(mount.parentTosave);
+            int index = System.Array.IndexOf(mounts, mount);
+            if (index < 0) return false;
+            if (cache.AddressParent == null) { cache.AddressParent = c; cache.AddressItem = item; cache.AddressIndex = index; }
+            if (!streaming) return false;
+            cache.Parent = c; cache.Item = item; cache.Index = index;
+            return true;
+        }
+
+        /// The shared objects whose root is `a`, from one index of the lookup set per frame. ResolveLockFrame walked the
+        /// whole lookup set for every transform up a mount chain, and its cache is dropped whenever ByNet.Count changes:
+        /// while the world streams in (objects shared and stored every frame) every locked item we own re-resolved on its
+        /// next state, each walking every shared object (12k in a played world) several times. Bench, a copy of a
+        /// player's 12-18 world flown at 120 km/h (biomes-perf, 2026-12-19): ResolveLockFrame 16 hitches, median 53 ms,
+        /// max 96 ms, in bursts while streaming — the host's state sends stalled with it. The index is the same set in the
+        /// same order, built again in a new frame, when ByNet's count or the lock bindings changed, or when something was
+        /// shared, bound or replaced since it was built (Entities.Placed's dirty generation).
+        /// A/B: false = every transform up the chain walks the whole lookup set (before 2026-12-19).
+        public static bool LockRootIndex = true;
+        private static readonly Dictionary<Transform, List<Ent>> _lockRoots = new Dictionary<Transform, List<Ent>>();
+        private static readonly Stack<List<Ent>> _lockRootLists = new Stack<List<Ent>>();
+        private static int _lockRootsFrame = -1, _lockRootsCount = -1, _lockRootsRevision = -1, _lockRootsGeneration = -1;
+        public static long LockRootIndexBuilds;
+        private static List<Ent> LockRootsAt(Transform a)
+        {
+            if (_lockRootsFrame != Time.frameCount || _lockRootsCount != ByNet.Count || _lockRootsRevision != LockBindingRevision || _lockRootsGeneration != PlacedGeneration)
+            {
+                foreach (var l in _lockRoots.Values) { l.Clear(); _lockRootLists.Push(l); }
+                _lockRoots.Clear();
+                foreach (var c in LookupSet())
+                {
+                    if (ReferenceEquals(c.Root, null) || c.Root == null) continue;
+                    var t = c.Root.transform;
+                    if (!_lockRoots.TryGetValue(t, out var l)) { l = _lockRootLists.Count > 0 ? _lockRootLists.Pop() : new List<Ent>(2); _lockRoots[t] = l; }
+                    l.Add(c);
+                }
+                _lockRootsFrame = Time.frameCount; _lockRootsCount = ByNet.Count; _lockRootsRevision = LockBindingRevision; _lockRootsGeneration = PlacedGeneration;
+                LockRootIndexBuilds++;
+            }
+            return _lockRoots.TryGetValue(a, out var at) ? at : null;
         }
 
 
