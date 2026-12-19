@@ -99,6 +99,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [RoadConnectMemo](../src/TLDRevamp/Fixes/Performance/RoadConnectMemo.cs) | Chunk road links kept instead of reconnected every frame |
 | [RoadNearestPrune](../src/TLDRevamp/Fixes/Performance/RoadNearestPrune.cs) | Nearest-road search skips roads that can't be nearer |
 | [RoadPlaceCache](../src/TLDRevamp/Fixes/Performance/RoadPlaceCache.cs) | Road piece placement scan only when something can change |
+| [SaveKeyCache](../src/TLDRevamp/Fixes/Performance/SaveKeyCache.cs) | A new save key without walking the whole world each time (a car spawn in a big world: 26 ms less) |
 | [SleepingWheelSkip](../src/TLDRevamp/Fixes/Performance/SleepingWheelSkip.cs) | Wheel graphics skipped for cars at rest |
 | [SteamMenuDebugText](../src/TLDRevamp/Fixes/Performance/SteamMenuDebugText.cs) | The multiplayer menu's debug line without rebuilding it every frame |
 | [StormWind](../src/TLDRevamp/Fixes/Performance/StormWind.cs) | A sandstorm's wind, same pushes, less work |

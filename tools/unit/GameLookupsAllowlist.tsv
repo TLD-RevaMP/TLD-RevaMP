@@ -193,3 +193,5 @@ src/TLDRevamp/Net/ModsScreen.Settings.cs	t.GetProperty("MinValue")	BepInEx's Acc
 src/TLDRevamp/Net/ModsScreen.Settings.cs	t.GetProperty("MaxValue")	BepInEx's AcceptableValueRange<T> on a mod's setting (the mods list's Settings card); not game code.
 src/TLDRevamp/ModHost.cs	modBase.GetProperty("Author")	TLD Loader's Mod.Author on a Loader mod (the mods list shows it); not game code.
 src/TLDRevamp/ModHost.Settings.cs	l.Mod.GetType().GetProperty("ConfigScrollHeight")	TLD Loader's Mod.ConfigScrollHeight on a Loader mod (its settings window's scroll area); not game code.
+src/TLDRevamp/Fixes/Performance/SaveKeyCache.cs	AccessTools.Field(typeof(T), name)	a BCL collection's private change counter (_version in .NET, version in older Mono), tried by name; missing = the fix stays off
+src/TLDRevamp/Fixes/Performance/SaveKeyCache.cs	AccessTools.FieldRefAccess<T, int>(f)	the change counter found just above (a BCL collection's, not the game's)
