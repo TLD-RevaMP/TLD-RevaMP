@@ -36,8 +36,9 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [FrozenFlyers](../src/TLDRevamp/Fixes/GameBugs/FrozenFlyers.cs) | Frozen bats did the same |
 | [HandLayersAfterVr](../src/TLDRevamp/Fixes/GameBugs/HandLayersAfterVr.cs) | The VR switch put a held item's switch collider back on a layer the car body hits |
 | [HeldCapCollision](../src/TLDRevamp/Fixes/GameBugs/HeldCapCollision.cs) | A carried item's fuel or oil cap kept its collision with collision toggled off |
-| [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads (hitched trailers blew apart) |
+| [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads, until every saved item around is placed (hitched trailers blew apart, cars were let go before their wheels) |
 | [LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs) | The player fell through ground that was still being made on load |
+| [SpreadContainers](../src/TLDRevamp/Fixes/GameBugs/SpreadContainers.cs) | Items in a basket or glovebox moved out of place at load (placed after the container stopped looking) |
 | [MainDisplayMove](../src/TLDRevamp/Fixes/GameBugs/MainDisplayMove.cs) | Choosing another Main display left the game's screen black and the menus unclickable on the new one |
 | [MissingTrailerSlot](../src/TLDRevamp/Fixes/GameBugs/MissingTrailerSlot.cs) | A trailer saved on a removed mod's hitch was welded to the car |
 | [TerrainGrassOff](../src/TLDRevamp/Fixes/GameBugs/TerrainGrassOff.cs) | The Grass setting off left the grass on grassland terrain (only the first of a tile's two materials was swapped) |

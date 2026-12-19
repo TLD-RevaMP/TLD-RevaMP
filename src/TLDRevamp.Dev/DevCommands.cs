@@ -182,6 +182,7 @@ namespace TLDRevamp
             DebugBridge.Register("spawnpile", arg => Run("spawnpile", arg));
             DebugBridge.Register("loadwatch", arg => Run("loadwatch", arg));
             DebugBridge.Register("loadtrace", arg => Run("loadtrace", arg));
+            DebugBridge.Register("loadaudit", arg => Run("loadaudit", arg));
             DebugBridge.Register("attachlog", arg => Run("attachlog", arg));
             DebugBridge.Register("modscan", arg => Run("modscan", arg));
             DebugBridge.Register("banner", arg => Run("banner", arg));
@@ -374,6 +375,15 @@ namespace TLDRevamp
                         int.Parse(a[5]), float.Parse(a[6], ci), float.Parse(a[7], ci), int.Parse(a[8]));
                 }
                 case "loadwatch": return Fixes.LoadWatch.Stats();
+                case "loadaudit":
+                {
+                    var la = (arg ?? "").Trim().Split(' ');
+                    var ci = System.Globalization.CultureInfo.InvariantCulture;
+                    if (la[0] == "mounts") return Fixes.LoadAudit.Mounts();
+                    if (la[0] == "spawn") return Fixes.LoadAudit.Spawn(int.Parse(la[1]), float.Parse(la[2], ci), float.Parse(la[3], ci), la.Length > 4 ? float.Parse(la[4], ci) : 0.6f);
+                    if (la[0] == "fill") return Fixes.LoadAudit.Fill(int.Parse(la[1]), int.Parse(la[2]), la.Length > 3 ? float.Parse(la[3], ci) : 15f);
+                    return Fixes.LoadAudit.Stats(la[0] == "all");
+                }
                 case "loadtrace": return "{\"trace\":" + Json.Str(Fixes.LoadWatch.TraceText) + "}";
                 case "attachlog": return Diagnostics.AttachLog.Stats;
                 case "modscan":

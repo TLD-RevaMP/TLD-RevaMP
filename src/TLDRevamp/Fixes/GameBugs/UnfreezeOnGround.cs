@@ -44,6 +44,7 @@ namespace TLDRevamp.Fixes
             // in range each second, and could let a copy's hitch partner go against that refusal
             if (!__runOriginal) return false;
             if (Net.Tpa.Holding(__instance.RB) || LoadFreeze.Holding) return false;
+            if (WaitForPlacing && __instance.RB != null && __instance.RB.isKinematic && PlacingQueued()) { HeldForPlacing++; return false; }
             if (__instance.RB == null || !__instance.RB.isKinematic || __instance.buried) return true;
             if (FlyersFree && __instance.GetComponent<randomFlyer>() != null) { FlyersLetGo++; return true; }
             if (_partnerCall) return true;   // let go with its hitch partner: both were checked there
@@ -186,6 +187,24 @@ namespace TLDRevamp.Fixes
             return false;
         }
 
+        /// RevaMP places stored items a few per frame (FarItemLookup.Spread), so the streamer's once-a-second pass could let a
+        /// car go before its wheels, doors and load were placed (they came 2-3 s later and the car jumped 22 cm, Volkan's
+        /// 12-18 world), or a basket's contents before the basket took them (SpreadContainers). While placements are still
+        /// queued nothing frozen is let go; the queue normally empties within the second. Past PlacingHoldS of a queue that
+        /// never empties (driving through a dense area), the pass goes on as before.
+        /// A/B: WaitForPlacing false = before.
+        public static bool WaitForPlacing = true;
+        public static float PlacingHoldS = 5f;
+        public static long HeldForPlacing;
+        /// Set by the plugin: since when FarItemLookup's queue has held placements without emptying (realtime, -1: empty);
+        /// unset (the unit tests), never.
+        internal static System.Func<float> PlacingQueuedSince;
+        internal static bool PlacingQueued()
+        {
+            float since = PlacingQueuedSince != null ? PlacingQueuedSince() : -1f;
+            return since >= 0 && Time.realtimeSinceStartup - since < PlacingHoldS;
+        }
+
         /// Hitched cars and trailers (A/B: HitchPairs false = each on its own, as before).
         public static bool HitchPairs = true;
         public static long HeldForPartner, PartnersLetGo;
@@ -246,6 +265,6 @@ namespace TLDRevamp.Fixes
 
         public static string Stats => "{\"enabled\":" + ("true") + ",\"held\":" + Held + ",\"heldFar\":" + HeldFar +
                                       ",\"released\":" + Released + ",\"timedOut\":" + TimedOut + ",\"waiting\":" + _held.Count +
-                                      ",\"footprint\":" + (Footprint ? "true" : "false") + ",\"footprintCarried\":" + FootprintCarried + ",\"buildingUnder\":" + (BuildingUnder ? "true" : "false") + ",\"buildingCarried\":" + BuildingCarried + ",\"flyersLetGo\":" + FlyersLetGo + ",\"groundThere\":" + (GroundThere ? "true" : "false") + ",\"groundThereCarried\":" + GroundThereCarried + ",\"frozenNotGround\":" + (FrozenNotGround ? "true" : "false") + ",\"frozenSkipped\":" + FrozenSkipped + ",\"hitchPairs\":" + (HitchPairs ? "true" : "false") + ",\"heldForPartner\":" + HeldForPartner + ",\"partnersLetGo\":" + PartnersLetGo + "}";
+                                      ",\"footprint\":" + (Footprint ? "true" : "false") + ",\"footprintCarried\":" + FootprintCarried + ",\"buildingUnder\":" + (BuildingUnder ? "true" : "false") + ",\"buildingCarried\":" + BuildingCarried + ",\"flyersLetGo\":" + FlyersLetGo + ",\"groundThere\":" + (GroundThere ? "true" : "false") + ",\"groundThereCarried\":" + GroundThereCarried + ",\"frozenNotGround\":" + (FrozenNotGround ? "true" : "false") + ",\"frozenSkipped\":" + FrozenSkipped + ",\"heldForPlacing\":" + HeldForPlacing + ",\"hitchPairs\":" + (HitchPairs ? "true" : "false") + ",\"heldForPartner\":" + HeldForPartner + ",\"partnersLetGo\":" + PartnersLetGo + "}";
     }
 }

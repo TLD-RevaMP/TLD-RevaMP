@@ -154,7 +154,7 @@ namespace TLDRevamp
             DevHooks.SessionStopped += Net.PlayerBots.Reset; DevHooks.BotsTick += Net.PlayerBots.Tick;
             DevHooks.Packet += Net.ItemTraffic.Packet; DevHooks.TrafficReset += Net.ItemTraffic.Reset;
             DevHooks.TpaObject += ObjectPanelEvents.TpaObject;
-            DevHooks.PlayerEditionApplied += () => { Fixes.LoadWatch.Enabled = false; Net.EntityItemWatch.ItemWatch = false; Net.EntityHealthWatch.HealthWatch = false; Net.EntityHealthWatch.AutoMarks = false; Net.EntityPartWatch.PartWatch = false; Net.EntityPartWatch.PartWatchMarks = false; };
+            DevHooks.PlayerEditionApplied += () => { Fixes.LoadWatch.Enabled = false; Fixes.LoadAudit.Enabled = false; Net.EntityItemWatch.ItemWatch = false; Net.EntityHealthWatch.HealthWatch = false; Net.EntityHealthWatch.AutoMarks = false; Net.EntityPartWatch.PartWatch = false; Net.EntityPartWatch.PartWatchMarks = false; };
             ReproRecorder.SimulationSnapshot = () => NetworkConditions.ReproRow(NetworkConditions.Current);
             Net.MpServer.DiagnosticMessage += (server, from, type, reader) => Net.ServerPanels.For(server).PanelMessage(from, type, reader);
             Net.MpServer.DiagnosticPeerLeft += (server, player) => Net.ServerPanels.For(server).PeerLeft(player);

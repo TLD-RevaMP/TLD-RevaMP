@@ -1036,6 +1036,8 @@ namespace TLDRevamp
                 case "poistore": return TLDRevamp.Fixes.PoiItemsStore.Stats;
                 case "unfreezeground": return TLDRevamp.Fixes.UnfreezeOnGround.Stats;
                 case "loadfreeze": return TLDRevamp.Fixes.LoadFreeze.Stats;
+                case "spreadcontainers": return TLDRevamp.Fixes.SpreadContainers.Stats;
+                case "faritemlookup": return TLDRevamp.Fixes.FarItemLookup.Stats;
                 case "fallrescue": return arg == "test" ? TLDRevamp.Fixes.FallRescueTools.Test() : TLDRevamp.Fixes.FallRescueTools.Stats;
                 case "stillfrozen": return TLDRevamp.Fixes.LoadFreezeTools.StillFrozen(string.IsNullOrEmpty(arg) ? 150f : float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
                 case "terrainkeep": return TLDRevamp.Fixes.TerrainRestartKeep.Stats();

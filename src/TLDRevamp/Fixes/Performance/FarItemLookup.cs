@@ -35,6 +35,21 @@ namespace TLDRevamp.Fixes
         public static long MultiplayerPasses, OutOfRange, DyingSkipped;
         private static readonly FrameWorkBudget Work = new FrameWorkBudget();
         public static double BudgetMs = 3.0;
+        /// While a world loads (LoadFreeze holds, everything frozen and the player waiting) the queue drains this much
+        /// faster: the load waits for it (a 3 ms frame budget took Volkan's 107-item world 13 s to place).
+        public static double LoadBudgetMs = 25.0;
+        /// Placements still queued: the load waits for them, the streamer lets nothing go meanwhile (UnfreezeOnGround).
+        internal static int PendingCount => Pending.Count;
+        /// Since when the queue has held placements without emptying (realtime; -1: empty).
+        internal static float PendingSince = -1f;
+        /// The frame the last queued item was placed, and whether the streamer's latest pass queued anything new.
+        internal static int LastPlacedFrame = -1;
+        internal static bool LastPassQueued;
+        /// Set by the plugin (LoadFreeze.Holding, SpreadContainers.Placed / AfterPlacing); unset (the unit tests), none.
+        internal static System.Func<bool> LoadHolding;
+        internal static System.Action<tosaveitemscript> OnPlaced;
+        internal static System.Action OnDrained;
+        private static long _deferredAtPass;
         public static long Deferred, PlacedLater, SkippedLater, MaxQueue, SaveFlushes;
         public static double MaxTickMs;
 
@@ -69,6 +84,7 @@ namespace TLDRevamp.Fixes
             _active = _indexReady = _spreading = false;
             if (Patched == 0) return;
             _active = true;
+            _deferredAtPass = Deferred;
             Sw.Restart();
             Calls++;
             var s = __instance;
@@ -76,7 +92,7 @@ namespace TLDRevamp.Fixes
             _spreading = CanSpread();
             if (_spreading)
             {
-                if (_owner != s || _save != save) { Pending.Clear(); PendingSet.Clear(); _owner = s; _save = save; }
+                if (_owner != s || _save != save) { Pending.Clear(); PendingSet.Clear(); PendingSince = -1f; _owner = s; _save = save; }
                 if (Net.Mp.Server != null || Net.Mp.Client != null) MultiplayerPasses++;
             }
             else Flush();
@@ -93,6 +109,7 @@ namespace TLDRevamp.Fixes
             if (!_active) return;
             _active = _indexReady = false;
             LastSelected = __instance.addFromFar.Count;
+            LastPassQueued = _spreading && Deferred > _deferredAtPass;
             if (_spreading)
             {
                 // the game's placing loop handed every selected id to the queue in its order; past the budget the rest waits
@@ -124,7 +141,7 @@ namespace TLDRevamp.Fixes
         public static bool PlaceIndex(List<save_item> items, uint id, out int index)
         {
             if (!_spreading) return savedatascript.IndexOfID(items, id, out index);
-            if (PendingSet.Add(id)) { Pending.Enqueue(id); Deferred++; }
+            if (PendingSet.Add(id)) { Pending.Enqueue(id); Deferred++; if (PendingSince < 0) PendingSince = Time.realtimeSinceStartup; }
             index = -1;
             return false;
         }
@@ -152,7 +169,7 @@ namespace TLDRevamp.Fixes
             if (Pending.Count == 0) return;
             var s = itemPlaceRemoveScript.s;
             if (s == null || s != _owner || savedatascript.s != _save || savedatascript.s == null || savedatascript.s.data == null || menuhandler.s == null || menuhandler.s.currentMainMap == null)
-            { Pending.Clear(); PendingSet.Clear(); return; }
+            { Pending.Clear(); PendingSet.Clear(); PendingSince = -1f; return; }
             if (!CanSpread()) { Flush(); return; }
             Sw.Restart();
             Drain(s);
@@ -162,13 +179,20 @@ namespace TLDRevamp.Fixes
 
         private static void Drain(itemPlaceRemoveScript s)
         {
-            Work.Begin(Time.frameCount, BudgetMs);
+            Work.Begin(Time.frameCount, LoadHolding != null && LoadHolding() ? LoadBudgetMs : BudgetMs);
             while (Pending.Count > 0 && Work.CanRun)
             {
                 long start = Stopwatch.GetTimestamp();
                 Next(s);
                 Work.Charge(Stopwatch.GetTimestamp() - start);
             }
+            Drained();
+        }
+
+        private static void Drained()
+        {
+            if (Pending.Count == 0) PendingSince = -1f;
+            OnDrained?.Invoke();
         }
 
         /// All deferred placements now (before a save, when spreading stops).
@@ -176,8 +200,9 @@ namespace TLDRevamp.Fixes
         {
             var s = itemPlaceRemoveScript.s;
             if (Pending.Count == 0) return;
-            if (s == null || s != _owner || savedatascript.s != _save || savedatascript.s == null || savedatascript.s.data == null || menuhandler.s == null || menuhandler.s.currentMainMap == null) { Pending.Clear(); PendingSet.Clear(); return; }
+            if (s == null || s != _owner || savedatascript.s != _save || savedatascript.s == null || savedatascript.s.data == null || menuhandler.s == null || menuhandler.s.currentMainMap == null) { Pending.Clear(); PendingSet.Clear(); PendingSince = -1f; return; }
             while (Pending.Count > 0) Next(s);
+            Drained();
         }
 
         private static void Next(itemPlaceRemoveScript s)
@@ -196,7 +221,12 @@ namespace TLDRevamp.Fixes
                         if ((mainscript.GlobalFromUnityPos(center.upos) - save.data.itemData.items[k].transform.pos).magnitude < s.itemSpawnDist) { near = true; break; }
                     if (!near) { OutOfRange++; return; }
                 }
-                if (PlaceOneAsTheGame(s, save, cid)) PlacedLater++; else SkippedLater++;
+                if (PlaceOneAsTheGame(s, save, cid))
+                {
+                    PlacedLater++; LastPlacedFrame = Time.frameCount;
+                    if (OnPlaced != null && save.items.TryGetValue(cid, out var placed)) OnPlaced(placed);
+                }
+                else SkippedLater++;
             }
             catch (System.Exception e) { Plugin.Log.LogWarning("FarItemLookup: placing " + cid + ": " + e.Message); }
         }
@@ -224,6 +254,6 @@ namespace TLDRevamp.Fixes
             ",\"verifyChecks\":" + VerifyChecks + ",\"verifyMismatches\":" + VerifyMismatches + ",\"spread\":" + (Spread ? "true" : "false") +
             ",\"spreadMultiplayer\":" + (SpreadMultiplayer ? "true" : "false") + ",\"multiplayerPasses\":" + MultiplayerPasses +
             ",\"outOfRange\":" + OutOfRange + ",\"dyingSkipped\":" + DyingSkipped + ",\"pending\":" + Pending.Count + ",\"deferred\":" + Deferred + ",\"placedLater\":" + PlacedLater + ",\"skippedLater\":" + SkippedLater +
-            ",\"maxQueue\":" + MaxQueue + ",\"saveFlushes\":" + SaveFlushes + ",\"maxTickMs\":" + MaxTickMs.ToString("F3") + "}";
+            ",\"maxQueue\":" + MaxQueue + ",\"lastPassQueued\":" + (LastPassQueued ? "true" : "false") + ",\"saveFlushes\":" + SaveFlushes + ",\"maxTickMs\":" + MaxTickMs.ToString("F3") + "}";
     }
 }

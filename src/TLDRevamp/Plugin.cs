@@ -170,6 +170,10 @@ namespace TLDRevamp
             Replay.ReplayMods.Install();   // and its replay channels (API 4)
             Fixes.UnfreezeOnGround.BuildingComingAt = Fixes.PendingBuildings.At;   // the ground hold asks whether a building is still to come
             Fixes.UnfreezeOnGround.IsCopy = Net.Entities.IsPresentationCopy;   // and whether a frozen item under it is another player's copy
+            Fixes.UnfreezeOnGround.PlacingQueuedSince = () => Fixes.FarItemLookup.PendingCount > 0 ? Fixes.FarItemLookup.PendingSince : -1f;   // and whether saved items are still being placed
+            Fixes.FarItemLookup.LoadHolding = () => Fixes.LoadFreeze.Holding;   // a world loading: the placing queue drains faster
+            Fixes.FarItemLookup.OnPlaced = Fixes.SpreadContainers.Placed;   // what the queue placed: the containers near it look again
+            Fixes.FarItemLookup.OnDrained = Fixes.SpreadContainers.AfterPlacing;
             // The XR session (issue #41). OpenXR is what the game ships and what it uses; the bridge only owns the
             // loader's life when the session is asked for. The no-pre-init loader is a deliberate fallback and is off
             // by default: the plain loader is the one the game expects.
