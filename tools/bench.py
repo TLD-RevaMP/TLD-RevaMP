@@ -247,10 +247,10 @@ class Bridge:
     before every command, the lease every LEASE_RECHECK_S: a bridge that answers but belongs to another copy (the wrong game directory, the
     wrong prefix, the wrong port) is refused, because a test that talks to somebody else's game means nothing.
     """
-    def __init__(self, remote=None, port=None, game_dir=None, compat=None):
+    def __init__(self, remote=None, port=None, game_dir=None, compat=None, steam_ns=None):
         import launchguard
         self.remote = remote or REMOTE
-        self.spec = launchguard.specification(bool(self.remote), game_dir, compat, port)
+        self.spec = launchguard.specification(bool(self.remote), game_dir, compat, port, steam_ns)
         self.spec = launchguard.run(self.spec, "verify", self.remote)["spec"]
         self._lease_seen = time.monotonic()
         destination = self.spec["port"]

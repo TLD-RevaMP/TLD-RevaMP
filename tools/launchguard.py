@@ -11,7 +11,7 @@ import sys
 import tldenv
 
 
-def specification(remote=False, game_dir=None, compat=None, port=None):
+def specification(remote=False, game_dir=None, compat=None, port=None, steam_ns=None):
     raw_port = port if port is not None else os.environ.get('TLD_REMOTE_BRIDGE_PORT' if remote else 'TLD_BRIDGE_PORT')
     if raw_port is None:
         raise RuntimeError('set an explicit unique TLD_BRIDGE_PORT / TLD_REMOTE_BRIDGE_PORT')
@@ -28,7 +28,8 @@ def specification(remote=False, game_dir=None, compat=None, port=None):
             'quiet_owner': os.environ.get('TLD_QUIET_OWNER', '').strip(),
             # a game of a SECOND Steam client (another account) runs in that client's namespace: its run folder on the
             # target (tools/steamns.sh); empty: the user's own, first client
-            'steam_ns': os.environ.get('TLD_REMOTE_STEAM_NS' if remote else 'TLD_STEAM_NS', '').strip()}
+            # (steam_ns given: this copy's, whatever the environment says: two copies of one run on different clients)
+            'steam_ns': (os.environ.get('TLD_REMOTE_STEAM_NS' if remote else 'TLD_STEAM_NS', '') if steam_ns is None else steam_ns).strip()}
 
 
 BROKER_STAGE_SCRIPT = """

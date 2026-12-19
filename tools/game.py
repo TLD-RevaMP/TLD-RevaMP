@@ -177,14 +177,14 @@ class ProtectedSession:
         return False
 
 
-def prefix_launch_cmd(args=(), compat=None, game_dir=None, port=None):
+def prefix_launch_cmd(args=(), compat=None, game_dir=None, port=None, steam_ns=None):
     """Return only the target-side guarded launcher, including every prefix override caller."""
     import launchguard
     if compat is not None and game_dir is None:
         raise RuntimeError("a prefix override requires its own explicit game directory and port")
     if compat is not None and port is None:
         raise RuntimeError("a prefix override requires its own explicit port")
-    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port)
+    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port, steam_ns)
     spec["args"] = list(args)
     return launchguard.command(spec, "launch")
 
@@ -285,12 +285,12 @@ def quit_game(timeout=60):
     kill_prefix()
 
 
-def kill_prefix(compat=None, game_dir=None, port=None):
+def kill_prefix(compat=None, game_dir=None, port=None, steam_ns=None):
     """Signal only exact leased PID/start identities on the selected machine; no name/regex kills."""
     import launchguard
     if compat is not None and (game_dir is None or port is None):
         raise RuntimeError("cleanup override requires game directory, prefix and port")
-    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port)
+    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port, steam_ns)
     # Right after a quit, Wine's processes are still exiting: one can change identity between the guard's check and its
     # signal, and the guard refuses rather than signal a PID it can no longer prove. Asking again once they are gone is safe.
     deadline = time.monotonic() + 15
