@@ -349,6 +349,12 @@ namespace TLDRevamp.Net
 
         // ------------------------------------------------------------------ the joiner's side
 
+        /// Whether a catalog of this trust can make a mod Official (docs/plans/MOD-SYNC-PLAN.md, "Official RevaMP or Third
+        /// party"): signed by a RevaMP maintainer, from wherever it was read; or, until signing is required, read over HTTPS
+        /// from RevaMP's own built-in address (never an address a host or a player named). Local test files never.
+        internal static bool CatalogOfficial(ModCatalog.CatalogTrust trust, bool builtInAddress) =>
+            trust == ModCatalog.CatalogTrust.Signed || trust == ModCatalog.CatalogTrust.Https && builtInAddress;
+
         public enum Label { Official, ThirdParty, Unavailable }
 
         /// How the joiner's game labels one of the host's mods. The host has no field that says "official": a mod is

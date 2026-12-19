@@ -17,14 +17,6 @@ namespace TLDRevamp.Net
     /// with the wire); until then only the dev bridge's `mods sync test` does.
     internal static class ModSyncPrompt
     {
-        /// When a catalog mod is Official (docs/plans/MOD-SYNC-PLAN.md, "Official RevaMP or Third party"): "https" = the
-        /// catalog read from the built-in address over HTTPS (certificate errors fatal: no certificate handler anywhere,
-        /// never http, never an address a host names), the trust today's Mods screen already installs with; decided
-        /// 2026-12-15 so M3 can download before the catalog is signed.
-        /// TODO(mod sync, updater M5 "catalog signing"): "signed" once mods.json.sig exists, i.e. require
-        /// ModCatalog.Trust == CatalogTrust.Signed (the updater's maintainer keys) in CatalogTrusted below.
-        internal const string CatalogTrust = "https";
-
         internal static string Status = "idle";
         internal static ModSync.Plan Current;
         internal static string HostName;
@@ -41,8 +33,9 @@ namespace TLDRevamp.Net
         /// catalog can stand in for a third-party mirror list.
         internal static bool TestCatalogUntrusted;
 
-        internal static bool CatalogTrusted => !TestCatalogUntrusted && CatalogTrust == "https" && ModCatalog.Current != null && !ModCatalog.CatalogUnavailable &&
-            ModCatalog.Url != null && ModCatalog.CatalogAddress(ModCatalog.Url.Value) == ModCatalog.DefaultUrl;
+        /// May the current catalog make a mod Official (ModSync.CatalogOfficial: Signed, or Https read from the built-in address)?
+        internal static bool CatalogTrusted => !TestCatalogUntrusted && ModCatalog.Current != null && !ModCatalog.CatalogUnavailable &&
+            ModSync.CatalogOfficial(ModCatalog.Trust, ModCatalog.Url != null && ModCatalog.CatalogAddress(ModCatalog.Url.Value) == ModCatalog.DefaultUrl);
 
         /// The host's list arrived with a refusal: ask on the main menu (after the live catalog is read).
         internal static void Show(ModSync.HostList host, string hostName, ulong steamId, string address)
@@ -71,7 +64,10 @@ namespace TLDRevamp.Net
                     Runner();
                 }
             }
-            if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f) { _rejoinChecked = true; Rejoin(); }
+            // the rejoin waits for Steam (under Proton it can still be logging on seconds after the menu is in): a join
+            // tried before that throws, and the set lasts this one start only (2026-12-18: a friend's rejoin failed
+            // unseen, he restarted to get back in and was on his own mods again)
+            if (!_rejoinChecked && Time.timeSinceLevelLoad > 3f && (ReadyToJoin() || Time.timeSinceLevelLoad > RejoinWaitSeconds)) { _rejoinChecked = true; Rejoin(); }
             if (_question != null)
             {
                 // the card's text may shrink further for mod sync's lists; any other question gets the usual floor back
@@ -328,19 +324,49 @@ namespace TLDRevamp.Net
 
         // ------------------------------------------------------------------ the next start: rejoin
 
+        /// How long the rejoin waits for Steam to be logged on before it tries anyway; a join that can't start is then
+        /// shown as a join error and on the menu line (the set still runs for this start: joining from Multiplayer works).
+        internal const float RejoinWaitSeconds = 60f;
+
+        /// Steam is up and logged on, and the game's own lobby isn't on: a join can start (Mp.JoinCanStart's checks).
+        static bool ReadyToJoin()
+        {
+            try { return SteamTransport.SteamReady && Steamworks.SteamUser.BLoggedOn() && !MpScreen.GameMultiplayerOn; }
+            catch { return false; }
+        }
+
         static void Rejoin()
         {
+            string host = "the host";
             try
             {
                 if (!ModSets.TakeRejoin(Bep, DateTime.UtcNow, out ulong sid, out string addr)) return;
-                string host = ModSets.HostOf(Bep, ModSets.Active(Bep)) ?? "the host";
-                Plugin.Log.LogInfo("mod sync: rejoining " + host + " with their mods");   // no ids or addresses in the log
+                host = ModSets.HostOf(Bep, ModSets.Active(Bep)) ?? host;
+                Plugin.Log.LogInfo("mod sync: rejoining " + host + " with their mods after " + Time.timeSinceLevelLoad.ToString("F0") + " s");   // no ids or addresses in the log
                 Status = "rejoining";
                 if (sid != 0) { Session.LastJoinSteamId = sid; Session.LastJoinAddress = null; Mp.JoinFriend(sid); }
                 else { Session.LastJoinAddress = addr; Session.LastJoinSteamId = 0; Mp.Join(addr); }
             }
-            catch (Exception e) { Status = "rejoin failed: " + e.Message; Plugin.Log.LogWarning("mod sync: rejoin: " + e.Message); }
+            catch (JoinErrorException je)
+            {
+                // shown like any join that can't start, not only logged: this start still runs the host's mods, so a
+                // join from the Multiplayer screen now gets in; a restart would bring the player's own mods back
+                Status = "rejoin failed: " + je.Error.Code;
+                Plugin.Log.LogWarning("mod sync: rejoin can't start: " + je.Error.Code);
+                MenuLine = RejoinFailedLine(host);
+                Session.Failed(je.Error);
+            }
+            catch (Exception e)
+            {
+                Status = "rejoin failed: " + e.Message;
+                Plugin.Log.LogWarning("mod sync: rejoin: " + e);
+                MenuLine = RejoinFailedLine(host);
+            }
         }
+
+        static string RejoinFailedLine(string host) =>
+            "Playing with " + host + "'s mods for this start, but joining them again didn't start. Join them from Multiplayer now: " +
+            "restarting the game brings your own mods back.";
 
         // ------------------------------------------------------------------ what this game has
 

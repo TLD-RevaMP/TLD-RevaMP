@@ -91,6 +91,12 @@ The Mods button (main menu, between Settings and Exit; also in the pause menu) o
 Installed tabs, a search, a sort, and Install (or Update), Disable / Enable and Remove on each mod. Changes take
 effect at the next start. Mods you installed by hand show "By hand".
 The live mod catalog is the list of installable releases. Downloads must match its DLL SHA-256.
-When joining with missing mods, Install or Install all downloads matching files from the catalog.
-The host never sends files. Restart the game, then join again. Hand-installed mods load as usual;
-replace those copies by hand. Copy list includes names, versions, source links and mods to remove.
+JOINING A FRIEND WHO USES MODS
+Everyone in a game needs the same mods. When yours differ from the host's, the join stops and one card lists what
+you need. "Official RevaMP" mods come from RevaMP's checked list; "Third party" ones from a site the host chose,
+shown by name (someone else's code on your PC: download those only if you trust the host). Download & quit fetches
+them; every file must match the host's exactly, or nothing is installed. The host never sends files.
+Start the game again: it runs the host's mods for that one start and joins them by itself. The start after, your
+own mods are back. A mod the host installed by hand is named on the card (file, folder, fingerprint): get the file
+from the host, put it in that folder and join again. Copy list copies the details.
+When you host: Settings > Revamp > Mod mirror can name your own list for mods RevaMP's list doesn't have.

@@ -228,6 +228,11 @@ static class ModSyncTest
         var notThere = Mod("ModB", Mirror, ModSync.Kind.Loader, ("ModB.dll", H('d'), 40960), ("ModB/extra.bundle", H('2'), 5));
         Check("a mod with a file the mirror doesn't list: no release", ModSync.MirrorRelease(mirrorList, notThere) == null);
 
+        // ---- which catalog makes a mod Official
+        Check("a signed catalog: Official, wherever it was read", ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Signed, true) && ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Signed, false));
+        Check("an unsigned https catalog: only from the built-in address", ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Https, true) && !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Https, false));
+        Check("a local test file or no catalog: never", !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Local, true) && !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.None, true));
+
         // ---- the words
         Check("title", ModSync.Words.Title("Client 1", 3) == "Client 1 plays with 3 mods you don't have" && ModSync.Words.Title("Client 1", 1).EndsWith("1 mod you don't have"));
         Check("row names the version the joiner has", ModSync.Words.Row(plan.Rows[0]) == "Mod A 1.2.0 (you have 1.1.0)");
