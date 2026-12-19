@@ -17,13 +17,17 @@
 #   Steam's folders
 #            Steam and the games find their client through ~/.steam and ~/.local/share/Steam. With
 #            TLD_STEAMNS_HOME=<dir> the namespace shows <dir>/.steam and <dir>/.local/share/Steam at those two paths
-#            (the second client's own login, config and client files), with the first client's compatibilitytools.d and
-#            Steamworks Shared mounted read-only into it. The client and the games started inside see the same paths as
-#            anywhere else, so no tool path changes; the first client never sees any of it.
+#            (the second client's own login, config and client files, and reflink copies of the first client's Proton,
+#            Steam Linux Runtime and Steamworks Shared: a bind mount of a folder that holds mounts shows up empty in here).
+#            The client and the games started inside see the same paths as anywhere else, so no tool path changes; the
+#            first client never sees any of it.
 #   user     pasta's namespace maps you to root, and Steam refuses to run as root: a nested user namespace (bwrap)
 #            maps you to yourself, and holds the mount namespace.
 # pasta spawns the namespace (SELinux confines it: it may not join one another program made) with --no-pidns, so
 # everything inside keeps the host's process ids and /proc (Wine needs /proc/self; the test guard tracks host pids).
+# A game is NOT run wholesale in here: its nested compositor (gamescope) and anything that needs root (a launch
+# wrapper's sudo, ssh with the system's config: root-owned files show as "nobody" in a user namespace) stay outside, and
+# only the Steam runtime and the game are entered (see testlaunch.compose).
 # Entering takes two steps: pasta's user and network namespace first (you are root there, which allows the second),
 # then the nested user and mount namespace (you again, no capabilities left).
 set -eu
@@ -57,13 +61,8 @@ hold)
         *) set -- "$@" --ro-bind "$run/resolv.conf" "$real" ;;
     esac
     if [ -n "${TLD_STEAMNS_HOME:-}" ]; then
-        s=$HOME/.local/share/Steam
-        mkdir -p "$TLD_STEAMNS_HOME/.local/share/Steam/compatibilitytools.d" "$TLD_STEAMNS_HOME/.local/share/Steam/steamapps/common/Steamworks Shared" \
-                 "$TLD_STEAMNS_HOME/.steam" "$run/first-compat" "$run/first-shared"
-        # the first client's folders, set aside under the run folder before the second client's cover them
-        set -- "$@" --ro-bind "$s/compatibilitytools.d" "$run/first-compat" --ro-bind "$s/steamapps/common/Steamworks Shared" "$run/first-shared" \
-            --bind "$TLD_STEAMNS_HOME/.local/share/Steam" "$s" --bind "$TLD_STEAMNS_HOME/.steam" "$HOME/.steam" \
-            --ro-bind "$run/first-compat" "$s/compatibilitytools.d" --ro-bind "$run/first-shared" "$s/steamapps/common/Steamworks Shared"
+        mkdir -p "$TLD_STEAMNS_HOME/.local/share/Steam" "$TLD_STEAMNS_HOME/.steam"
+        set -- "$@" --bind "$TLD_STEAMNS_HOME/.local/share/Steam" "$HOME/.local/share/Steam" --bind "$TLD_STEAMNS_HOME/.steam" "$HOME/.steam"
     fi
     exec pasta --foreground --quiet -4 --no-pidns --config-net -a 198.51.100.2/24 -g 198.51.100.1 \
         --map-host-loopback 198.51.100.1 --dns-forward 198.51.100.1 \

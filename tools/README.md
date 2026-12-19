@@ -130,8 +130,9 @@ lives in a network, `/dev/shm` and mount namespace of its own that [`steamns.sh`
   internet (pasta; DNS through the host's resolver) and forwards in only the bridge ports `TLD_STEAMNS_PORTS` (default
   27200-27209: the bridge of a game in it must be one of these).
 - The mount namespace shows the second client's own folders (`TLD_STEAMNS_HOME`: its `.local/share/Steam` and `.steam`,
-  a reflink copy of the first client's files without its login) at the usual paths, with the first client's Proton
-  read-only inside. Every tool path is the same for both clients; nothing of the first client changes.
+  a reflink copy of the first client's files without its login, but with copies of its `compatibilitytools.d` and
+  `steamapps/common/{SteamLinuxRuntime_4,Steamworks Shared}`) at the usual paths. Every tool path is the same for both
+  clients; nothing of the first client changes. After a Proton or runtime update, copy them again.
 - The game's own files (copies, prefixes, saves, Proton, the runtime) are shared: only the Steam client differs.
   `steamapps` of the second client is empty on purpose: updating the game stays the first client's job.
 
@@ -161,7 +162,9 @@ Restart=on-failure
 ```
 
 `~/steam2/.local/share/Steam` is `cp -a --reflink` of the first client's Steam folder without `steamapps`, `userdata`,
-`config`, `logs`, `appcache`, `depotcache`, `local.vdf` and `compatibilitytools.d`. Sign the second account in once, by
+`config`, `logs`, `appcache`, `depotcache` and `local.vdf`, plus `compatibilitytools.d` and `steamapps/common/` with
+`SteamLinuxRuntime_4` and `Steamworks Shared` (a launch wrapper that does its own ssh/sudo checks runs them outside and
+enters the namespace for the game itself: `TLD_STEAM_NS_BY_SLR=1`, it gets `TLD_STEAM_NS_RUN` and `TLD_STEAMNS_SCRIPT`). Sign the second account in once, by
 hand (a person types the password and Steam Guard code: never a script): start `tld-steam2` with `DISPLAY` on a desktop
 you can see and without `-silent`; "remember me" keeps it logged in across restarts. `steamns.sh status <run folder>`
 says whether the namespace is up; `steamns.sh enter <run folder> <command>` runs a command inside it (e.g. `ss -ltn`).

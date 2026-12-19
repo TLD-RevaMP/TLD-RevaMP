@@ -29,6 +29,7 @@ def specification(remote=False, game_dir=None, compat=None, port=None, steam_ns=
             # a game of a SECOND Steam client (another account) runs in that client's namespace: its run folder on the
             # target (tools/steamns.sh); empty: the user's own, first client
             # (steam_ns given: this copy's, whatever the environment says: two copies of one run on different clients)
+            'steam_ns_by_slr': os.environ.get('TLD_REMOTE_STEAM_NS_BY_SLR' if remote else 'TLD_STEAM_NS_BY_SLR', '') in ('1', 'true', 'yes'),
             'steam_ns': (os.environ.get('TLD_REMOTE_STEAM_NS' if remote else 'TLD_STEAM_NS', '') if steam_ns is None else steam_ns).strip()}
 
 

@@ -960,19 +960,23 @@ class CompositionTests(unittest.TestCase):
             outer = self.composed(**over)
             self.assertNotIn('TLD_TEST_DESKTOP=none', outer)
 
-    def test_second_steam_client_wraps_the_game_in_its_namespace(self):
+    def test_second_steam_client_wraps_the_runtime_and_game_in_its_namespace(self):
         run = str(self.root/'steam2')
-        plain = self.composed(desktop='none', headless=True)
-        wrapped = self.composed(desktop='none', headless=True, steam_ns=run)
-        self.assertNotIn('steamns.sh', ' '.join(plain))
+        self.assertNotIn('steamns.sh', ' '.join(self.composed(desktop='none', headless=True)))
         with patch.object(target, 'steamns_path', return_value=pathlib.Path('/fake/steamns.sh')):
             wrapped = self.composed(desktop='none', headless=True, steam_ns=run)
+            by_slr = self.composed(desktop='none', headless=True, steam_ns=run, steam_ns_by_slr=True)
         at = wrapped.index('/fake/steamns.sh')
-        # inside the unit (after the inner shim), around the whole game command: gamescope first, then the game
-        self.assertGreater(at, wrapped.index('--inner'))
+        entry = next(i for i, a in enumerate(wrapped) if a.endswith('_v2-entry-point'))
+        # inside the unit, after the environment, around ONLY the runtime entry point and the game: gamescope stays outside
         self.assertEqual(wrapped[at - 1:at + 3], ['/bin/sh', '/fake/steamns.sh', 'enter', run])
-        self.assertIn('gamescope', wrapped[at + 3] if wrapped[at + 3].endswith('gamescope') else ' '.join(wrapped[at + 3:at + 5]))
-        self.assertLess(at, next(i for i, a in enumerate(wrapped) if a.startswith('STEAM_COMPAT_DATA_PATH=')))
+        self.assertEqual(entry, at + 3)
+        self.assertGreater(at, next(i for i, a in enumerate(wrapped) if a.startswith('STEAM_COMPAT_DATA_PATH=')))
+        self.assertLess(next(i for i, a in enumerate(wrapped) if a.endswith('gamescope')), at)
+        # a runtime stand-in that does its own checks outside (ssh, sudo) enters the namespace itself, told where
+        self.assertNotIn('/fake/steamns.sh enter', ' '.join(by_slr))
+        self.assertIn('TLD_STEAM_NS_RUN=' + run, by_slr)
+        self.assertIn('TLD_STEAMNS_SCRIPT=/fake/steamns.sh', by_slr)
 
     def test_second_steam_client_namespace_must_be_up_and_forward_the_port(self):
         run = self.root/'steam2'

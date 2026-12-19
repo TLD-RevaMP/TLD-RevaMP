@@ -476,6 +476,24 @@ def steamns_path():
     return path
 
 
+def steam_ns_env(spec):
+    """The game's environment for a second Steam client whose launch wrapper (the runtime stand-in) enters the namespace
+    itself: it needs the namespace's run folder and the script (spec steam_ns_by_slr)."""
+    if spec.get('steam_ns') and spec.get('steam_ns_by_slr'):
+        return ['TLD_STEAM_NS_RUN=' + spec['steam_ns'], 'TLD_STEAMNS_SCRIPT=' + str(steamns_path())]
+    return []
+
+
+def steam_ns_wrap(spec):
+    """The command prefix that puts the Steam runtime and the game into the second Steam client's namespace: its own
+    network (127.0.0.1:57343 is that client), /dev/shm and Steam folders. Only those: gamescope stays outside. A runtime
+    stand-in that must run its own checks outside the namespace (ssh, sudo: neither works inside a user namespace) enters
+    it itself (steam_ns_by_slr) and gets TLD_STEAM_NS_RUN / TLD_STEAMNS_SCRIPT for that."""
+    if not spec.get('steam_ns') or spec.get('steam_ns_by_slr'):
+        return []
+    return ['/bin/sh', str(steamns_path()), 'enter', spec['steam_ns']]
+
+
 def quiet_args(spec):
     """The inner shim checks the quiet window again once admitted (launchshim.quiet_window): the owner allowed through,
     and where it says why it refused."""
@@ -525,16 +543,13 @@ def compose(spec, token, env):
         'STEAM_COMPAT_PROTON=1', 'SteamClientLaunch=1', 'SteamEnv=1',
         'SteamOverlayGameId=1017180', 'WINEDLLOVERRIDES=winhttp=n,b',
         'STEAM_COMPAT_FLAGS=search-cwd', 'TLD_TEST_LAUNCH_TOKEN=' + token,
+    ] + steam_ns_env(spec) + steam_ns_wrap(spec) + [
         str(canonical(spec['slr']) / '_v2-entry-point'), '--verb=waitforexitandrun', '--',
         str(canonical(spec['proton']) / 'proton'), 'waitforexitandrun',
         spec['game'] + '/TheLongDrive.exe'] + list(spec.get('flags', [])) + list(spec.get('args', []))
     if spec.get('headless'):
         # Inside the unit, so the nested compositor and its Xwayland belong to the same contained job.
         game_command = testdisplay.headless_prefix(spec['profile']) + game_command
-    if spec.get('steam_ns'):
-        # The second Steam client's network, /dev/shm and Steam folders: the game (and its nested compositor) must see
-        # that client, not the first. Still inside the unit, so the broker contains it as any other game.
-        game_command = ['/bin/sh', str(steamns_path()), 'enter', spec['steam_ns']] + game_command
     inner = [sys.executable, str(shim_path()), '--inner', spec['tokenfile'],
              '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log'] + quiet_args(spec) + ['--'] + game_command
     broker = [str(broker_path()), 'run', '--profile', 'game', '--name', broker_name(spec, token), '--'] + inner
