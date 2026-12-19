@@ -91,6 +91,62 @@ class ValidatorTests(unittest.TestCase):
                              build_version=vm.read_build_version())
         self.assertClean(report)
 
+    # ------------------------------------------------------------------ the mods' pictures
+
+    def picture_manifest(self, data=b"", base="mod-images/", **shot):
+        """A catalog with one picture in <tmp>/mod-images/test.mod/1.jpg (a real JPEG header, 1920x1080)."""
+        jpeg = (b"\xff\xd8\xff\xc0\x00\x11\x08\x04\x38\x07\x80\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\x00" * 40 + b"\xff\xd9") if not data else data
+        folder = self.dir / "mod-images" / "test.mod"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "1.jpg").write_bytes(jpeg)
+        entry = {"url": "test.mod/1.jpg", "sha256": hashlib.sha256(jpeg).hexdigest(), "size": len(jpeg), "caption": "A picture"}
+        entry.update(shot)
+        m = manifest()
+        m["imageBase"] = base
+        m["mods"][0]["screenshots"] = [entry]
+        self.write(m)
+        return jpeg
+
+    def test_a_picture_in_the_repository_passes(self):
+        self.picture_manifest()
+        report = self.run_validator()
+        self.assertClean(report)
+        self.assertEqual([f for f in report.findings if f["code"].startswith("picture")], [])
+
+    def test_a_missing_picture_file_is_refused(self):
+        self.picture_manifest(url="test.mod/2.jpg")
+        self.assertHas(self.run_validator(), "picture.missing")
+
+    def test_a_picture_with_the_wrong_hash_or_size_is_refused(self):
+        self.picture_manifest(sha256="0" * 64)
+        self.assertHas(self.run_validator(), "picture.hash")
+        self.picture_manifest(size=1)
+        self.assertHas(self.run_validator(), "picture.hash")
+
+    def test_a_picture_with_metadata_is_refused(self):
+        jpeg = b"\xff\xd8\xff\xe1\x00\x10Exif\x00\x00MM\x00*\x00\x00\x00\x08" + b"\xff\xc0\x00\x11\x08\x04\x38\x07\x80\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\x00" * 20 + b"\xff\xd9"
+        self.picture_manifest(data=jpeg)
+        self.assertHas(self.run_validator(), "picture.metadata")
+
+    def test_a_picture_that_is_not_a_picture_or_too_large_is_refused(self):
+        self.picture_manifest(data=b"not a picture at all")
+        self.assertHas(self.run_validator(), "picture.type")
+        self.picture_manifest(data=b"\xff\xd8\xff\xc0\x00\x11\x08\x0b\xb8\x0b\xb8\x03\x01\x22\x00\x02\x11\x01\x03\x11\x01" + b"\x00" * 40 + b"\xff\xd9")
+        self.assertHas(self.run_validator(), "picture.pixels")
+
+    def test_a_picture_path_that_leaves_its_folder_or_a_bad_base_is_refused(self):
+        self.picture_manifest(url="../outside.jpg")
+        self.assertHas(self.run_validator(), "picture.url")
+        self.picture_manifest(base="mod-images")
+        self.assertHas(self.run_validator(), "catalog.image-base")
+
+    def test_more_than_six_screenshots_is_refused(self):
+        self.picture_manifest()
+        m = json.loads(self.manifest.read_text(encoding="utf-8"))
+        m["mods"][0]["screenshots"] = m["mods"][0]["screenshots"] * 7
+        self.write(m)
+        self.assertHas(self.run_validator(), "picture.screenshots")
+
     # ------------------------------------------------------------------ the catalog's signature (--pubkey)
 
     def test_signature_checked_against_the_given_keys(self):

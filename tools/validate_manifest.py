@@ -42,7 +42,13 @@ GUID_CONST_RE = re.compile(r'BepInPlugin\(\s*(?P<name_const>Guid)\s*,')
 GUID_VALUE_RE = re.compile(r'const\s+string\s+(?P<name>Guid)\s*=\s*"(?P<guid>[A-Za-z0-9_.-]{1,64})"')
 PLUGIN_NAME_RE = re.compile(r'BepInPlugin\(\s*(?:"[^"]*"|Guid)\s*,\s*"(?P<name>[^"]+)"')
 
-MOD_KEYS = {"id", "name", "author", "description", "source", "versions"}
+MOD_KEYS = {"id", "name", "author", "description", "source", "versions", "tags", "kind", "side",
+            "icon", "iconSha256", "iconSize", "screenshots"}
+CATALOG_KEYS = ("format", "mods", "imageBase", "imageMirror")
+SCREENSHOT_KEYS = {"url", "sha256", "size", "caption"}
+# the Mods list's picture limits (src/TLDRevamp/Net/ModCatalog.cs)
+MAX_ICON_BYTES, MAX_SCREENSHOT_BYTES, MAX_SCREENSHOTS, MAX_CAPTION = 256 * 1024, 1024 * 1024, 6, 80
+MAX_SCREENSHOT_SIDE, MAX_SCREENSHOT_PIXELS, MAX_ICON_SIDE, MIN_PICTURE_SIDE = 2560, 2560 * 1440, 2048, 8
 VERSION_KEYS = {"version", "url", "file", "sha256", "size", "revamp"}
 REQUIRED_MOD_KEYS = ("id", "name", "versions")
 REQUIRED_VERSION_KEYS = ("version", "url", "sha256", "size")
@@ -173,7 +179,7 @@ def check_catalog_shape(raw: bytes, findings: List[Dict[str, str]]) -> Optional[
                                 "the catalog must be a JSON object, found %s" % type(data).__name__, ""))
         return None
     for key in sorted(data):
-        if key not in ("format", "mods"):
+        if key not in CATALOG_KEYS:
             findings.append(finding(SEVERITY_WARNING, "catalog.unknown-key", key,
                                     "'%s' is not a field the game reads" % key,
                                     "the game ignores unknown fields, so this is likely a typo"))
@@ -197,6 +203,158 @@ def check_catalog_shape(raw: bytes, findings: List[Dict[str, str]]) -> Optional[
         findings.append(finding(SEVERITY_WARNING, "catalog.mods.empty", "mods",
                                 "the catalog lists no mods", "the browser would say the catalog is empty"))
     return data
+
+
+def picture_size(data: bytes) -> Optional[Tuple[int, int]]:
+    """A PNG's or JPEG's width and height from its header, as the game reads them (ModImageCache.PixelSize)."""
+    if data[:8] == b"\x89PNG\r\n\x1a\n" and data[12:16] == b"IHDR" and len(data) >= 24:
+        return int.from_bytes(data[16:20], "big"), int.from_bytes(data[20:24], "big")
+    if data[:2] != b"\xff\xd8":
+        return None
+    i = 2
+    while i + 3 < len(data):
+        if data[i] != 0xFF:
+            return None
+        marker = data[i + 1]
+        if marker == 0xFF:
+            i += 1
+            continue
+        if marker == 0xD8 or 0xD0 <= marker <= 0xD7 or marker == 0x01:
+            i += 2
+            continue
+        if marker in (0xD9, 0xDA):
+            return None
+        length = int.from_bytes(data[i + 2:i + 4], "big")
+        if length < 2:
+            return None
+        if 0xC0 <= marker <= 0xCF and marker not in (0xC4, 0xC8, 0xCC) and i + 8 < len(data):
+            return int.from_bytes(data[i + 7:i + 9], "big"), int.from_bytes(data[i + 5:i + 7], "big")
+        i += 2 + length
+    return None
+
+
+def picture_metadata(data: bytes) -> bool:
+    """Whether a picture carries metadata that can name a camera, a place or a user (JPEG APP1 Exif/XMP, PNG text or
+    eXIf chunks); tools/modimages.py writes pictures without any."""
+    if data[:2] == b"\xff\xd8":
+        return b"Exif\x00\x00" in data[:65536] or b"http://ns.adobe.com/xap/" in data[:65536]
+    if data[:8] == b"\x89PNG\r\n\x1a\n":
+        i = 8
+        while i + 8 <= len(data):
+            length, kind = int.from_bytes(data[i:i + 4], "big"), data[i + 4:i + 8]
+            if kind in (b"tEXt", b"zTXt", b"iTXt", b"eXIf"):
+                return True
+            if kind == b"IEND":
+                break
+            i += 12 + length
+    return False
+
+
+def check_pictures(data: dict, manifest_path: pathlib.Path, findings: List[Dict[str, str]]) -> None:
+    """The mods' pictures (docs/MODDING-MULTIPLAYER.md, "Mod pictures"): a relative path is a file in this repository,
+    read against the catalog's imageBase (or beside the catalog), and must match its size and sha256 and the game's
+    limits; an https picture can only be checked for its form here."""
+    base = data.get("imageBase")
+    root = manifest_path.parent
+    if base is not None:
+        if not isinstance(base, str) or not base.endswith("/") or "?" in base or "#" in base or "\\" in base:
+            findings.append(finding(SEVERITY_ERROR, "catalog.image-base", "imageBase",
+                                    "imageBase must be a folder ending in / (an https address or a path beside the catalog)",
+                                    "e.g. \"mod-images/\""))
+            return
+        if base.startswith("https://"):
+            root = None
+        elif "://" in base or base.startswith("/") or ".." in base.split("/"):
+            findings.append(finding(SEVERITY_ERROR, "catalog.image-base", "imageBase",
+                                    "imageBase is neither an https folder nor a folder beside the catalog", ""))
+            return
+        else:
+            root = manifest_path.parent / base
+
+    def one(where: str, url, digest, size, icon: bool) -> None:
+        if not isinstance(url, str) or not url or any(c in url for c in "?#\\") or len(url) > 400:
+            findings.append(finding(SEVERITY_ERROR, "picture.url", where, "the picture's address is missing or not allowed",
+                                    "a path like \"<mod id>/1.jpg\", or an https address without query or fragment"))
+            return
+        if "://" in url:
+            if not url.startswith("https://") or "@" in url.split("/")[2]:
+                findings.append(finding(SEVERITY_ERROR, "picture.url", where, "a picture's address must be https", ""))
+            return
+        if url.startswith("/") or any(p in ("", ".", "..") for p in url.split("/")):
+            findings.append(finding(SEVERITY_ERROR, "picture.url", where, "the picture's path leaves its folder: " + url, ""))
+            return
+        if root is None:
+            return
+        path = root / url
+        if not path.is_file():
+            findings.append(finding(SEVERITY_ERROR, "picture.missing", where, "no file %s" % path.relative_to(manifest_path.parent),
+                                    "commit the picture in the same pull request as the catalog entry"))
+            return
+        blob = path.read_bytes()
+        limit = MAX_ICON_BYTES if icon else MAX_SCREENSHOT_BYTES
+        if len(blob) > limit:
+            findings.append(finding(SEVERITY_ERROR, "picture.too-big", where, "%d bytes, at most %d" % (len(blob), limit),
+                                    "make it with tools/modimages.py"))
+        if digest is not None and (size != len(blob) or str(digest).lower() != hashlib.sha256(blob).hexdigest()):
+            findings.append(finding(SEVERITY_ERROR, "picture.hash", where, "the file's size or sha256 differs from the catalog",
+                                    "copy the lines tools/modimages.py prints"))
+        dims = picture_size(blob)
+        if dims is None:
+            findings.append(finding(SEVERITY_ERROR, "picture.type", where, "not a PNG or JPEG", ""))
+        else:
+            w, h = dims
+            side = MAX_ICON_SIDE if icon else MAX_SCREENSHOT_SIDE
+            if min(w, h) < MIN_PICTURE_SIDE or max(w, h) > side or (not icon and w * h > MAX_SCREENSHOT_PIXELS):
+                findings.append(finding(SEVERITY_ERROR, "picture.pixels", where, "%dx%d px is outside the limits" % (w, h), ""))
+        if picture_metadata(blob):
+            findings.append(finding(SEVERITY_ERROR, "picture.metadata", where,
+                                    "the picture carries metadata (EXIF and the like can name a camera, a place or a user)",
+                                    "make it with tools/modimages.py, which leaves it out"))
+
+    for index, mod in enumerate(data.get("mods") or []):
+        if not isinstance(mod, dict):
+            continue
+        where = "mods[%d]" % index
+        if "icon" in mod:
+            digest, size = mod.get("iconSha256"), mod.get("iconSize")
+            if (digest is None) != (size is None):
+                findings.append(finding(SEVERITY_ERROR, "picture.icon-hash", where + ".icon",
+                                        "iconSha256 and iconSize come together", ""))
+            elif digest is not None and (not isinstance(digest, str) or not SHA256_RE.match(digest.lower())
+                                         or not isinstance(size, int) or size <= 0):
+                findings.append(finding(SEVERITY_ERROR, "picture.icon-hash", where + ".icon", "bad iconSha256 or iconSize", ""))
+                digest = None
+            one(where + ".icon", mod["icon"], digest, size, True)
+        shots = mod.get("screenshots")
+        if shots is None:
+            continue
+        if not isinstance(shots, list) or len(shots) > MAX_SCREENSHOTS:
+            findings.append(finding(SEVERITY_ERROR, "picture.screenshots", where + ".screenshots",
+                                    "screenshots is a list of at most %d" % MAX_SCREENSHOTS, ""))
+            continue
+        seen = set()
+        for position, shot in enumerate(shots):
+            spot = "%s.screenshots[%d]" % (where, position)
+            if not isinstance(shot, dict):
+                findings.append(finding(SEVERITY_ERROR, "picture.screenshots", spot, "a screenshot is an object", ""))
+                continue
+            for key in sorted(shot):
+                if key not in SCREENSHOT_KEYS:
+                    findings.append(finding(SEVERITY_WARNING, "picture.unknown-key", "%s.%s" % (spot, key),
+                                            "'%s' is not a field the game reads" % key, ""))
+            digest, size = shot.get("sha256"), shot.get("size")
+            if not isinstance(digest, str) or not SHA256_RE.match(digest.lower()) or not isinstance(size, int) or size <= 0:
+                findings.append(finding(SEVERITY_ERROR, "picture.hash", spot, "a screenshot needs its sha256 and size",
+                                        "the game drops a screenshot without them"))
+                continue
+            if digest.lower() in seen:
+                findings.append(finding(SEVERITY_ERROR, "picture.duplicate", spot, "the same picture twice", ""))
+            seen.add(digest.lower())
+            caption = shot.get("caption")
+            if caption is not None and (not isinstance(caption, str) or len(caption) > MAX_CAPTION):
+                findings.append(finding(SEVERITY_WARNING, "picture.caption", spot,
+                                        "a caption is text of at most %d characters (the game cuts it)" % MAX_CAPTION, ""))
+            one(spot, shot.get("url"), digest, size, False)
 
 
 def check_mod(mod: dict, index: int, findings: List[Dict[str, str]]) -> None:
@@ -799,6 +957,7 @@ def validate(manifest_path: pathlib.Path,
                 else:
                     seen_urls[url] = spot
     check_ordering(data, report.findings)
+    check_pictures(data, manifest_path, report.findings)
     check_dll_name(data, report.findings)
     check_against_sources(data, plugin_guids(), report.findings)
     if artifact_dirs:

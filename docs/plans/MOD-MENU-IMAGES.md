@@ -57,6 +57,9 @@ mods look before they install them", every piece in the UI language the Mods lis
 
 ## Where images live
 
+- **Decided 2026-12-19 (Volkan: one repository is easier for others to PR to): in this repository, `packaging/mod-images/`,
+  next to the catalog**; the catalog's `imageBase` is `mod-images/`. What follows is the separate-repository option, kept
+  for its reasoning (clone size: ~4 MB for our first six mods, to be watched).
 - A separate repository, `TLD-RevaMP/mod-images`, folder per mod id: `icon.png` (256x256) and `1.jpg`..`6.jpg`.
   Keeps the RevaMP repository's clone small (6 shots x 14 mods is ~20 MB, growing with every change) and image PRs
   apart from code PRs. Served from raw.githubusercontent.com (no API quota; the hash-keyed cache means each player

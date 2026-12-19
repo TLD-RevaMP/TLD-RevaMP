@@ -531,7 +531,9 @@ may carry, besides `"icon"`:
 - Addresses are `https` (no query, fragment, user or port) or a relative path. A relative path is read against the
   catalog's optional top-level `"imageBase"` (an https folder ending in `/`, or a folder relative to the catalog, like
   `"mod-images/"`), else against the catalog's own address, so a `file://` test catalog's pictures can sit beside it.
-  `imageBase` is the one place that says where the pictures are kept: entries stay `"<mod id>/icon.png"`.
+  `imageBase` is the one place that says where the pictures are kept: entries stay `"<mod id>/icon.png"`. The catalog
+  in this repository has `"imageBase": "mod-images/"`: the pictures are in `packaging/mod-images/<mod id>/`, next to it
+  (`docs/CONTRIBUTING.md`, "Adding pictures for your mod").
 - The catalog's optional top-level `"imageMirror"` (an https folder ending in `/`) is asked once for `<sha256>` when a
   picture's own address fails; the hash check means it can serve nothing else.
 - Old RevaMP ignores all of these.

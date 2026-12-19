@@ -70,6 +70,17 @@ newest one that fits, or shows `Needs RevaMP <version>`). Optional `tags` (at mo
 show in the list and are searched. Optional pictures (an `icon` and up to six `screenshots`, each with its sha256 and
 size) show on the mod's row and card: make them with `tools/modimages.py`, from the mod itself in the game
 (docs/MODDING-MULTIPLAYER.md, "Mod pictures").
+
+**Adding pictures for your mod** takes one pull request: the `mods.json` entry and its folder. The pictures live in this
+repository, in `packaging/mod-images/<mod id>/` (the catalog's `imageBase` is `mod-images/`, so an entry names
+`<mod id>/icon.png`, `<mod id>/1.jpg` ... `6.jpg`). Make the folder with
+`tools/modimages.py <mod id> <icon> <screenshot>... --captions "first|second" --out packaging/mod-images`: it cuts the icon
+square at 256x256, fits the screenshots to 1920x1080 JPEGs under 1 MB (EXIF and the like left out) and prints the
+`icon`, `iconSha256`, `iconSize` and `screenshots` lines to paste into the entry. The pictures must show the mod itself
+in the game: no adverts, no other mods' work. `python3 tools/validate_manifest.py` checks every picture in the folder
+(it exists, its size and sha256 match the entry, within the limits, no metadata) and CI runs it, so a mismatch fails the
+pull request. Keep the whole folder small: six pictures per mod at most, and replace a picture rather than adding a
+second version of it.
 The catalog is the list of installable releases: the downloaded DLL must match its catalog SHA-256. Publishing a
 new catalog entry makes that release available without a RevaMP update (players read the catalog live from `dev`).
 Players may also take a listed mod's newer GitHub releases before they are in the catalog, with the Unverified switch on

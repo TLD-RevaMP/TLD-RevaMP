@@ -578,7 +578,8 @@ synthetic headers; tests also create report zips and corrupt inputs in temporary
   `dotnet run --project tools/unit/ModImageCacheTest.csproj`.
 - `tools/modimages.py <mod id> <icon> <screenshot>... [--captions "a|b"] [--base https://.../]`: a mod's pictures for
   the catalog (icon 256x256 PNG, screenshots fitted to 1920x1080 JPEG under 1 MB, no metadata) and the catalog lines
-  with their hashes and sizes.
+  with their hashes and sizes. `--out packaging/mod-images` writes straight into the folder the catalog's `imageBase`
+  names; `tools/validate_manifest.py` then checks every picture against its entry.
 - `tools/tvsound.py [--no-build] [--youtube]`: the TV Browser's sound in one game: a page's tone reaches the TV and the
   TV's source, quieter farther away and gone beyond 20 m, a media file, YouTube, and no sound once the TV is off.
 - `tools/modupdatecheck.py [--no-build]`: the start-up mod update check in one game, against the real catalog on GitHub.
