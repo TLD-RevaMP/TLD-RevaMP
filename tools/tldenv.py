@@ -7,7 +7,7 @@ import os, pathlib, socket, sys
 
 TOOLS = pathlib.Path(__file__).resolve().parent
 _LOCAL_PATHS = {"TLD_STEAM", "TLD_DIR", "TLD_PREFIX", "TLD_BACKUPS", "TLD_CACHE", "TLD_ILSPY", "TLD_SSH_KEY", "TLD_PLUGIN_DLL",
-                "TLD_TEST_COMPAT", "TLD_PROTON", "TLD_SLR", "TLD_MODS_DIR"}
+                "TLD_TEST_COMPAT", "TLD_PROTON", "TLD_SLR", "TLD_MODS_DIR", "TLD_GAME_SOURCE"}
 
 
 def _load(path):
@@ -35,6 +35,9 @@ APP_ID = "1017180"
 STEAM = _path("TLD_STEAM", "~/.local/share/Steam")
 # this machine's game install and Proton prefix
 GAME_DIR = _path("TLD_DIR", STEAM / "steamapps/common/The Long Drive")
+# where copies (tools/installs) and the test copy take the game files from: Steam's library by default, or a frozen
+# copy of the Unity game laid out like one (tools/freezegame.py), so they keep the Unity game after Steam updates
+GAME_SOURCE = _path("TLD_GAME_SOURCE", STEAM)
 # Automated launches require a unique initialized test prefix, a separate dedicated GAME_DIR and an explicit port.
 # tools/game.py invokes the target-side hidden-display guard; unset/owner/shared resources have no launch fallback.
 TEST_COMPAT = os.path.expanduser(os.environ.get("TLD_TEST_COMPAT", ""))

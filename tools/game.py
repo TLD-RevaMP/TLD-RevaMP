@@ -228,17 +228,18 @@ def start(args=(), admit_wait=300, cmd=None):
 def follow_steam():
     """When this machine's game is a copy (tools/installs: TLD_DIR=<copies>/test/game) and Steam has updated its own
     game since, bring the copy's game files up to Steam's first, so the tests keep running the build Steam has (and the
-    second machine gets from Steam)."""
+    second machine gets from Steam). With TLD_GAME_SOURCE set (a frozen Unity game, tools/freezegame.py) the copy
+    follows that instead, so a Steam update doesn't reach it."""
     info = tldenv.GAME_DIR.parent / "copy.json"
     if REMOTE or not info.exists(): return
     try:
         have = json.loads(info.read_text()).get("GameBuildId")
-        acf = (tldenv.STEAM / f"steamapps/appmanifest_{APP_ID}.acf").read_text()
+        acf = (tldenv.GAME_SOURCE / f"steamapps/appmanifest_{APP_ID}.acf").read_text()
     except (OSError, ValueError): return
     import re
     m = re.search(r'"buildid"\s+"(\d+)"', acf)
     if not m or m.group(1) == have: return
-    print(f"the copy {tldenv.GAME_DIR.parent.name} has game build {have}, Steam has {m.group(1)}: updating its game files")
+    print(f"the copy {tldenv.GAME_DIR.parent.name} has game build {have}, {'the frozen game' if tldenv.GAME_SOURCE != tldenv.STEAM else 'Steam'} has {m.group(1)}: updating its game files")
     r = subprocess.run(["dotnet", "run", "--project", str(ROOT / "tools/installs/Installs.Cli"), "-c", "Release", "--",
                         "sync", tldenv.GAME_DIR.parent.name, "--root", str(tldenv.GAME_DIR.parent.parent)])
     if r.returncode != 0: print("!! updating the copy's game files failed: the test runs the old game build")

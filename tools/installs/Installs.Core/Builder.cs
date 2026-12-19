@@ -8,7 +8,8 @@ namespace TLDInstalls;
 /// (dev), or the checkout's test build with the debug bridge on (test, the copy the test tools run).</summary>
 public sealed class Builder(Store store, Action<string> log)
 {
-    public SteamGame Steam() => TLDInstalls.Steam.FindGame()
+    /// <summary>The game files new copies are made from: Steam's install, or the frozen game of TLD_GAME_SOURCE.</summary>
+    public SteamGame Steam() => TLDInstalls.Steam.GameSource()
         ?? throw new UserError("couldn't find The Long Drive through Steam (set TLD_STEAM to Steam's folder if it is somewhere unusual)");
 
     /// <summary>What a new copy will take on disk, before it is made: (bytes of game files, shared with Steam's?).</summary>

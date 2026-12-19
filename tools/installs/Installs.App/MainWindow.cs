@@ -881,13 +881,17 @@ public sealed class MainWindow : Window
         copies = store.List();
         running = copies.Where(TLDInstalls.Launcher.IsRunning).Select(c => c.Name).ToHashSet();
         running2 = copies.Where(c => SecondAccount.Supported(c) && SecondAccount.IsRunning(c)).Select(c => c.Name).ToHashSet();
-        steam ??= Steam.FindGame();
+        string? sourceError = null;
+        try { steam ??= Steam.GameSource(); }
+        catch (UserError e) { sourceError = e.Message; }
         (steamBuild, steamBranch) = steam != null ? Steam.BuildInfo(steam) : default;
-        sourceText.Text = steam == null ? "Steam's game: not found"
-            : $"Steam has the {steamBranch ?? "unknown"} branch, build {steamBuild ?? "?"}: new copies are copies of it";
+        sourceText.Text = sourceError ?? (steam == null ? "Steam's game: not found" : null)
+            ?? (Steam.Frozen ? $"The frozen game (TLD_GAME_SOURCE) is the {steamBranch ?? "unknown"} branch, build {steamBuild ?? "?"}: new copies are copies of it"
+            : $"Steam has the {steamBranch ?? "unknown"} branch, build {steamBuild ?? "?"}: new copies are copies of it");
         rootText.Text = store.Root;
+        var (ownBuild, ownBranch) = !Steam.Frozen ? (steamBuild, steamBranch) : Steam.FindGame() is { } own ? Steam.BuildInfo(own) : default;
         steamText.Text = steam == null ? "Steam's game: not found"
-            : $"Steam's game: {steamBranch ?? "unknown"} branch, build {steamBuild ?? "?"} · Steam {(Steam.ClientRunning() ? "running" : "not running (start it to launch a copy)")}";
+            : $"Steam's game: {ownBranch ?? "unknown"} branch, build {ownBuild ?? "?"} · Steam {(Steam.ClientRunning() ? "running" : "not running (start it to launch a copy)")}";
         if (Env.Windows) RefreshOverlay();
         var sig = string.Join("|", copies.Select(c => $"{c.Name}:{c.Kind}:{c.GameBranch}:{c.GameBuildId}:{c.Updated}:{c.LastLaunched}:{c.SizeBytes}:{running.Contains(c.Name)}:{running2.Contains(c.Name)}:{c.LaunchOptions}:{c.Hidden}:{(c.HasRevamp ? c.InstalledSourceLabel : "")}:{(SecondAccount.Supported(c) ? SecondAccount.Behind(c) : "")}")) + $"|{busy}|{steamBranch}|{steamBuild}|{releases.Count}";
         if (dragging) return;   // the rows stay as they are until the drop
