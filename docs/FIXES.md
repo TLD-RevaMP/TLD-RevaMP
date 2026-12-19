@@ -49,6 +49,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [RabbitHitboxes](../src/TLDRevamp/Fixes/GameBugs/RabbitHitboxes.cs) | A car that hits a running rabbit from behind stops dead on its hitboxes, and the rabbit lives |
 | [Rabbits](../src/TLDRevamp/Fixes/GameBugs/Rabbits.cs) | The beta has rabbits and their spawner, but nothing starts it |
 | [Sandstorms](../src/TLDRevamp/Fixes/GameBugs/Sandstorms.cs) | The beta has sandstorms, but no spawner in the world |
+| [RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs) | What lay still when saved (a barrel on a slope) rolled off at every load: it comes back asleep |
 | [SaveBlankName](../src/TLDRevamp/Fixes/GameBugs/SaveBlankName.cs) | Saving after deleting a save wrote a save with no name |
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
 | [SaveListSideFiles](../src/TLDRevamp/Fixes/GameBugs/SaveListSideFiles.cs) | RevaMP's side files showed up as extra saves |

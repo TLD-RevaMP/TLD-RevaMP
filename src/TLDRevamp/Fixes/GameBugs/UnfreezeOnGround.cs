@@ -141,7 +141,7 @@ namespace TLDRevamp.Fixes
         public static long FrozenSkipped;
         /// Set by the plugin (Net.Entities.IsPresentationCopy); unset (the unit tests), no item is a copy.
         internal static System.Func<Component, bool> IsCopy;
-        private static bool NotGroundYet(Collider c)
+        internal static bool NotGroundYet(Collider c)
         {
             if (!FrozenNotGround) return false;
             var rb = c.attachedRigidbody;
