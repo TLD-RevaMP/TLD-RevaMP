@@ -256,6 +256,10 @@ static class ModSyncTest
         Check("host log names the files by path", ModSync.Words.HostLog(host.Mods[2]).Contains("BepInEx/plugins/Hand/Hand.dll") && ModSync.Words.HostLog(host.Mods[2]).Contains("Hand Mod 2.0"));
         Check("host chat names the files", ModSync.Words.HostChat("Client 2", new List<string> { "Hand.dll" }) == "Client 2 needs a file you installed by hand: Hand.dll. Send it to Client 2.");
         Check("refused for mods inside the player's own world: the question is on the main menu", ModSync.Words.InWorld.Contains("main menu") && ModSync.Words.InWorld.Split(' ').Length <= 12);
+        Check("menu: a fetch running waits", ModSync.MenuStep(true, false, false) == ModSync.Step.Wait && ModSync.MenuStep(true, true, true) == ModSync.Step.Wait);
+        Check("menu: no catalog, not read again yet: read it once more", ModSync.MenuStep(false, false, false) == ModSync.Step.Refetch);
+        Check("menu: no catalog after the second read: ask (the card says the list couldn't be read)", ModSync.MenuStep(false, false, true) == ModSync.Step.Ask);
+        Check("menu: a catalog: ask", ModSync.MenuStep(false, true, false) == ModSync.Step.Ask);
         Check("RevaMP's list unread: says so, and what to do", ModSync.Words.CatalogUnread.Contains("connection") && ModSync.Words.CatalogUnread.Split(' ').Length <= 25);
         Check("with no third-party mod the legend says only what Official means", ModSync.Words.Legend("Client 1", false) == "Official: checked by RevaMP.");
         Check("Mods screen, a server's set running: whose, and when the player's own come back", ModSync.Words.SetActive("Client 1") == "This start runs Client 1's mods. Your own mods are back the next time you start the game.");

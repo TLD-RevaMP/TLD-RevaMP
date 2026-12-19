@@ -71,8 +71,19 @@ def to_menu(L):
     L("call TLDRevamp.Net.Session.LeaveToMenu")
     return until(lambda: L("get DataFromMenuScript.s.mainmenu").get("value") is True, 90, 2)
 
+def joiner_log(words=("mod sync", "Mods:", "join error", "MP session ended", "ModSync", "catalog")):
+    """The joiner's log lines about mod sync (its game folder: the second copy here, else not readable from this side)."""
+    if not tldenv.SECOND_LOCAL: return "(the joiner's log is on the other machine)"
+    log = pathlib.Path(tldenv.second_copy()["TLD_DIR"]) / "BepInEx/LogOutput.log"
+    try: lines = log.read_text(errors="replace").splitlines()
+    except OSError as e: return str(e)
+    return "\n".join(l[:240] for l in lines if any(w in l for w in words))[-4000:]
+
 def prompt(L):
-    return until(lambda: (lambda p: p if p.get("open") and p.get("status", "").startswith("asked") else None)(L("mods sync")), 90)
+    p = until(lambda: (lambda p: p if p.get("open") and p.get("status", "").startswith("asked") else None)(L("mods sync")), 90)
+    if not p:   # what it shows instead, and why
+        print("   no prompt: mods sync =", json.dumps(L("mods sync"))[:800], "\n   joiner's log:\n" + joiner_log(), flush=True)
+    return p
 
 try:
     # ---------------------------------------------------------------- 1: an Official mod, all the way round

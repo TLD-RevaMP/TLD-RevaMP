@@ -46,11 +46,12 @@ namespace TLDRevamp.Net
             // cancelled while that screen is closed, as it is here, and a game that had no catalog yet labelled every mod
             // "Not available" (2026-12-19, two Steam accounts; the bench's own runs had always fetched one first)
             if (!ModCatalog.Busy) ModCatalog.Refresh(true);
-            _showWhenReady = true; Status = "reading the mod list";
+            _showWhenReady = true; _refetched = false; Status = "reading the mod list";
         }
 
         /// The main menu's line in a start that runs a server's set (ModSyncRunner draws it), else null.
         internal static string MenuLine;
+        static bool _refetched;
         static bool _lineChecked;
 
         /// Every main-menu frame (ModSyncMenu).
@@ -79,7 +80,12 @@ namespace TLDRevamp.Net
                 for (int i = 0; i < asked.Length; i++) { var act = asked[i].Act; fit[i] = (asked[i].Label, asked[i].Colour, () => { ModsScreen.FitLong(false); act?.Invoke(); }); }
                 if (ModsScreen.AskOverMenu(_question, fit)) { _question = null; ModsScreen.FitLong(true); }
             }
-            if (_showWhenReady && !ModCatalog.Busy) { _showWhenReady = false; Ask(); }
+            if (_showWhenReady)
+                switch (ModSync.MenuStep(ModCatalog.Busy, ModCatalog.Current != null, _refetched))
+                {
+                    case ModSync.Step.Refetch: _refetched = true; ModCatalog.Refresh(true); break;   // a failed start: Ask next frame
+                    case ModSync.Step.Ask: _showWhenReady = false; Ask(); break;
+                }
         }
 
         /// The next question; the Mods screen's own status line under the card is cleared (it would still say what the
