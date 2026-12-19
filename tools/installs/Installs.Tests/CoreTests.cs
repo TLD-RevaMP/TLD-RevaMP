@@ -59,6 +59,46 @@ public sealed class CoreTests : IDisposable
     }
 
     [Fact]
+    public async Task FrozenGameSourceFeedsNewCopiesAndStaysWhenSteamUpdates()
+    {
+        var (steam, _) = FakeSteam(Path.Combine(tmp, "Library2"));
+        var real = Steam.FindGame([steam])!;
+        // the frozen Unity game: a library of its own, beta build 16539689
+        var frozen = Path.Combine(tmp, "frozen");
+        var frozenGame = Path.Combine(frozen, "steamapps", "common", "The Long Drive");
+        Files.CopyGame(real.GameDir, frozenGame, false, _ => { });
+        File.WriteAllText(Path.Combine(frozen, "steamapps", "appmanifest_1017180.acf"),
+            "\"AppState\" { \"installdir\" \"The Long Drive\" \"buildid\" \"16539689\" \"UserConfig\" { \"BetaKey\" \"beta\" } }");
+        // Steam then updates its own install to another build
+        File.WriteAllText(real.Manifest, "\"AppState\" { \"installdir\" \"The Long Drive\" \"buildid\" \"21000000\" }");
+        File.WriteAllText(Path.Combine(real.GameDir, "UnityPlayer.dll"), "the new engine");
+        var old = new[] { "TLD_STEAM", "TLD_GAME_SOURCE", "TLD_INSTALLS_NO_REFLINK" }.ToDictionary(k => k, Environment.GetEnvironmentVariable);
+        Environment.SetEnvironmentVariable("TLD_STEAM", steam);
+        Environment.SetEnvironmentVariable("TLD_GAME_SOURCE", frozen);
+        Environment.SetEnvironmentVariable("TLD_INSTALLS_NO_REFLINK", "1");
+        try
+        {
+            Assert.True(Steam.Frozen);
+            var g = Steam.GameSource()!;
+            Assert.Equal(frozenGame, g.GameDir);
+            Assert.Equal(steam, g.SteamRoot);   // Proton and the runtime still come from Steam's folder
+            var store = new Store(Path.Combine(tmp, "copies"));
+            var builder = new Builder(store, _ => { });
+            var c = await builder.Make("unity", Kind.Clean);
+            Assert.Equal("beta branch, game build 16539689", store.Need(c.Name).GameLabel);
+            Assert.Equal(frozenGame, store.Need(c.Name).GameSource);
+            Assert.NotEqual("the new engine", File.ReadAllText(Path.Combine(c.GameDir, "UnityPlayer.dll")));
+            Assert.Equal(0, builder.Sync(c.Name));   // nothing to bring over: the frozen game didn't change
+            Environment.SetEnvironmentVariable("TLD_GAME_SOURCE", Path.Combine(tmp, "nothing-here"));
+            Assert.Throws<UserError>(() => Steam.GameSource());
+        }
+        finally
+        {
+            foreach (var (k, v) in old) Environment.SetEnvironmentVariable(k, v);
+        }
+    }
+
+    [Fact]
     public async Task CleanMakeUpdateAndSyncKeepOnlyGameFilesAndRecordTheirBranch()
     {
         var (steam, _) = FakeSteam(Path.Combine(tmp, "Library2"));

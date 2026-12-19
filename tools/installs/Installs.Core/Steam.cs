@@ -88,6 +88,22 @@ public static class Steam
         return null;
     }
 
+    /// <summary>Where copies take the game files from. Normally Steam's install. With TLD_GAME_SOURCE set: a frozen
+    /// copy of the game laid out like a Steam library (<c>steamapps/appmanifest_1017180.acf</c> and
+    /// <c>steamapps/common/The Long Drive</c>), so copies keep the Unity game after Steam updates its own install
+    /// (tools/README.md, "Keeping the Unity game"). Proton and the runtime still come from Steam's folder.</summary>
+    public static SteamGame? GameSource(IEnumerable<string>? roots = null)
+    {
+        var steam = FindGame(roots);
+        if (Env.GetPath("TLD_GAME_SOURCE") is not { } src) return steam;
+        var frozen = FindGame([src])
+            ?? throw new UserError($"TLD_GAME_SOURCE={src}: no steamapps/appmanifest_{AppId}.acf there that names a game folder with TheLongDrive.exe");
+        return frozen with { SteamRoot = steam?.SteamRoot ?? frozen.SteamRoot };
+    }
+
+    /// <summary>True when copies take their game files from TLD_GAME_SOURCE instead of Steam's install.</summary>
+    public static bool Frozen => Env.GetPath("TLD_GAME_SOURCE") != null;
+
     /// <summary>Steam's current build and branch, read together when copying or displaying the game.</summary>
     public static (string? BuildId, string? Branch) BuildInfo(SteamGame g)
     {

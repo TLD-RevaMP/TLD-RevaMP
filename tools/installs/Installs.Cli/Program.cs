@@ -89,11 +89,11 @@ try
                 return 0;
             }
             if (copies.Count == 0) { Console.WriteLine($"no copies in {store.Root} yet (tld-installs make NAME --clean|--vanilla|--release|--dev|--test)"); return 0; }
-            var steamBuild = Steam.FindGame() is { } g ? Steam.BuildInfo(g) : default;
+            var steamBuild = Steam.GameSource() is { } g ? Steam.BuildInfo(g) : default;
             foreach (var c in copies)
             {
                 var behind = steamBuild.BuildId != null && (c.GameBuildId != steamBuild.BuildId || c.GameBranch != steamBuild.Branch)
-                    ? $"  (Steam has the {steamBuild.Branch ?? "unknown"} branch, build {steamBuild.BuildId}: tld-installs update {c.Name})" : "";
+                    ? $"  ({(Steam.Frozen ? "the frozen game (TLD_GAME_SOURCE) is" : "Steam has")} the {steamBuild.Branch ?? "unknown"} branch, build {steamBuild.BuildId}: tld-installs update {c.Name})" : "";
                 Console.WriteLine($"{c.Name,-12} {c.KindLabel,-9} {(Launcher.IsRunning(c) ? "RUNNING " : "")}{(c.Hidden ? "(hidden) " : "")}{Builder.Describe(c)}{behind}");
                 Console.WriteLine($"{"",-12} {c.Dir}" + (c.LastLaunched is { } l ? $", last launched {l.ToLocalTime():yyyy-MM-dd HH:mm}" : ""));
                 if (!string.IsNullOrWhiteSpace(c.LaunchOptions)) Console.WriteLine($"{"",-12} launch options: {c.LaunchOptions}");
@@ -271,6 +271,8 @@ try
             var g = Steam.FindGame();
             Console.WriteLine($"copies:   {store.Root}");
             Console.WriteLine($"steam:    {(g == null ? "game not found" : $"{g.GameDir} (build {g.BuildId})")}");
+            if (Steam.Frozen && Steam.GameSource() is { } s)
+                Console.WriteLine($"source:   {s.GameDir} (build {s.BuildId}, frozen: TLD_GAME_SOURCE; new copies take their game files from here)");
             if (g != null && !Env.Windows) Console.WriteLine($"proton:   {Steam.Proton(g)}\nruntime:  {Steam.Runtime(g)}");
             Console.WriteLine($"checkout: {Env.RepoDir ?? "none (dev and test copies need one)"}");
             Console.WriteLine($"cache:    {Env.CacheDir}");

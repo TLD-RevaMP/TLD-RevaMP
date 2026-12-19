@@ -348,6 +348,25 @@ the tools keep their .NET 10 target. To build a relocated copy of `tools/install
 `-p:CopyIsolationLibDir=/path/to/checkout/lib`. Set `TLD_REPO_DIR` to the checkout when running relocated tests, so
 `BepInExPinMatchesTheInstaller` can read `installer/install.sh`.
 
+
+### Keeping the Unity game
+
+The Long Drive is moving to Godot, and a Steam update would bring the Godot version into Steam's install, which copies
+come from. To keep making Unity copies, freeze the Unity game first and point the tools at it:
+
+```sh
+python3 tools/freezegame.py --to ~/tld-game-unity/beta-16539689          # Steam's install as it is now
+python3 tools/freezegame.py --to ~/tld-game-unity/public-11140890 \
+    --from <Steam>/ubuntu12_32/steamapps/content/app_1017180/depot_1017181 --buildid 11140890 --branch public   # the 2023 build (docs/OLD2023-FROM-STEAM.md)
+```
+
+It copies the game's own files (no BepInEx, no mods, no bridge screenshots) into a folder laid out like a Steam library,
+with an appmanifest giving the build and branch, and writes `FROZEN.txt` with the `Assembly-CSharp.dll` SHA-256. On
+btrfs or XFS the files are reflinks, so the frozen game costs almost no disk until Steam changes its own. Then set
+`TLD_GAME_SOURCE=<that folder>` (tools/local.env or ~/.config/tld-revamp/tools.env): new copies, `update` and `sync`,
+and the test copy's catch-up in `game.py` take their game files from it instead of Steam's install. Proton and the
+runtime still come from Steam's folder. `tld-installs where` and the window say which game files new copies get.
+Delete the setting to follow Steam again. For players, docs/KEEP-UNITY.md.
 ## Offline telemetry comparison
 
 `telemetry_compare.py` runs on Windows or Linux with Python 3.9+ and no dependencies or game installation. Give it
