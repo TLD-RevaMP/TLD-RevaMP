@@ -56,6 +56,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [SaveBlankName](../src/TLDRevamp/Fixes/GameBugs/SaveBlankName.cs) | Saving after deleting a save wrote a save with no name |
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
 | [SaveListSideFiles](../src/TLDRevamp/Fixes/GameBugs/SaveListSideFiles.cs) | RevaMP's side files showed up as extra saves |
+| [SeatedLoad](../src/TLDRevamp/Fixes/GameBugs/SeatedLoad.cs) | A save made sitting in a car loaded at times with the player standing (issue #54) |
 | [SharedPhysicMaterials](../src/TLDRevamp/Fixes/GameBugs/SharedPhysicMaterials.cs) | The game ran out of physics materials and crashed |
 | [SliceGuard](../src/TLDRevamp/Fixes/GameBugs/SliceGuard.cs) | A tank explosion stopped halfway when slicing a mesh threw |
 | [SlotOwnerSave](../src/TLDRevamp/Fixes/GameBugs/SlotOwnerSave.cs) | Parts on a slot outside its owner (Bus01's rear wheels) loaded hanging in the air |
