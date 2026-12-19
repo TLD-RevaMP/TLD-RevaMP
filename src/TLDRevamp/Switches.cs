@@ -253,6 +253,8 @@ namespace TLDRevamp
             ("TLDRevamp.ModHost.GameAliasesOn", Kind.Other, "false: public-game seed/load/time singleton aliases stay at defaults; also the failure fallback."),
             ("TLDRevamp.ModHost.MustMatch", Kind.Config, "false: disables must match in ModHost."),
             ("TLDRevamp.ModHost.Retarget", Kind.Config, "false: before 2026-11-11, every mod loaded as it is, its int reads of the beta's uint fields (idInSave) missing (LoaderRetarget)."),
+            ("TLDRevamp.Net.OwnerPose.FromBody", Kind.Test, "false: an owner reads the pose it sends from the transform, also of a body drawn interpolated (its own car with Smooth motion): states up to a physics step of motion off their stamp (before 2026-12-19)."),
+            ("TLDRevamp.Net.OwnerPose.MaxGapM", Kind.OptIn, "Other values tune OwnerPose.MaxGapM (m between a body and its transform beyond which the transform is read)."),
             ("TLDRevamp.Net.Chat.FadeS", Kind.OptIn, "Other values tune fade s for Chat."),
             ("TLDRevamp.Net.CrashGuard.LagSlackS", Kind.OptIn, "Other values tune CrashGuard.LagSlackS (added to the display delay: jitter, one physics step, the pose interval)."),
             ("TLDRevamp.Net.CrashGuard.MaxOffM", Kind.OptIn, "Other values tune CrashGuard.MaxOffM (beyond the display lag: a crash between two cars moves them a few metres)."),

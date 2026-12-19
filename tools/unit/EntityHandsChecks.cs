@@ -54,7 +54,7 @@ static partial class EntitySplitTest
         var carRoot = new tosaveitemscript { car = new carscript() }; carRoot.transform.position = new Vector3(8, 0, 0);
         var seat = new seatscript(); seat.transform.SetParent(carRoot.transform, true); carRoot.transform.Children.Add(seat);
         Entities.ByNet[401] = new Entities.Ent { NetId = 401, Root = carRoot }; pl.Bsitting = true; pl.seat = seat; pl.inHandP = p;
-        object[] cp = { e, root.transform, Quaternion.identity, null, null };
+        object[] cp = { e, root.transform.position, Quaternion.identity, null, null };   // the pose the state sends (OwnerPose.Read)
         uint car = (uint)HandsCall("CarriedBy", cp);
         object[] hp = { e, true, false, false, null, null }; bool hand = (bool)HandsCall("LocalHandPose", hp);
         w.Reset(); EntityCodec.WriteStateHead(w, 301, 7, 42, 12.5, new Vector3d(10.25, 20.5, 29.25), Quaternion.identity, new Vector3(1, 2, 3), false,

@@ -10,6 +10,8 @@
     <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
     <Compile Include="HandItemPoseTest.cs" />
     <Compile Include="PoseDelayTest.cs" />
+    <Compile Include="OwnerSampleTest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/OwnerPose.cs" />
     <Compile Include="../../src/TLDRevamp/Net/HandItemPose.cs" />
   </ItemGroup>
 </Project>
