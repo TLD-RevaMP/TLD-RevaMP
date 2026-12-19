@@ -31,6 +31,21 @@ namespace TLDRevamp.Net
         /// The attach press with something held (fpscontroller.RayStuff, mountUp on a slot that takes it): the player
         /// drops it and the slot crafts it, or it attaches to the slot when it isn't slot-only - all as the player's own
         /// action. The slot is the nearest within `reach` metres of the held part that takes it. `mount playermount [reach]`
+        /// The player's own unhitch (#15): the dismount press on a hitched drawbar, as fpscontroller.RayStuff does it
+        /// (input.mountDown, then attachable.slot.UnCraft()), counted as this player's action. On someone else's car or
+        /// trailer it must go to the owner as a request; the answer says what this machine sees right after.
+        public static string PlayerUnhitch(uint trailerNet)
+        {
+            if (!ObservedEntities.TryGetValue(trailerNet, out var tr) || !Resolve(tr) || !HitchTrailer(tr)) return "{\"error\":\"no trailer\"}";
+            var at = tr.Root.attachable;
+            if (!at.attached || at.slot == null) return "{\"error\":\"not hitched\"}";
+            bool was = TLDRevamp.Net.EntityProxyTools.TestAsPlayer; TLDRevamp.Net.EntityProxyTools.TestAsPlayer = true;
+            bool off;
+            try { off = at.slot.UnCraft(); }
+            catch (System.Exception ex) { return "{\"error\":" + Json.Str("uncraft threw: " + ex.GetType().Name + " " + ex.Message) + "}"; }
+            finally { TLDRevamp.Net.EntityProxyTools.TestAsPlayer = was; }
+            return "{\"uncraft\":" + (off ? "true" : "false") + ",\"attachedNow\":" + (at.attached ? "true" : "false") + ",\"trailerOwner\":" + tr.OwnerId + ",\"trailerProxy\":" + (tr.Proxy ? "true" : "false") + "}";
+        }
         private static string PlayerMount(float reach)
         {
             var pl = mainscript.s != null ? mainscript.s.player : null;
@@ -444,6 +459,7 @@ namespace TLDRevamp.Net
             if (a[0] == "hitchhealth" && a.Length > 1) return HitchHealth(uint.Parse(a[1], ic));
             if (a[0] == "hitchstate" && a.Length > 1) return TLDRevamp.Net.EntityHitchTools.TestHitchState(uint.Parse(a[1], ic));
             if (a[0] == "unhitch" && a.Length > 2) return TLDRevamp.Net.EntityHitchTools.TestHitch(uint.Parse(a[1], ic), uint.Parse(a[2], ic), false);
+            if (a[0] == "playerunhitch" && a.Length > 1) return PlayerUnhitch(uint.Parse(a[1], ic));
             if (a[0] == "playermount") return PlayerMount(a.Length > 1 ? float.Parse(a[1], ic) : 3f);
             if (a[0] == "pickgrip" && a.Length > 1)
             {
