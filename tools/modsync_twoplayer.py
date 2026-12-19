@@ -20,7 +20,7 @@ import os, sys, io, time, json, zipfile, hashlib, shutil, pathlib, subprocess, u
 os.environ.setdefault("TLD_REUSE", "0")   # planted mods: always fresh games
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 import game, tldenv
-from mplib import Agent, ensure_both, seeded_both, join_both, REMOTE_HOST
+from mplib import Agent, ensure_both, seeded_both, join_cmd, REMOTE_HOST
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 VERDICTS = []
@@ -67,6 +67,11 @@ def restart_joiner():
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "quit"], env=env)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "launch"], env=env, check=True)
 
+def join_refused(h, L):
+    """The joiner asks to join, as a player does; the refusal is expected, and the host goes on hosting (mplib.join_both
+    stops both sides after a failed try: the rejoin after the restart then had no host, 2026-12-19)."""
+    L(join_cmd(h))
+
 def to_menu(L):
     L("call TLDRevamp.Net.Session.LeaveToMenu")
     return until(lambda: L("get DataFromMenuScript.s.mainmenu").get("value") is True, 90, 2)
@@ -101,7 +106,7 @@ try:
         if not isinstance(probe, dict) or "status" not in probe:
             print("SKIP: this build has no mod sync (`mods sync`)", flush=True); sys.exit(0)
         h("mp host 27070")
-        join_both(h, L, tries=1, wait=30, rehost=False)   # from inside the joiner's own world
+        join_refused(h, L)   # from inside the joiner's own world
         e = until(lambda: (lambda x: x if x.get("value") else None)(L("get TLDRevamp.Net.Session.LastError.Fix")), 60)
         verdict("1 joined from the player's own world: the error says the question is on the main menu", e and "main menu" in str(e.get("value")), str(e))
         verdict("1 the main menu", to_menu(L))
@@ -114,7 +119,11 @@ try:
     restart_joiner()                                   # the player's own restart after "Quit now"
     L = Agent()
     joined = until(lambda: L("mp status")["client"]["ready"], 180)   # the rejoin marker joins by itself
-    verdict("1 the next start runs the host's set and rejoins by itself", joined and L("mods sync")["menuLine"].startswith("Playing with"))
+    sync = L("mods sync")
+    verdict("1 the next start runs the host's set and rejoins by itself", joined and sync["menuLine"].startswith("Playing with"),
+            f"status {sync.get('status')!r}, active {sync.get('active')!r}, menu line {sync.get('menuLine')!r}")
+    if not joined:
+        print("   mp status:", json.dumps(L("mp status"))[:600], "\n   joiner's log:\n" + joiner_log(("mod sync", "join", "MP ", "rror", "Steam")), flush=True)
     L("mp stop")
     L("mods open"); time.sleep(2)
     verdict("1 the Mods screen says whose mods this start runs", "This start runs" in L("mods card").get("question", ""))
@@ -132,7 +141,7 @@ try:
         h = seeded_both(L)
         h("mp host 27070")
         verdict("2 the joiner on the main menu", to_menu(L))   # the usual way: joined from the main menu
-        join_both(h, L, tries=1, wait=30, rehost=False)
+        join_refused(h, L)
         p = until(lambda: (lambda x: x if x.get("open") else None)(L("mods sync")), 90)
         q = (p or {}).get("question", "")
         verdict("2 the hand file is named with its folder and fingerprint", "FeaturesMod.dll (" in q and "BepInEx/TLDLoaderMods/" in q and "send you the file" in q, q[:300])
@@ -144,7 +153,7 @@ try:
         if MIRROR:
             h(f"set TLDRevamp.Net.ModSyncHost.MirrorUrl.Value {MIRROR}")
             time.sleep(5)
-            join_both(h, L, tries=1, wait=30, rehost=False)
+            join_refused(h, L)
             p = prompt(L)
             labels = [x["label"] for x in (p or {}).get("rows", [])]
             verdict("3 a mirror's mod is Third party with its domain, with the warning", any(l.startswith("Third party · ") for l in labels) and
