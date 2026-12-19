@@ -255,6 +255,7 @@ static class ModSyncTest
         Check("unknown catalog bytes are named the same way", ModSync.Words.HandFiles(new[] { new ModSync.Row { Mod = ModSync.LabelOf(claims, catalog, true) } }).Single().Name == "x.dll");
         Check("host log names the files by path", ModSync.Words.HostLog(host.Mods[2]).Contains("BepInEx/plugins/Hand/Hand.dll") && ModSync.Words.HostLog(host.Mods[2]).Contains("Hand Mod 2.0"));
         Check("host chat names the files", ModSync.Words.HostChat("Client 2", new List<string> { "Hand.dll" }) == "Client 2 needs a file you installed by hand: Hand.dll. Send it to Client 2.");
+        Check("refused for mods inside the player's own world: the question is on the main menu", ModSync.Words.InWorld.Contains("main menu") && ModSync.Words.InWorld.Split(' ').Length <= 12);
         Check("with no third-party mod the legend says only what Official means", ModSync.Words.Legend("Client 1", false) == "Official: checked by RevaMP.");
         Check("Mods screen, a server's set running: whose, and when the player's own come back", ModSync.Words.SetActive("Client 1") == "This start runs Client 1's mods. Your own mods are back the next time you start the game.");
         Check("Mods screen, a server's set pending: whose, and the way out", ModSync.Words.SetPending("Client 1").StartsWith("Client 1's mods are set for your next start") && ModSync.Words.SetPending("Client 1").Contains("Use my own mods"));

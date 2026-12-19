@@ -470,6 +470,8 @@ namespace TLDRevamp.Net
             public static string Title(string host, int n) => host + " plays with " + n + (n == 1 ? " mod" : " mods") + " you don't have";
             public static string Row(Row r) => r.Mod.Name + " " + r.Mod.Mod.Version + (r.Need == Need.Update && !string.IsNullOrEmpty(r.YouHave) ? " (you have " + r.YouHave + ")" : "");
             public static string LabelText(Labelled l) => l.Label == Label.Official ? "Official RevaMP" : l.Label == Label.ThirdParty ? "Third party · " + l.Domain : "Not available";
+            /// A refusal for mods that came while the player is in their own world: the question is on the main menu.
+            public const string InWorld = "Go to the main menu: it offers to download them.";
             public static string Legend(string host, bool thirdParty = true) => "Official: checked by RevaMP." + (thirdParty ? " Third party: from a site " + host + " chose, not checked by us." : "");
             public static string Warning(string host) => "Third-party mods are someone else's code running on your PC. Install them only if you trust " + host + ".";
             public static string Set(string host) => "These are used only while you play with " + host + ". Your own mods and saves stay as they are.";

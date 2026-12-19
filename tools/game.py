@@ -132,8 +132,13 @@ def backup_saves():
                f'[ -d "{RDOCS}/Saves" ] && cp -a "{RDOCS}/Saves" "$B/Saves"; cp -a "{RDOCS}"/*.tldc "$B/" 2>/dev/null || true; echo "$B"')
         if r.returncode != 0: sys.exit("remote save backup failed: " + r.stderr)
         return pathlib.PurePosixPath(r.stdout.strip())
-    dest = BACKUPS / f"saves-{datetime.datetime.now():%Y%m%d-%H%M%S}"
-    dest.mkdir(parents=True, exist_ok=True)
+    # made atomically, with a suffix when taken: with both test games on this machine (TLD_SECOND_LOCAL) the second copy's
+    # backup is local too, and two of one second were the same folder (FileExistsError, modsync_twoplayer 2026-12-19)
+    stamp = f"saves-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    for n in range(100):
+        dest = BACKUPS / (stamp if n == 0 else f"{stamp}-{n}")
+        try: dest.mkdir(parents=True); break
+        except FileExistsError: continue
     if SAVES.exists():
         shutil.copytree(SAVES, dest / "Saves")
     for f in DOCS.glob("*.tldc"):
@@ -454,6 +459,7 @@ def deploy_local():
 
 def deploy():
     """Copy the built plugin to TLD_REMOTE (the game there must be restarted to load it)."""
+    if not REMOTE: return deploy_local()   # the second copy on this machine (TLD_SECOND_LOCAL: its settings are this run's own)
     require_test_identity()
     if not PRELOADER_DLL.exists():
         raise RuntimeError("built preloader missing; build the preloader before deploy")

@@ -46,11 +46,14 @@ def plant_roadend():
     v = next(m for m in cat["mods"] if m["id"] == "tldrevamp.roadend")["versions"][0]
     dll = zipfile.ZipFile(io.BytesIO(urllib.request.urlopen(v["url"], timeout=60).read())).read(v["file"])
     assert hashlib.sha256(dll).hexdigest() == v["sha256"], "the catalog's Road End doesn't match its hash"
-    to = BEP / "plugins/RoadEnd/RoadEnd.dll"; to.parent.mkdir(parents=True, exist_ok=True); to.write_bytes(dll); PLANTED.append(to.parent)
+    # not plugins/RoadEnd: that is the example mods' folder, which every deploy empties unless TLD_TEST_MODS names Road End
+    # (game.local_mods), and ensure_both's deploy took the planted file away (2026-12-19: nothing was refused)
+    to = BEP / "plugins/RoadEndCatalog/RoadEnd.dll"; to.parent.mkdir(parents=True, exist_ok=True); to.write_bytes(dll); PLANTED.append(to.parent)
 
 def plant_hand():
-    subprocess.run(["sh", str(ROOT / "tools/unit/fixtures/loader/build.sh")], check=True, capture_output=True)
     src = ROOT / "tools/unit/fixtures/loader/bin/FeaturesMod/netstandard2.1/FeaturesMod.dll"
+    if not src.exists():   # a bench without dotnet gets the fixture built elsewhere
+        subprocess.run(["sh", str(ROOT / "tools/unit/fixtures/loader/build.sh")], check=True, capture_output=True)
     to = BEP / "TLDLoaderMods/FeaturesMod.dll"; to.parent.mkdir(parents=True, exist_ok=True); shutil.copy(src, to); PLANTED.append(to)
 
 def unplant():
@@ -63,6 +66,10 @@ def restart_joiner():
     env = tldenv.second_env(REMOTE_HOST)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "quit"], env=env)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "launch"], env=env, check=True)
+
+def to_menu(L):
+    L("call TLDRevamp.Net.Session.LeaveToMenu")
+    return until(lambda: L("get DataFromMenuScript.s.mainmenu").get("value") is True, 90, 2)
 
 def prompt(L):
     return until(lambda: (lambda p: p if p.get("open") and p.get("status", "").startswith("asked") else None)(L("mods sync")), 90)
@@ -78,7 +85,10 @@ try:
         if not isinstance(probe, dict) or "status" not in probe:
             print("SKIP: this build has no mod sync (`mods sync`)", flush=True); sys.exit(0)
         h("mp host 27070")
-        join_both(h, L, tries=1, wait=30, rehost=False)
+        join_both(h, L, tries=1, wait=30, rehost=False)   # from inside the joiner's own world
+        e = until(lambda: (lambda x: x if x.get("value") else None)(L("get TLDRevamp.Net.Session.LastError.Fix")), 60)
+        verdict("1 joined from the player's own world: the error says the question is on the main menu", e and "main menu" in str(e.get("value")), str(e))
+        verdict("1 the main menu", to_menu(L))
         p = prompt(L)
         verdict("1 the refusal is the prompt: one row, Official RevaMP", p and len(p["rows"]) == 1 and p["rows"][0]["label"] == "Official RevaMP", str((p or {}).get("rows")))
         L("mods sync download")
@@ -105,6 +115,7 @@ try:
     with game.ProtectedSession():
         h = seeded_both(L)
         h("mp host 27070")
+        verdict("2 the joiner on the main menu", to_menu(L))   # the usual way: joined from the main menu
         join_both(h, L, tries=1, wait=30, rehost=False)
         p = until(lambda: (lambda x: x if x.get("open") else None)(L("mods sync")), 90)
         q = (p or {}).get("question", "")

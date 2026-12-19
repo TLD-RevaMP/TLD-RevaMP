@@ -313,7 +313,7 @@ def ensure_both(build=True, restart=True):
         # bridge answering ping with the expected build.
         def go():
             try: launch()
-            except SystemExit as ex: print(f"ensure_both: the {label}'s launch: {ex}", flush=True)
+            except (SystemExit, RuntimeError) as ex: print(f"ensure_both: the {label}'s launch: {ex}", flush=True)
         go()
         t1 = time.time(); retried = False
         while time.time() - t1 < 180:
@@ -334,13 +334,24 @@ def ensure_both(build=True, restart=True):
         KEPT.add(label)
         print(f"ensure_both: the {label}'s game kept (build {want}), session stopped", flush=True)
 
+    # both games on this machine (TLD_SECOND_LOCAL): two launches in one second raced for the bench's GPU lease, one granted
+    # and the other refused ("hidden PID/window/listener proof timed out", modsync_twoplayer 2026-12-19): the second copy's
+    # launch waits until this machine's own launch call has returned
+    desktop_launched = threading.Event()
+
+    def launch_desktop():
+        try: game.launch()
+        finally: desktop_launched.set()
+
     def desktop():
-        if not restart and not need_build and running_build() == want and deployed_ok() and _in_test_prefix(None):
-            return kept("desktop", None)
-        print("desktop: loading build", want, flush=True)
-        if game.running(): game.quit_game()
-        if not deployed_ok(): game.deploy_local()
-        bring_up("desktop", game.launch, game.running, running_build)
+        try:
+            if not restart and not need_build and running_build() == want and deployed_ok() and _in_test_prefix(None):
+                return kept("desktop", None)
+            print("desktop: loading build", want, flush=True)
+            if game.running(): game.quit_game()
+            if not deployed_ok(): game.deploy_local()
+            bring_up("desktop", launch_desktop, game.running, running_build)
+        finally: desktop_launched.set()
 
     def laptop():
         if lap_quit: lap_quit.result()
@@ -358,7 +369,10 @@ def ensure_both(build=True, restart=True):
                 c = tldenv.second_copy()
                 return launchguard.run(launchguard.specification(False, c["TLD_DIR"], c["TLD_TEST_COMPAT"], int(c["TLD_BRIDGE_PORT"]), c.get("TLD_STEAM_NS", "")), "status")["running"]
             return launchguard.run(launchguard.specification(True), "status", REMOTE_HOST)["running"]
-        bring_up("laptop", lambda: subprocess.run(game_py + ["launch"], env=env), alive, lambda: running_build(REMOTE_HOST))
+        def launch_laptop():
+            if tldenv.SECOND_LOCAL: desktop_launched.wait(600)
+            subprocess.run(game_py + ["launch"], env=env)
+        bring_up("laptop", launch_laptop, alive, lambda: running_build(REMOTE_HOST))
 
     sides = [_Side(desktop), _Side(laptop)]
     for s in sides: s.join()

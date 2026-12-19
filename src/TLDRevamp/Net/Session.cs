@@ -344,12 +344,21 @@ namespace TLDRevamp.Net
             var needed = c.NeededMods;
             Mp.Stop();
             if (inHostWorld) TestSafety.LeavingHostWorld = true;   // still the host's world until the menu is in
+            bool onMenu = DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu;
             if (needed != null)
             {
-                // the host's mods differ: mod sync's one question takes over from the error screen (it asks on the
-                // main menu: the Multiplayer screen makes room for it)
-                MpScreen.Close();
+                // the host's mods differ: mod sync's one question takes over from the error screen. It asks on the main
+                // menu (the Multiplayer screen makes room for it); joined from inside the player's own world, the error
+                // says so and the question waits for the menu (2026-12-19, two Steam accounts: nothing was shown at all)
                 ModSyncPrompt.Show(needed, needed.Host, Session.LastJoinSteamId, Session.LastJoinAddress);
+                if (onMenu || inHostWorld) MpScreen.Close();
+                else
+                {
+                    error.Fix = ModSync.Words.InWorld;
+                    EndReason = error.Text;
+                    Show(1, "", EndReason);
+                    Failed(error);
+                }
             }
             else
             {
