@@ -167,6 +167,13 @@ you can see and without `-silent`; "remember me" keeps it logged in across resta
 says whether the namespace is up; `steamns.sh enter <run folder> <command>` runs a command inside it (e.g. `ss -ltn`).
 Restarting `tld-steam2-ns` also stops the client (and any game in it): do it only when no game of that client runs.
 
+**A client that drops off Steam's servers** (a reconnect loop after "Logged In Elsewhere", a connection that never comes
+back) takes every Steam-networked test with it, and an address join needs Steam online too. `steamwatch.py` is a
+watchdog for a user timer: it restarts a client's service when that client has been off for 5 minutes **and** no test game
+runs and no quiet window is open (a restart signs out every game of that client), at most once per half hour per client,
+every decision in a log. `tools/steamwatch.py --client <unit> <its Steam folder> [--client ...] [--after 300] [--dry-run]`.
+Without it: `systemctl --user restart <unit>`, only when no game runs, and look for "Logged On" in `logs/connection_log.txt`.
+
 **Both games on one machine.** The tools run on that machine as the second machine's ssh login and the first's own side,
 so two-player scripts need `TLD_SECOND=<user>@<host>` for the same user (its own sshd) with `TLD_DESKTOP=none`,
 `TLD_REMOTE_DESKTOP=none`, `TLD_REMOTE_STEAM_NS=...`, a `TLD_REMOTE_BRIDGE_PORT` inside the forwarded range, a different
