@@ -177,11 +177,24 @@ runs and no quiet window is open (a restart signs out every game of that client)
 every decision in a log. `tools/steamwatch.py --client <unit> <its Steam folder> [--client ...] [--after 300] [--dry-run]`.
 Without it: `systemctl --user restart <unit>`, only when no game runs, and look for "Logged On" in `logs/connection_log.txt`.
 
-**Both games on one machine.** The tools run on that machine as the second machine's ssh login and the first's own side,
-so two-player scripts need `TLD_SECOND=<user>@<host>` for the same user (its own sshd) with `TLD_DESKTOP=none`,
-`TLD_REMOTE_DESKTOP=none`, `TLD_REMOTE_STEAM_NS=...`, a `TLD_REMOTE_BRIDGE_PORT` inside the forwarded range, a different
-`TLD_BRIDGE_PORT` for the other game and `TLD_BRIDGE_FORWARD_PORT` for the tunnel's local end. `TLD_JOIN=steam` (the
-default) then joins by Steam ID.
+**Both games on one machine, no ssh (`TLD_SECOND_LOCAL=1`).** "The second machine" of the two-player scripts (`mplib`,
+`modsync_twoplayer.py`, `playround.py` and the rest that import it) becomes a second game copy on this machine, described by
+the usual `TLD_REMOTE_*` settings and run with no ssh, tunnel or rsync: every tool run on the second machine runs here with
+that copy's settings as its own. The host is this side's game (`TLD_DIR`, `TLD_TEST_COMPAT`, `TLD_BRIDGE_PORT`, on the first
+Steam client), the joiner the second copy on the second Steam client:
+
+```sh
+# host (first Steam client)                         # joiner (second Steam client, a bridge port the namespace forwards)
+TLD_DESKTOP=none TLD_DIR=$HOME/sessions/a/game      TLD_SECOND_LOCAL=1 TLD_REMOTE_DIR=$HOME/sessions/b/game
+TLD_TEST_COMPAT=$HOME/sessions/a/prefix             TLD_REMOTE_TEST_COMPAT=$HOME/sessions/b/prefix
+TLD_BRIDGE_PORT=27301                               TLD_REMOTE_BRIDGE_PORT=27201 TLD_REMOTE_DESKTOP=none
+                                                    TLD_REMOTE_STEAM_NS=$XDG_RUNTIME_DIR/tld-steam2 TLD_REMOTE_STEAM_NS_BY_SLR=1
+tools/modsync_twoplayer.py --no-build               # any mplib script: the same environment
+```
+
+`TLD_JOIN` stays `steam` (the default): the joiner joins by the host's Steam ID, over Steam's own networking. The scripts that
+open their own ssh connections (`mp2.py`, `crashleave.py`, `videoprobe.py`, `doctor.py`, ...) still need a real second machine.
+`tools/steam2smoke.py` is the shortest proof the whole setup works (it needs none of the above).
 
 ## Running many tests
 
