@@ -19,13 +19,24 @@ namespace TLDRevamp.Fixes
     /// that, on foot the view was drawn 4.6 km away for a frame at the shift; with it, no jump seated or on foot
     /// (FrameProbe -frameprobe-smooth). A teleport needs nothing: Unity drops the history when the game moves the transform
     /// (0 frames drawn on the way, 2.6 km, seated and on foot).
-    /// Runtime switch (bridge `set`): TLDRevamp.Fixes.SmoothMotion.Enabled
+    /// The item you drag (fpscontroller.pickedUp, a wheel carried at arm's length) is drawn the same way as your view
+    /// whenever your view is interpolated. The game pulls it every frame towards a point in front of the camera
+    /// (fpscontroller.PickedUpForceAdd, in Update: its velocity from the camera's position to the item's). With your body
+    /// drawn up to a step behind and the item drawn at its last step, the item jumped against your hand at every physics
+    /// step, and the pull itself, measured from two different moments, changed from frame to frame: "I move with this
+    /// wheel and it jitters with my hand" (playtest 2026-12-18, host, nobody else connected). Both drawn from the same
+    /// moment, the item holds still in the hand as in the original. Only an item that is ours (not another player's
+    /// copy) and moved by physics (not kinematic); its own interpolation comes back when it is let go.
+    /// Runtime switches (bridge `set`): TLDRevamp.Fixes.SmoothMotion.Enabled, .HeldFollowsView (A/B of the dragged item)
     public static class SmoothMotion
     {
         public static bool Enabled = true;
+        public static bool HeldFollowsView = true;
         public static long Frames, Shifts;
 
-        private static Rigidbody _player, _car;
+        private static Rigidbody _player, _car, _held;
+        private static RigidbodyInterpolation _heldWas;
+        public static long HeldFrames;
         private static float _holdUntilFixed = -1f;
 
         /// The car body our player sits in, when it is ours to draw (not a copy of another player's).
@@ -37,6 +48,25 @@ namespace TLDRevamp.Fixes
             return rb;
         }
 
+        /// The item our player drags, when it is ours to draw: moved by physics, not another player's copy.
+        private static Rigidbody HeldBody(fpscontroller pl)
+        {
+            var p = pl.pickedUp;
+            if (p == null || p == pl.inHandP) return null;
+            var rb = p.RB;
+            if (rb == null || rb.isKinematic || Net.Entities.ProxyOf(rb.transform.root) != null) return null;
+            return rb;
+        }
+
+        /// Whether the view is drawn between physics steps: by us (wantPlayer, wantCar), or by Net.EntityPhysics (standing on
+        /// another player's car, sitting in a copy: their bodies are drawn interpolated).
+        private static bool ViewSmooth(fpscontroller pl, Rigidbody wantPlayer, Rigidbody wantCar)
+        {
+            if (wantPlayer != null || wantCar != null) return true;
+            var view = pl.Bsitting && pl.seat != null ? pl.seat.GetComponentInParent<Rigidbody>() : pl.RB;
+            return view != null && view.interpolation == RigidbodyInterpolation.Interpolate;
+        }
+
         /// What our player's own body is drawn with when nothing else decides (Net.EntityPhysics' standing-on-a-car
         /// interpolation hands it back here).
         internal static RigidbodyInterpolation PlayerRest(Rigidbody rb) =>
@@ -45,7 +75,7 @@ namespace TLDRevamp.Fixes
         public static void Tick()
         {
             var pl = mainscript.s != null ? mainscript.s.player : null;
-            Rigidbody wantPlayer = null, wantCar = null;
+            Rigidbody wantPlayer = null, wantCar = null, wantHeld = null;
             if (Enabled && pl != null)
             {
                 var own = pl.RB;
@@ -54,11 +84,20 @@ namespace TLDRevamp.Fixes
             }
             if (_player != null && _player != wantPlayer) Give(_player);
             if (_car != null && _car != wantCar) Give(_car);
+            if (pl != null && HeldFollowsView)
+            {
+                // after the bodies above are given back: a view the network code interpolates counts, ours no longer does
+                wantHeld = HeldBody(pl);
+                if (wantHeld != null && (wantHeld == wantPlayer || wantHeld == wantCar || !ViewSmooth(pl, wantPlayer, wantCar))) wantHeld = null;
+            }
+            if (_held != null && _held != wantHeld) { if (_held != wantPlayer && _held != wantCar) _held.interpolation = _heldWas; _held = null; }
+            if (wantHeld != null && _held != wantHeld) { _heldWas = wantHeld.interpolation; _held = wantHeld; }
             _player = wantPlayer; _car = wantCar;
-            if (_player == null && _car == null) return;
+            if (_player == null && _car == null && _held == null) return;
             var mode = Time.fixedTime <= _holdUntilFixed ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
             if (_player != null && _player.interpolation != mode) _player.interpolation = mode;
             if (_car != null && _car.interpolation != mode) _car.interpolation = mode;
+            if (_held != null) { if (_held.interpolation != mode) _held.interpolation = mode; HeldFrames++; }
             Frames++;
         }
 
@@ -77,10 +116,11 @@ namespace TLDRevamp.Fixes
             private static void Post(mainscript __instance, Vector3d __state)
             {
                 if (__instance.visszarakva.x == __state.x && __instance.visszarakva.y == __state.y && __instance.visszarakva.z == __state.z) return;
-                if (_player == null && _car == null) return;
+                if (_player == null && _car == null && _held == null) return;
                 Shifts++;
                 if (_player != null) _player.interpolation = RigidbodyInterpolation.None;
                 if (_car != null) _car.interpolation = RigidbodyInterpolation.None;
+                if (_held != null) _held.interpolation = RigidbodyInterpolation.None;
                 _holdUntilFixed = Time.fixedTime;   // on again after the next physics step
             }
         }
@@ -88,6 +128,7 @@ namespace TLDRevamp.Fixes
         internal static string Status() =>
             "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"frames\":" + Frames + ",\"shifts\":" + Shifts +
             ",\"player\":" + (_player != null ? "\"" + _player.interpolation + "\"" : "null") +
-            ",\"car\":" + (_car != null ? "\"" + _car.name + " " + _car.interpolation + "\"" : "null") + "}";
+            ",\"car\":" + (_car != null ? "\"" + _car.name + " " + _car.interpolation + "\"" : "null") +
+            ",\"held\":" + (_held != null ? "\"" + _held.name + " " + _held.interpolation + "\"" : "null") + ",\"heldFrames\":" + HeldFrames + "}";
     }
 }
