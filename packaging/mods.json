@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "imageBase": "mod-images/",
   "mods": [
     {
       "id": "tldrevamp.headunit",
@@ -30,6 +31,29 @@
           "size": 59941,
           "revamp": "0.68.0"
         }
+      ],
+      "icon": "tldrevamp.headunit/icon.png",
+      "iconSha256": "6faa39c9e5316ebf84e6ff2f2c4f01f1d5b03433c20bcaf2588f8a1e2e3ab40f",
+      "iconSize": 68875,
+      "screenshots": [
+        {
+          "url": "tldrevamp.headunit/1.jpg",
+          "sha256": "f7a8eebec1a871a0339d3feefbe62d6757e736dbfb78ba297cd3fadef5a9c1f6",
+          "size": 183043,
+          "caption": "The radio, tuned to a station"
+        },
+        {
+          "url": "tldrevamp.headunit/2.jpg",
+          "sha256": "0a9a5cf267f15f674003a749daaca6c69230882fbae13c664aa5233fdd83edee",
+          "size": 283984,
+          "caption": "In the dash of a Car01"
+        },
+        {
+          "url": "tldrevamp.headunit/3.jpg",
+          "sha256": "1b69407e40500aac150287add8bfcad0c973100cec2f1fb9869b07a59fb2726d",
+          "size": 168662,
+          "caption": "Navigation"
+        }
       ]
     },
     {
@@ -52,6 +76,35 @@
           "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
           "sha256": "8f0b03e2e8dec41fb665aebd4e0d6e905cb549edd5c6054fbd537a9efccada75",
           "size": 12304
+        }
+      ],
+      "icon": "tldrevamp.cartrailer/icon.png",
+      "iconSha256": "11de733aae6c7daa69609ea9a8ae88862d82599411453e9f2257cc2612dd7f6c",
+      "iconSize": 82602,
+      "screenshots": [
+        {
+          "url": "tldrevamp.cartrailer/1.jpg",
+          "sha256": "649451de8a62a2c7f641e802c4d6bc8388a2eb5e566206f4ad6308e93441da39",
+          "size": 225374,
+          "caption": "A car on the trailer, towed by another"
+        },
+        {
+          "url": "tldrevamp.cartrailer/2.jpg",
+          "sha256": "2b9609423a62f8b3b495f9f24abee888058328b6225a913c4ef244982164d21e",
+          "size": 210562,
+          "caption": "Hitched to a Car01"
+        },
+        {
+          "url": "tldrevamp.cartrailer/3.jpg",
+          "sha256": "5b5c8cff6097ab42cb6beab83f8aff927fc375d8bc1026f861a0f3a601ea14e1",
+          "size": 207046,
+          "caption": "Side on"
+        },
+        {
+          "url": "tldrevamp.cartrailer/4.jpg",
+          "sha256": "2cc3b942ea03418eeefbf2c8f053a3ade3305cca2a21c89c49df3e95ad3234a3",
+          "size": 265521,
+          "caption": "From above: a whole car on the deck"
         }
       ]
     },
@@ -207,6 +260,23 @@
           "size": 11247,
           "revamp": "0.69.1"
         }
+      ],
+      "icon": "tldrevamp.worldmap/icon.png",
+      "iconSha256": "2804785d91172355e31af416b4a333d8298df9f0729fc9c30d83508582481591",
+      "iconSize": 55948,
+      "screenshots": [
+        {
+          "url": "tldrevamp.worldmap/1.jpg",
+          "sha256": "1008f31216198a21b414dcff46091c0a73ebedd1b75b01350e2374964dd353c7",
+          "size": 123293,
+          "caption": "The route you drove, on the field map"
+        },
+        {
+          "url": "tldrevamp.worldmap/2.jpg",
+          "sha256": "423e898be8d65076b892c011f8406aa509261ad06d95bb7f48e8caa589e5ebdd",
+          "size": 122246,
+          "caption": "Zoom out to see more of it"
+        }
       ]
     },
     {
@@ -230,6 +300,35 @@
           "sha256": "6659dbc1a2bdc3adc525b96889da2ea75e06e1a9a15caf88a9e5b301e8fc4dbc",
           "size": 5144,
           "revamp": "0.69.1"
+        }
+      ],
+      "icon": "tldrevamp.trailerhitches/icon.png",
+      "iconSha256": "a919fc15aba9b5ad2061def50a1665f804fca6a79b6422ad97dd404873d5b0d4",
+      "iconSize": 65347,
+      "screenshots": [
+        {
+          "url": "tldrevamp.trailerhitches/1.jpg",
+          "sha256": "e2dbab44e49009d9026ec603711fab3486e29cea4e1cc3a904abf02974a8acca",
+          "size": 225224,
+          "caption": "The van tows the game's trailer"
+        },
+        {
+          "url": "tldrevamp.trailerhitches/2.jpg",
+          "sha256": "f76d2e1ffdaa6a5dbf002b5394cb1ad4fb7c0eabed0f2bf5ddca6a5e690588bd",
+          "size": 176076,
+          "caption": "The receiver hitch where the van had none"
+        },
+        {
+          "url": "tldrevamp.trailerhitches/3.jpg",
+          "sha256": "da2ca2b1dd4fbcbbf588e811d3527e6a9d357f7460cb60c90cf9641ea65f43bb",
+          "size": 217117,
+          "caption": "The pickup with a trailer"
+        },
+        {
+          "url": "tldrevamp.trailerhitches/4.jpg",
+          "sha256": "d39a8090da8bbc02ab35601384a7ab25f7db4b66f124ad09f70e9fa3b77e915d",
+          "size": 181294,
+          "caption": "The pickup's hitch"
         }
       ]
     },
@@ -288,6 +387,29 @@
           "size": 42412,
           "revamp": "0.69.2"
         }
+      ],
+      "icon": "tldrevamp.tvbrowser/icon.png",
+      "iconSha256": "5a777b4ac9e50e567937b1fa74b8b7b57cd838993ea7d2c9894b95bd4d3e6646",
+      "iconSize": 92263,
+      "screenshots": [
+        {
+          "url": "tldrevamp.tvbrowser/1.jpg",
+          "sha256": "47468210624802bc86d2b7361cef508c47797ef01830560444a5f63de5b71e26",
+          "size": 249972,
+          "caption": "A web page on the game's TV"
+        },
+        {
+          "url": "tldrevamp.tvbrowser/2.jpg",
+          "sha256": "e6703c4e753d05a134c3475fe5f27c19672b74fbfd0eb6e3add285bc5629413f",
+          "size": 245900,
+          "caption": "The TV by the road"
+        },
+        {
+          "url": "tldrevamp.tvbrowser/3.jpg",
+          "sha256": "d6fc1ccf4fca3c444c5948bc13397cd11aaed14ef848ff398751e4be1f1834e0",
+          "size": 243633,
+          "caption": "The start page: keys and links"
+        }
       ]
     },
     {
@@ -310,6 +432,17 @@
           "file": "BepInEx/plugins/RoadEnd/RoadEnd.dll",
           "sha256": "49ad760a4a7219cc3b06a4d578a86c66826d6016ffe1dd400ec20a879eabf621",
           "size": 19500
+        }
+      ],
+      "icon": "tldrevamp.roadend/icon.png",
+      "iconSha256": "2b1634eabdf0208d0e7e3beb9ef10aaeb6694360edfd8c6e262bbac0a4420f50",
+      "iconSize": 81303,
+      "screenshots": [
+        {
+          "url": "tldrevamp.roadend/1.jpg",
+          "sha256": "599da20001f4d68b79ed0a65fd0088a021c0fb60eb909c34aeaa223882c397ee",
+          "size": 192999,
+          "caption": "Where the main road ends"
         }
       ]
     },
