@@ -118,6 +118,61 @@ user is always refused). Its game runs in headless gamescope only; nothing of it
 - Memory: a test game peaks at about 5 GB and a Steam client takes about 1 GB, and each launch still needs the broker's
   12 GiB MemAvailable, so two games fit on a 32 GB machine only while the desktop's own apps leave room.
 
+### A second Steam client for the same Linux user (no root)
+
+Two games on two different Steam accounts at once, for tests that need Steam's own networking (lobbies, friends,
+`SteamNetworkingSockets` by Steam ID), on one machine and one Linux user. The user runs **two Steam clients**; the second
+lives in a network, `/dev/shm` and mount namespace of its own that [`steamns.sh`](steamns.sh) makes without root
+(`pasta` + `bwrap`, both unprivileged):
+
+- A game reaches its client on 127.0.0.1:57343 and in `/dev/shm/u<uid>-ValveIPCSharedObj-Steam`: one client per
+  network namespace and user id. The namespace has its own loopback, its own `/dev/shm`, user-mode networking to the
+  internet (pasta; DNS through the host's resolver) and forwards in only the bridge ports `TLD_STEAMNS_PORTS` (default
+  27200-27209: the bridge of a game in it must be one of these).
+- The mount namespace shows the second client's own folders (`TLD_STEAMNS_HOME`: its `.local/share/Steam` and `.steam`,
+  a reflink copy of the first client's files without its login) at the usual paths, with the first client's Proton
+  read-only inside. Every tool path is the same for both clients; nothing of the first client changes.
+- The game's own files (copies, prefixes, saves, Proton, the runtime) are shared: only the Steam client differs.
+  `steamapps` of the second client is empty on purpose: updating the game stays the first client's job.
+
+**Choosing the account.** Set `TLD_STEAM_NS` (this side's games) or `TLD_REMOTE_STEAM_NS` (the second machine's) to the
+namespace's run folder on the target, e.g. `TLD_REMOTE_STEAM_NS='$XDG_RUNTIME_DIR/tld-steam2'`; unset, a game uses the
+user's own client. The guard ships `steamns.sh` with the launch, refuses the game when that namespace is not up or the
+bridge port is not forwarded, runs it headless inside the namespace (still under the admission broker) and reads its
+bridge listener there. So client 1 = unset, client 2 = the variable. `net me` on both games shows two different Steam IDs.
+
+**One-time set-up** (user services; the run folder is `$XDG_RUNTIME_DIR/tld-steam2`):
+
+```ini
+# ~/.config/systemd/user/tld-steam2-ns.service: the namespace (pasta runs in the foreground, its holder process stays)
+[Service]
+Environment=TLD_STEAMNS_PORTS=27200-27209 TLD_STEAMNS_HOME=%h/steam2
+ExecStart=/bin/sh /path/to/steamns.sh hold %t/tld-steam2
+ExecStartPost=/bin/sh /path/to/steamns.sh wait %t/tld-steam2
+Restart=on-failure
+
+# ~/.config/systemd/user/tld-steam2.service: the second Steam client, inside it
+[Unit]
+BindsTo=tld-steam2-ns.service
+After=tld-steam2-ns.service
+[Service]
+ExecStart=/bin/sh /path/to/steamns.sh enter %t/tld-steam2 /usr/bin/steam -silent
+Restart=on-failure
+```
+
+`~/steam2/.local/share/Steam` is `cp -a --reflink` of the first client's Steam folder without `steamapps`, `userdata`,
+`config`, `logs`, `appcache`, `depotcache`, `local.vdf` and `compatibilitytools.d`. Sign the second account in once, by
+hand (a person types the password and Steam Guard code: never a script): start `tld-steam2` with `DISPLAY` on a desktop
+you can see and without `-silent`; "remember me" keeps it logged in across restarts. `steamns.sh status <run folder>`
+says whether the namespace is up; `steamns.sh enter <run folder> <command>` runs a command inside it (e.g. `ss -ltn`).
+Restarting `tld-steam2-ns` also stops the client (and any game in it): do it only when no game of that client runs.
+
+**Both games on one machine.** The tools run on that machine as the second machine's ssh login and the first's own side,
+so two-player scripts need `TLD_SECOND=<user>@<host>` for the same user (its own sshd) with `TLD_DESKTOP=none`,
+`TLD_REMOTE_DESKTOP=none`, `TLD_REMOTE_STEAM_NS=...`, a `TLD_REMOTE_BRIDGE_PORT` inside the forwarded range, a different
+`TLD_BRIDGE_PORT` for the other game and `TLD_BRIDGE_FORWARD_PORT` for the tunnel's local end. `TLD_JOIN=steam` (the
+default) then joins by Steam ID.
+
 ## Running many tests
 
 ```sh

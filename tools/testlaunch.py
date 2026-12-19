@@ -54,7 +54,34 @@ def identity(spec):
         raise RuntimeError('dedicated game and initialized prefix required')
     if canonical(spec.get('prefix', str(compat / 'pfx'))) != compat / 'pfx':
         raise RuntimeError('configured saves prefix must match the dedicated Proton prefix')
-    return dict(spec, game=str(game), compat=str(compat), steam=str(steam))
+    out = dict(spec, game=str(game), compat=str(compat), steam=str(steam))
+    if spec.get('steam_ns'):
+        out['steam_ns'] = str(steam_namespace(spec['steam_ns'], port)[0])
+    return out
+
+
+def steam_namespace(run, port=None):
+    """(run folder, holder pid) of a second Steam client's namespace (tools/steamns.sh: its service holds one for each
+    client). Refused when it is not up, or when `port` is not one of the bridge ports it forwards in (its `ports` file)."""
+    path = pathlib.Path(os.path.expandvars(os.path.expanduser(str(run))))
+    if not path.is_absolute() or '$' in str(path):
+        raise RuntimeError('the second Steam client namespace needs an absolute folder')
+    try:
+        holder = int((path / 'ns.pid').read_text())
+        if pathlib.Path(f'/proc/{holder}/comm').read_text().strip() != 'sleep' or \
+                os.readlink(f'/proc/{holder}/ns/net') == os.readlink('/proc/self/ns/net'):
+            raise ValueError
+    except (OSError, ValueError):
+        raise RuntimeError(f'the second Steam client is not running (its namespace {path} is down): start its service') from None
+    if port is not None:
+        try:
+            low, _, high = (path / 'ports').read_text().strip().partition('-')
+            ok = int(low) <= port <= int(high or low)
+        except (OSError, ValueError):
+            ok = False
+        if not ok:
+            raise RuntimeError('the bridge port is not one the second Steam client forwards in (see its ports file)')
+    return path, holder
 
 
 def bridge_args(args, port):
@@ -190,7 +217,13 @@ def user_manager_pid():
     raise RuntimeError('no systemd user manager for the admission broker')
 
 
-def free_port(port, desktop=None):
+def free_port(port, desktop=None, steam_ns=None):
+    if steam_ns:
+        # the game will listen inside that namespace (its own network), whatever the target's desktop
+        pid = steam_namespace(steam_ns)[1]
+        if listening(port, (f'/proc/{pid}/net/tcp', f'/proc/{pid}/net/tcp6')):
+            raise RuntimeError('bridge port occupied; refusing reuse')
+        return
     if desktop == 'none':
         # the game will listen in the user manager's network namespace, which may not be this one (where the
         # namespace's own port forward may hold the same port): look there
@@ -433,6 +466,16 @@ def shim_path():
     return path
 
 
+def steamns_path():
+    """tools/steamns.sh, which runs a launch inside a second Steam client's namespace: next to this module locally, shipped
+    and named here on a remote target (like the shim)."""
+    override = globals().get('STEAMNS_PATH')
+    path = pathlib.Path(override) if override else pathlib.Path(__file__).resolve().parent / 'steamns.sh'
+    if not path.is_file():
+        raise RuntimeError('steamns.sh is missing; a launch for the second Steam client cannot be composed')
+    return path
+
+
 def quiet_args(spec):
     """The inner shim checks the quiet window again once admitted (launchshim.quiet_window): the owner allowed through,
     and where it says why it refused."""
@@ -488,6 +531,10 @@ def compose(spec, token, env):
     if spec.get('headless'):
         # Inside the unit, so the nested compositor and its Xwayland belong to the same contained job.
         game_command = testdisplay.headless_prefix(spec['profile']) + game_command
+    if spec.get('steam_ns'):
+        # The second Steam client's network, /dev/shm and Steam folders: the game (and its nested compositor) must see
+        # that client, not the first. Still inside the unit, so the broker contains it as any other game.
+        game_command = ['/bin/sh', str(steamns_path()), 'enter', spec['steam_ns']] + game_command
     inner = [sys.executable, str(shim_path()), '--inner', spec['tokenfile'],
              '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log'] + quiet_args(spec) + ['--'] + game_command
     broker = [str(broker_path()), 'run', '--profile', 'game', '--name', broker_name(spec, token), '--'] + inner
@@ -568,7 +615,7 @@ def dispatch(spec, root):
                 raise RuntimeError('a launch of this copy is still starting')
     if matching(spec, processes()):
         raise RuntimeError('already-running resources refused')
-    free_port(spec['port'], spec.get('desktop'))
+    free_port(spec['port'], spec.get('desktop'), spec.get('steam_ns'))
     flags = testdisplay.prepare(spec['game'], spec['compat'], spec['profile'])
     token = uuid.uuid4().hex
     tokenfile = root / ('token-%s' % token)
@@ -578,6 +625,8 @@ def dispatch(spec, root):
     # The compositor's dispatch runs the command through a shell of its own and does
     # not pass the caller's environment on, so the launch token is set inside the
     # command line, not in the dispatcher's environment.
+    if spec.get('steam_ns') and not spec['headless']:
+        raise RuntimeError('a game for the second Steam client runs headless only (gamescope is missing or TLD_HEADLESS=0)')
     outer = compose(spec, token, env)
     # Proton needs longer than the dispatch itself on a loaded machine: the real guarded smoke returned
     # "proof timed out" after 20 s while the launch had in fact succeeded. The timeout is a bound on the WAIT,

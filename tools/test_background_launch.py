@@ -325,7 +325,7 @@ class SafetyTests(unittest.TestCase):
             self.assertIn('no_initial_focus',cmd)
             self.assertNotIn('nohup',cmd)
             self.assertNotIn('steam -applaunch',cmd)
-            free.assert_called_once_with(28101, None)
+            free.assert_called_once_with(28101, None, None)
 
     def test_the_proof_wait_lets_other_sessions_use_the_registry(self):
         # 2026-12-15: a launch held the machine-wide registry for its whole proof wait, so every other session's
@@ -959,6 +959,52 @@ class CompositionTests(unittest.TestCase):
         for over in ({}, {'desktop': 'none'}, {'desktop': 'session', 'headless': True}):
             outer = self.composed(**over)
             self.assertNotIn('TLD_TEST_DESKTOP=none', outer)
+
+    def test_second_steam_client_wraps_the_game_in_its_namespace(self):
+        run = str(self.root/'steam2')
+        plain = self.composed(desktop='none', headless=True)
+        wrapped = self.composed(desktop='none', headless=True, steam_ns=run)
+        self.assertNotIn('steamns.sh', ' '.join(plain))
+        with patch.object(target, 'steamns_path', return_value=pathlib.Path('/fake/steamns.sh')):
+            wrapped = self.composed(desktop='none', headless=True, steam_ns=run)
+        at = wrapped.index('/fake/steamns.sh')
+        # inside the unit (after the inner shim), around the whole game command: gamescope first, then the game
+        self.assertGreater(at, wrapped.index('--inner'))
+        self.assertEqual(wrapped[at - 1:at + 3], ['/bin/sh', '/fake/steamns.sh', 'enter', run])
+        self.assertIn('gamescope', wrapped[at + 3] if wrapped[at + 3].endswith('gamescope') else ' '.join(wrapped[at + 3:at + 5]))
+        self.assertLess(at, next(i for i, a in enumerate(wrapped) if a.startswith('STEAM_COMPAT_DATA_PATH=')))
+
+    def test_second_steam_client_namespace_must_be_up_and_forward_the_port(self):
+        run = self.root/'steam2'
+        run.mkdir()
+        with self.assertRaisesRegex(RuntimeError, 'not running'):
+            target.steam_namespace(run)
+        with self.assertRaisesRegex(RuntimeError, 'absolute'):
+            target.steam_namespace('relative/steam2')
+        (run/'ns.pid').write_text('4711\n')
+        (run/'ports').write_text('28100-28109\n')
+        comm = self.root/'comm'
+        comm.write_text('sleep\n')
+        real_path = pathlib.Path
+        # the holder: a sleep (its comm), in a network namespace of its own
+        with patch.object(target.pathlib, 'Path', side_effect=lambda *a: comm if a == ('/proc/4711/comm',) else real_path(*a)), \
+             patch.object(target.os, 'readlink', side_effect=lambda p: 'net:[2]' if '4711' in str(p) else 'net:[1]'):
+            self.assertEqual(target.steam_namespace(run, 28101), (run, 4711))
+            with self.assertRaisesRegex(RuntimeError, 'forwards'):
+                target.steam_namespace(run, 28111)
+
+    def test_second_steam_client_port_is_checked_in_its_namespace(self):
+        with patch.object(target, 'steam_namespace', return_value=(pathlib.Path('/r'), 4711)), \
+             patch.object(target, 'listening', return_value={'socket:[1]'}) as seen:
+            with self.assertRaisesRegex(RuntimeError, 'occupied'):
+                target.free_port(28101, 'none', '/r')
+        seen.assert_called_once_with(28101, ('/proc/4711/net/tcp', '/proc/4711/net/tcp6'))
+
+    def test_guard_ships_steamns_and_the_spec_names_the_client(self):
+        with patch.dict(os.environ, {'TLD_REMOTE_STEAM_NS': '$XDG_RUNTIME_DIR/steam2', 'TLD_STEAM_NS': ''}):
+            self.assertEqual(launchguard.specification(True, '/g', '/c', 27201)['steam_ns'], '$XDG_RUNTIME_DIR/steam2')
+            self.assertEqual(launchguard.specification(False, '/g', '/c', 27201)['steam_ns'], '')
+        self.assertIn('steamns.sh', launchguard.program(launchguard.specification(False, '/g', '/c', 27201), 'status'))
 
     def test_shim_runs_a_desktopless_launch_without_a_compositor_token(self):
         import launchshim

@@ -25,7 +25,10 @@ def specification(remote=False, game_dir=None, compat=None, port=None):
             'profile': 'remote' if remote else 'desktop', 'port': int(raw_port),
             'desktop': tldenv.REMOTE_DESKTOP if remote else tldenv.DESKTOP,
             # the quiet window's owner (~/QUIET-WINDOW on the target): its own launches pass, nobody else's
-            'quiet_owner': os.environ.get('TLD_QUIET_OWNER', '').strip()}
+            'quiet_owner': os.environ.get('TLD_QUIET_OWNER', '').strip(),
+            # a game of a SECOND Steam client (another account) runs in that client's namespace: its run folder on the
+            # target (tools/steamns.sh); empty: the user's own, first client
+            'steam_ns': os.environ.get('TLD_REMOTE_STEAM_NS' if remote else 'TLD_STEAM_NS', '').strip()}
 
 
 BROKER_STAGE_SCRIPT = """
@@ -114,6 +117,9 @@ def program(spec, action):
     folder = pathlib.Path(__file__).parent
     sources = {name: (folder / (name+'.py')).read_text() for name in ('testdisplay', 'testlaunch')}
     shim = folder / 'launchshim.py'
+    steamns = folder / 'steamns.sh'
+    if not steamns.is_file():
+        raise RuntimeError('steamns.sh is missing; the target cannot start a game for a second Steam client')
     if not shim.is_file():
         raise RuntimeError('the launch shim is missing; the target cannot compose a contained launch')
     # testdisplay seeds a fresh prefix from settings-template.tldc next to its own __file__, which on the target is
@@ -134,6 +140,7 @@ def program(spec, action):
             f't=types.ModuleType("testprefix"); t.LOW_GFX={LOW_GFX!r}; sys.modules["testprefix"]=t\n'
             + ''.join(f'm=types.ModuleType({name!r}); sys.modules[{name!r}]=m; m.__dict__["__file__"]=os.path.join(_dir,{name!r}+".py"); exec({src!r},m.__dict__)\n' for name,src in sources.items())
             + f'shim_src={shim.read_text()!r}\n'
+            + f'steamns_src={steamns.read_text()!r}\n'
             + f'os.environ["TLD_ADMIT_SEARCH_DIR"]={broker_dir!r}\n'
             + _forwarded_size()
             + BROKER_STAGE_SCRIPT
@@ -141,6 +148,9 @@ def program(spec, action):
             + 'shim_path=os.path.join(_dir,"launchshim.py")\n'
             + 'open(shim_path,"w",encoding="utf-8").write(shim_src)\n'
             + 'os.chmod(shim_path,0o700)\n'
+            + 'steamns_path=os.path.join(_dir,"steamns.sh")\n'
+            + 'open(steamns_path,"w",encoding="utf-8").write(steamns_src)\n'
+            + '_sys.modules["testlaunch"].__dict__["STEAMNS_PATH"]=steamns_path\n'
             + '_sys.modules["testlaunch"].__dict__["SHIM_PATH"]=shim_path\n'
             + f'try:\n    result=sys.modules["testlaunch"].operate({spec!r}, {action!r})\n    print(json.dumps(result))\n'
             + 'except Exception as exc:\n    print(json.dumps({"guard_error": str(exc) if isinstance(exc, RuntimeError) else "target identity/preflight unavailable: " + type(exc).__name__ + ": " + str(exc)[:200]}))\n    sys.exit(64)\n')
