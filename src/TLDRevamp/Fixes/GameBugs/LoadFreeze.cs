@@ -189,6 +189,7 @@ namespace TLDRevamp.Fixes
         /// Plugin.FixedUpdate: the settling bodies' speeds held down, every physics step.
         internal static void FixedTick()
         {
+            RestAsleep.FixedTick();
             if (_settle.Count == 0) return;
             if (Time.realtimeSinceStartup > _settleUntil) { EndSettle(); return; }
             foreach (var kv in _settle)

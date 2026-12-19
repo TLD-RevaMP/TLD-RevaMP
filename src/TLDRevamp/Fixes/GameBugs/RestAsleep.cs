@@ -18,6 +18,11 @@ namespace TLDRevamp.Fixes
     /// throttle), nor a network copy, nor what rests on another frozen saved item (it may still drop:
     /// UnfreezeOnGround.NotGroundYet). Something saved in the air falls as before.
     ///
+    /// Woken again soon after (on a slower machine the terrain is still being refined at the release, and a collider
+    /// rebuilt under a sleeping body wakes it: the OptiPlex's barrels rolled 2-27 m with the first version), it is put
+    /// back to sleep while it is still slow (KeepMs) and where it lay (KeepM), until WindowS after the release. Anything
+    /// that touches it for real gives it more than that, and from then on it is left alone.
+    ///
     /// A/B: Enabled false = before.
     [HarmonyPatch(typeof(tosaveitemscript), nameof(tosaveitemscript.DistUnFreezeRB))]
     public static class RestAsleep
@@ -25,7 +30,11 @@ namespace TLDRevamp.Fixes
         public static bool Enabled = true;
         public static float RestM = 0.05f;   // how far under its lowest point what it rests on may be
         public static float WindowS = 10f;
-        public static long Slept, Awake;
+        public static float KeepMs = 0.3f, KeepM = 0.02f;
+        public static long Slept, Awake, Resleeps, LetGo;
+        private static readonly System.Text.StringBuilder _wakes = new System.Text.StringBuilder();   // when kept bodies woke, seconds after the release (the first 30)
+        private static int _wakeCount;
+        private static readonly List<KeyValuePair<Rigidbody, Vector3d>> _kept = new List<KeyValuePair<Rigidbody, Vector3d>>();
         private static readonly List<Collider> _cols = new List<Collider>();
         private static readonly Collider[] _over = new Collider[32];
 
@@ -44,6 +53,29 @@ namespace TLDRevamp.Fixes
             rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
             rb.Sleep();
             Slept++;
+            if (_kept.Count == 0) { _wakes.Clear(); _wakeCount = 0; }
+            _kept.Add(new KeyValuePair<Rigidbody, Vector3d>(rb, mainscript.GlobalFromUnityPos(rb.position)));
+        }
+
+        /// Every physics step (LoadFreeze.FixedTick) while the load's window lasts.
+        internal static void FixedTick()
+        {
+            if (_kept.Count == 0) return;
+            if (!Enabled || !LoadFreeze.InLoad(WindowS)) { _kept.Clear(); return; }
+            if (LoadFreeze.ReleasedAt < 0f) return;
+            for (int i = _kept.Count - 1; i >= 0; i--)
+            {
+                var rb = _kept[i].Key;
+                if (rb == null || rb.isKinematic) { _kept.RemoveAt(i); continue; }
+                if (rb.IsSleeping()) continue;
+                if (++_wakeCount <= 30) _wakes.Append(_wakes.Length > 0 ? "," : "").Append((Time.realtimeSinceStartup - LoadFreeze.ReleasedAt).ToString("F2", System.Globalization.CultureInfo.InvariantCulture));
+                // where it lay in the world (the origin shift moves every transform)
+                if (rb.velocity.magnitude > KeepMs || rb.angularVelocity.magnitude > KeepMs * 4f || (mainscript.GlobalFromUnityPos(rb.position) - _kept[i].Value).magnitude > KeepM)
+                { _kept.RemoveAt(i); LetGo++; continue; }
+                rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
+                rb.Sleep();
+                Resleeps++;
+            }
         }
 
         private static bool Resting(tosaveitemscript it)
@@ -66,6 +98,6 @@ namespace TLDRevamp.Fixes
             return false;
         }
 
-        public static string Stats => "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"slept\":" + Slept + ",\"awake\":" + Awake + "}";
+        public static string Stats => "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"slept\":" + Slept + ",\"awake\":" + Awake + ",\"resleeps\":" + Resleeps + ",\"letGo\":" + LetGo + ",\"kept\":" + _kept.Count + ",\"wakes\":" + _wakeCount + ",\"wokeAt\":[" + _wakes + "]}";
     }
 }
