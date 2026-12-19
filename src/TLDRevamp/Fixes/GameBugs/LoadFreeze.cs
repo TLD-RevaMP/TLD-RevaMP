@@ -51,6 +51,10 @@ namespace TLDRevamp.Fixes
 
         /// A world is loading here and nothing may be let go yet.
         internal static bool Holding => _holding;
+        /// When the last load's hold ended (realtime; -1: none since the world was made).
+        internal static float ReleasedAt = -1f;
+        /// The hold, or less than `seconds` after it ended: what is let go now comes from the save just loaded.
+        internal static bool InLoad(float seconds) => _holding || (ReleasedAt >= 0f && Time.realtimeSinceStartup - ReleasedAt < seconds);
 
         [HarmonyPostfix]
         private static void Postfix(fpscontroller __instance)
@@ -58,7 +62,7 @@ namespace TLDRevamp.Fixes
             var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
             if (map != _map)
             {
-                _map = map; _frozen.Clear(); EndSettle();
+                _map = map; _frozen.Clear(); EndSettle(); ReleasedAt = -1f;
                 _first = -1; _passes = 0; _checkAt = 0; Waiting = "";
                 _holding = map != null && Enabled && Net.Mp.Client == null;
                 if (_holding) Loads++;
@@ -138,7 +142,7 @@ namespace TLDRevamp.Fixes
         {
             // what lies in a container is stored before anything is let go (the store takes its body away)
             if (pass && WaitForPlacing) ContainersLooked += SpreadContainers.LookAll();
-            _holding = false; Releases++;
+            _holding = false; Releases++; ReleasedAt = Time.realtimeSinceStartup;
             float t = _first < 0 ? 0f : Time.realtimeSinceStartup - _first;
             int bodies = 0;
             var kinds = new Dictionary<string, int>();

@@ -9,6 +9,9 @@ namespace TLDRevamp.Fixes
     /// only stays put asleep: Volkan's 12-18 world has 20 barrels resting on the terrain (their lowest point 0-3 cm into
     /// it when let go) that rolled 0.5-2.2 m at every load, the same in the game without RevaMP.
     ///
+    /// Only at a load: while LoadFreeze holds and WindowS after (the release pass, and what the streamer lets go as its
+    /// ground comes), never what is let go in normal play.
+    ///
     /// Now a loose item let go with something solid touching its underside (a thin slab at its lowest point, under most of
     /// its footprint) goes back to sleep, as it was saved: it moves as soon as anything touches or pushes it. Not a car or
     /// anything on wheels or joints (its suspension and joints have to settle, and a sleeping car must not ignore the
@@ -21,12 +24,13 @@ namespace TLDRevamp.Fixes
     {
         public static bool Enabled = true;
         public static float RestM = 0.05f;   // how far under its lowest point what it rests on may be
+        public static float WindowS = 10f;
         public static long Slept, Awake;
         private static readonly List<Collider> _cols = new List<Collider>();
         private static readonly Collider[] _over = new Collider[32];
 
         [HarmonyPrefix, HarmonyPriority(Priority.First)]
-        private static void Prefix(tosaveitemscript __instance, out bool __state) => __state = Enabled && __instance.RB != null && __instance.RB.isKinematic;
+        private static void Prefix(tosaveitemscript __instance, out bool __state) => __state = Enabled && __instance.RB != null && __instance.RB.isKinematic && LoadFreeze.InLoad(WindowS);
 
         [HarmonyPostfix]
         private static void Postfix(tosaveitemscript __instance, bool __state)

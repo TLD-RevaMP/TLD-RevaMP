@@ -13,6 +13,9 @@ the folders match.
 | `SameWorld/` | The world comes out the same for every player and every visit, whatever order it was reached in. Needed for multiplayer, on for everyone. |
 | `VR/` | The game's VR code, made safe to use (issue #41). |
 
+How the load fixes work together, from the first frame of a save to the last item let go:
+[LOAD-PROTECTION.md](LOAD-PROTECTION.md).
+
 `GamePatch.cs` stays at the top: the runtime call-site swap that many of the fixes use.
 
 All of them keep the namespace `TLDRevamp.Fixes`, whatever their folder, so bridge paths (`get TLDRevamp.Fixes.X.Y`)

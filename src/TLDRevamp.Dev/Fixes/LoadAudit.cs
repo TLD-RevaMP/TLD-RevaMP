@@ -236,6 +236,30 @@ namespace TLDRevamp.Fixes
             return "{\"filled\":[" + string.Join(",", rows) + "]}";
         }
 
+        /// Test: a push (velocity change, metres a second, sideways) on the saved item with this save id: a sleeping one
+        /// wakes and moves as anything would.
+        public static string Nudge(uint save, float ms)
+        {
+            if (savedatascript.s == null || !savedatascript.s.items.TryGetValue(save, out var it) || it == null) return "{\"error\":\"no item " + save + "\"}";
+            var rb = it.RB != null ? it.RB : it.GetComponent<Rigidbody>();
+            if (rb == null || rb.isKinematic) return "{\"error\":\"frozen or no body\"}";
+            bool was = rb.IsSleeping();
+            rb.AddForce(Vector3.right * ms, ForceMode.VelocityChange);
+            var g = mainscript.GlobalFromUnityPos(it.transform.position);
+            return "{\"item\":" + Json.Str(it.name) + ",\"wasAsleep\":" + (was ? "true" : "false") + ",\"pos\":" + Json.Str(g.ToString()) + "}";
+        }
+
+        /// Test: where a saved item is now and whether its body sleeps.
+        public static string Where(uint save)
+        {
+            if (savedatascript.s == null || !savedatascript.s.items.TryGetValue(save, out var it) || it == null) return "{\"error\":\"no item " + save + "\"}";
+            var rb = it.RB != null ? it.RB : it.GetComponent<Rigidbody>();
+            var g = mainscript.GlobalFromUnityPos(it.transform.position);
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            return "{\"item\":" + Json.Str(it.name) + ",\"asleep\":" + (rb != null && rb.IsSleeping() ? "true" : "false") + ",\"kinematic\":" + (rb != null && rb.isKinematic ? "true" : "false")
+                + ",\"v\":" + (rb != null ? rb.velocity.magnitude : 0f).ToString("F2", ic) + ",\"pos\":[" + g.x.ToString("F3", ic) + "," + g.y.ToString("F3", ic) + "," + g.z.ToString("F3", ic) + "]}";
+        }
+
         /// Test: item ids whose prefab has a physics-lock container (mountStuff), with each container's kind.
         public static string Mounts()
         {
@@ -294,7 +318,7 @@ namespace TLDRevamp.Fixes
                   .Append(",\"anchor\":").Append(Json.Str(r.Anchor != null ? r.AnchorName : r.AnchorName.Length > 0 ? r.AnchorName + " (gone)" : "world"))
                   .Append(",\"early\":").Append(r.Early).Append(",\"earlyAt\":").Append(r.EarlyAt.ToString("F2", ic)).Append(",\"refrozeAt\":").Append(r.RefrozeAt.ToString("F2", ic)).Append(",\"gap0\":").Append(r.Gap0.ToString("F2", ic)).Append(",\"gapFree\":").Append(r.GapFree.ToString("F2", ic)).Append(",\"underFree\":").Append(Json.Str(r.UnderFree)).Append(",\"under0\":").Append(Json.Str(r.Under0))
                   .Append(",\"p0\":[").Append(r.P0.x.ToString("F2", ic)).Append(',').Append(r.P0.y.ToString("F2", ic)).Append(',').Append(r.P0.z.ToString("F2", ic)).Append("]")
-                  .Append(",\"wheel\":").Append(r.Wheel ? "true" : "false").Append(",\"parented\":").Append(r.Parented ? "true" : "false")
+                  .Append(",\"wheel\":").Append(r.Wheel ? "true" : "false").Append(",\"asleep\":").Append(r.It.RB != null && r.It.RB.IsSleeping() ? "true" : "false").Append(",\"parented\":").Append(r.Parented ? "true" : "false")
                   .Append(",\"pos\":[").Append(g.x.ToString("F2", ic)).Append(',').Append(g.y.ToString("F2", ic)).Append(',').Append(g.z.ToString("F2", ic)).Append("]}");
             }
             return sb.Append("]}").ToString();
