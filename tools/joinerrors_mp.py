@@ -61,7 +61,11 @@ with game.ProtectedSession():
     h(f"mp host 27070 {PW}")
     hid = h("net me")["steamId"]
     try:
-        J("mp screen open")
+        # in the joiner's own world: the pause menu first, then the Multiplayer screen (opened straight from the world,
+        # the screen closes again before the game marks the pause menu open, and the error waits in the chat for it)
+        J("call mainscript.s.OpenMenuWithEscape"); time.sleep(1)
+        J("mp screen open"); time.sleep(1)
+        print("  joiner's Multiplayer screen open:", J("mp screen").get("open") if isinstance(J("mp screen"), dict) else J("mp screen"), flush=True)
         # 1, 2 passwords
         J(f"mp joinid {hid}")
         p = joiner_error(J)
