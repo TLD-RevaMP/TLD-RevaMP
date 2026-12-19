@@ -144,6 +144,8 @@ When you host, Settings → Revamp → **Mod mirror** can point at your own list
 
 - **RevaMP's own settings**: **Settings → Revamp**, a tab in the game's own settings menu. Everything is explained
   where you change it, and there is a **Reset** button.
+- **After the Godot release**: how to keep the Unity game RevaMP runs on, and what RevaMP will and won't support:
+  [docs/KEEP-UNITY.md](docs/KEEP-UNITY.md).
 - **For developers**: how it works, the debug tools and how to build it: [docs/DEVELOPERS.md](docs/DEVELOPERS.md).
 - **Modding**: the multiplayer API other mods are built on: [docs/MODDING-MULTIPLAYER.md](docs/MODDING-MULTIPLAYER.md).
 - **Contributing**: how to help: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).
