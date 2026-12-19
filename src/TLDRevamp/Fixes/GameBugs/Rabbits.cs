@@ -19,6 +19,13 @@ namespace TLDRevamp.Fixes
     /// used to add up to its limit again on top of the saved ones (a save played at one place for long had 63 around the
     /// player, 2026-11-26). So the limit counts every living rabbit within the game's item range, in solo too, and the
     /// rabbits over the limit that this machine runs are taken away one at a time, farthest first, never near a player.
+    ///
+    /// The rabbits around are counted from a list kept as rabbits start (2026-12-19), not from a search of the whole
+    /// scene: FindObjectsOfType walks every object, 25-31 ms every 2 s (the trim) and 14 ms at each spawn try (the limit)
+    /// on the test bench in a player's long-played world. The list gives the rabbits whose script is active and enabled
+    /// (a dead rabbit's is disabled), and both uses count only living ones, as before; ListSearch false (tests) searches
+    /// again, Compare checks the living rabbits of the two against each other.
+    [HarmonyPatch]
     public static class Rabbits
     {
         public static long Starts, Stops, Spawned, Limited, NearOthers, Trimmed;
@@ -28,7 +35,57 @@ namespace TLDRevamp.Fixes
         public static float TrimAwayM = 120f;   // never a rabbit nearer than this to any player
         public static float TrimEveryS = 2f;
 
+        public static bool ListSearch = true;   // false: search the scene each time, as before 2026-12-19
+        public static bool Compare;              // tests: each count also searched, differences counted
+        public static long Compared, CompareDiffer;
+
         private static aispawn _sp;
+        private static readonly List<nyulscript> _all = new List<nyulscript>();
+        private static readonly HashSet<nyulscript> _known = new HashSet<nyulscript>();
+        private static readonly List<nyulscript> _found = new List<nyulscript>();
+
+        private static void Remember(nyulscript ny)
+        {
+            if (ny != null && _known.Add(ny)) _all.Add(ny);
+        }
+
+        /// Every rabbit started in this run (a rabbit starts when its object first becomes active).
+        [HarmonyPatch(typeof(nyulscript), "Start")]
+        [HarmonyPostfix]
+        private static void Started(nyulscript __instance) => Remember(__instance);
+
+        /// The rabbits on active objects, as FindObjectsOfType<nyulscript>() gives them (destroyed ones dropped).
+        private static List<nyulscript> All()
+        {
+            _found.Clear();
+            if (!ListSearch)
+            {
+                foreach (var ny in Object.FindObjectsOfType<nyulscript>()) { Remember(ny); _found.Add(ny); }
+                return _found;
+            }
+            for (int i = _all.Count - 1; i >= 0; i--)
+            {
+                var ny = _all[i];
+                if (ny == null) { _known.Remove(ny); _all.RemoveAt(i); continue; }
+                if (ny.isActiveAndEnabled) _found.Add(ny);
+            }
+            if (Compare) CompareWithSearch();
+            return _found;
+        }
+
+        private static readonly HashSet<nyulscript> _cmp = new HashSet<nyulscript>(), _cmpList = new HashSet<nyulscript>();
+        private static void CompareWithSearch()
+        {
+            _cmp.Clear(); _cmpList.Clear();
+            foreach (var ny in Object.FindObjectsOfType<nyulscript>()) if (ny != null && Alive(ny)) _cmp.Add(ny);
+            foreach (var ny in _found) if (ny != null && Alive(ny)) _cmpList.Add(ny);
+            Compared++;
+            if (!_cmp.SetEquals(_cmpList))
+            {
+                CompareDiffer++;
+                foreach (var ny in _cmp) Remember(ny);   // a rabbit the list missed: told in the stats, and known from now on
+            }
+        }
         private static float _checkAt, _trimAt;
 
         /// The local player's spawner (on the Player prefab).
@@ -73,7 +130,7 @@ namespace TLDRevamp.Fixes
             int n = 0;
             float r = CountRadius(sp);
             var at = At(sp);
-            foreach (var ny in Object.FindObjectsOfType<nyulscript>())
+            foreach (var ny in All())
                 if (ny != null && Alive(ny) && (ny.transform.position - at).sqrMagnitude < r * r) n++;
             return n;
         }
@@ -89,7 +146,7 @@ namespace TLDRevamp.Fixes
             float r = CountRadius(sp);
             var at = At(sp);
             _trimBuf.Clear();
-            foreach (var ny in Object.FindObjectsOfType<nyulscript>())
+            foreach (var ny in All())
                 if (ny != null && Alive(ny) && (ny.transform.position - at).sqrMagnitude < r * r) _trimBuf.Add(ny);
             if (_trimBuf.Count <= sp.maxAINum + TrimSlack) return;
             nyulscript far = null; float farD = -1f;
@@ -164,8 +221,27 @@ namespace TLDRevamp.Fixes
             private static void Postfix(aispawn __instance)
             {
                 Spawned++;
-                if (__instance.AIs.Count > 0) Net.EntityRabbits.RabbitSpawned(__instance.AIs[__instance.AIs.Count - 1]);
+                if (__instance.AIs.Count > 0)
+                {
+                    var made = __instance.AIs[__instance.AIs.Count - 1];
+                    if (made != null) Remember(made.GetComponentInChildren<nyulscript>(true));   // counted at once, before its Start
+                    Net.EntityRabbits.RabbitSpawned(made);
+                }
             }
+        }
+
+        /// Tests: one rabbit count (the limit's) timed both ways, n times each: the scene search and the list.
+        public static string CountCost(int n)
+        {
+            var sp = Spawner();
+            if (sp == null) return "{\"error\":\"no spawner\"}";
+            bool was = ListSearch;
+            var sw = new System.Diagnostics.Stopwatch();
+            ListSearch = false; int a = 0; sw.Restart(); for (int i = 0; i < n; i++) a = Around(sp); double search = sw.Elapsed.TotalMilliseconds / n;
+            ListSearch = true; int b = 0; sw.Restart(); for (int i = 0; i < n; i++) b = Around(sp); double list = sw.Elapsed.TotalMilliseconds / n;
+            ListSearch = was;
+            var ic = System.Globalization.CultureInfo.InvariantCulture;
+            return "{\"searchMs\":" + search.ToString("F3", ic) + ",\"listMs\":" + list.ToString("F4", ic) + ",\"aroundSearch\":" + a + ",\"aroundList\":" + b + ",\"known\":" + _all.Count + "}";
         }
 
         public static string Stats()
@@ -178,7 +254,8 @@ namespace TLDRevamp.Fixes
                 ",\"count\":[" + sp.minCount.ToString("F0", ic) + "," + sp.maxCount.ToString("F0", ic) + "],\"dist\":[" + sp.minDist.ToString("F0", ic) + "," + sp.maxDist.ToString("F0", ic) + "]" +
                 ",\"halfFov\":" + sp.halfFov.ToString("F0", ic) + ",\"radius\":" + sp.radius.ToString("F2", ic) + ",\"listed\":" + sp.AIs.Count + ",\"around\":" + Around(sp) + ",\"countM\":" + CountRadius(sp).ToString("F0", ic) + "}";
             return "{\"enabled\":" + ("true") + ",\"spawner\":" + s + ",\"starts\":" + Starts + ",\"stops\":" + Stops + ",\"spawned\":" + Spawned +
-                   ",\"limited\":" + Limited + ",\"nearOthers\":" + NearOthers + ",\"trim\":" + (Trim ? "true" : "false") + ",\"trimmed\":" + Trimmed + "}";
+                   ",\"limited\":" + Limited + ",\"nearOthers\":" + NearOthers + ",\"trim\":" + (Trim ? "true" : "false") + ",\"trimmed\":" + Trimmed +
+                   ",\"known\":" + _all.Count + ",\"compared\":" + Compared + ",\"compareDiffer\":" + CompareDiffer + "}";
         }
     }
 }

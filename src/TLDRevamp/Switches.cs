@@ -154,6 +154,8 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.PureRoads.MaxRing", Kind.OptIn, "Other values tune max ring for PureRoads."),
             ("TLDRevamp.Fixes.RabbitHitboxes.Enabled", Kind.Other, "false: a living rabbit's hitboxes stop cars again (the game's own behaviour)."),
             ("TLDRevamp.Fixes.Rabbits.CountM", Kind.OptIn, "Other values tune Rabbits.CountM (living rabbits this near the player count for its limit; 0: the game's item range, at least the spawner's maxDist + 50 m)."),
+            ("TLDRevamp.Fixes.Rabbits.Compare", Kind.Test, "true: each rabbit count is also searched in the whole scene and differences counted (Rabbits.Stats)."),
+            ("TLDRevamp.Fixes.Rabbits.ListSearch", Kind.Test, "false: rabbits are counted by searching the whole scene each time, as before 2026-12-19 (25-31 ms every 2 s in a big world on the test bench)."),
             ("TLDRevamp.Fixes.Rabbits.Trim", Kind.Config, "false: rabbits over the limit stay (saves keep every rabbit ever spawned)."),
             ("TLDRevamp.Fixes.Rabbits.TrimAwayM", Kind.OptIn, "Other values tune Rabbits.TrimAwayM (no rabbit nearer than this to any player is taken away)."),
             ("TLDRevamp.Fixes.Rabbits.TrimEveryS", Kind.OptIn, "Other values tune Rabbits.TrimEveryS (seconds between two rabbits taken away)."),
