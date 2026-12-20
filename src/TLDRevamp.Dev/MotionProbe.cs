@@ -9,8 +9,10 @@ namespace TLDRevamp
     /// Test (bridge `motionprobe start <secs> [net]`, then `motionprobe`): what was DRAWN, frame by frame, at the end of
     /// each frame (after rendering): the camera, the item the player drags (its drawn pose and its physics pose), the
     /// player's own body and, with a network id, that object (a car: its drawn pose, the interpolator's state when it is
-    /// another player's copy). Rows go back raw; tools/motionprobe.py works out the jitter. It reads only, so a joiner may
-    /// run it under the host's developer policy.
+    /// another player's copy). `motionprobe start <secs> towed`: the object is the trailer hitched to the car the player
+    /// sits in (the heaviest body joined to it), and "body in the object's frame" is that car's drawn position (the trailer against the car, as seen).
+    /// Rows go back raw; tools/motionprobe.py works out the jitter. It reads only, so a joiner may run it under the host's
+    /// developer policy.
     ///  Row: t, dt, physics steps since the last frame, origin shifted, cam xyz, cam fwd xyz,
     ///       item drawn xyz, item physics xyz, item in the camera's frame xyz, item interpolated (0/1),
     ///       body xyz, obj drawn xyz, obj fwd xyz, cam in the object's frame xyz, obj copy (0/1), extrapolating (0/1),
@@ -22,6 +24,8 @@ namespace TLDRevamp
         private static readonly List<float[]> _rows = new List<float[]>(4096);
         private static float _until;
         private static uint _net;
+        /// `towed` instead of a network id: the trailer hitched to the car our player sits in (single player too)
+        private static bool _towed;
         private static int _steps;
         private static double _last;
         private static Vector3d _origin;
@@ -33,7 +37,8 @@ namespace TLDRevamp
             if (a.Length > 0 && a[0] == "start")
             {
                 float secs = a.Length > 1 ? float.Parse(a[1], CultureInfo.InvariantCulture) : 5f;
-                _net = a.Length > 2 ? uint.Parse(a[2], CultureInfo.InvariantCulture) : 0u;
+                _towed = a.Length > 2 && a[2] == "towed";
+                _net = a.Length > 2 && !_towed ? uint.Parse(a[2], CultureInfo.InvariantCulture) : 0u;
                 _rows.Clear(); _steps = 0; _last = Time.realtimeSinceStartupAsDouble;
                 _origin = mainscript.s != null ? mainscript.s.visszarakva : default;
                 _until = Time.realtimeSinceStartup + Mathf.Clamp(secs, 0.1f, 60f);
@@ -43,7 +48,7 @@ namespace TLDRevamp
                     DontDestroyOnLoad(go); _me = go.AddComponent<MotionProbe>();
                 }
                 _me.StopAllCoroutines(); _me.StartCoroutine(_me.Record());
-                return "{\"started\":" + secs.ToString("F1", CultureInfo.InvariantCulture) + ",\"net\":" + _net + "}";
+                return "{\"started\":" + secs.ToString("F1", CultureInfo.InvariantCulture) + ",\"net\":" + _net + ",\"towed\":" + (_towed ? "true" : "false") + "}";
             }
             var sb = new StringBuilder(_rows.Count * Cols * 7 + 64);
             sb.Append("{\"recording\":").Append(Time.realtimeSinceStartup < _until ? "true" : "false").Append(",\"cols\":").Append(Cols).Append(",\"rows\":[");
@@ -123,7 +128,22 @@ namespace TLDRevamp
             else for (int k = 10; k < 20; k++) r[k] = float.NaN;
             Put(r, 20, pl.transform.position);
             for (int k = 23; k < Cols; k++) r[k] = float.NaN;
-            if (_net != 0 && Net.Entities.ObservedEntities.TryGetValue(_net, out var e) && e.Root != null)
+            if (_towed)
+            {
+                var car = pl.Bsitting && pl.seat != null ? pl.seat.GetComponentInParent<Rigidbody>() : null;
+                // the heaviest body joined to the car: the trailer (not its drawbar or a door on its hinge)
+                Rigidbody tr = null;
+                if (car != null) foreach (var jb in Fixes.JoinedBodies.Of(car)) if (jb != null && (tr == null || jb.mass > tr.mass)) tr = jb;
+                if (tr != null)
+                {
+                    var t = tr.transform;
+                    Put(r, 23, t.position); Put(r, 26, t.forward); Put(r, 29, t.InverseTransformPoint(cam.position));
+                    r[32] = 0f; r[37] = tr.interpolation == RigidbodyInterpolation.Interpolate ? 1f : 0f;
+                    Put(r, 38, t.InverseTransformPoint(car.transform.position));   // the car as drawn, in the trailer's drawn frame
+                    r[41] = tr.velocity.magnitude;
+                }
+            }
+            else if (_net != 0 && Net.Entities.ObservedEntities.TryGetValue(_net, out var e) && e.Root != null)
             {
                 var t = e.Root.transform;
                 Put(r, 23, t.position); Put(r, 26, t.forward); Put(r, 29, t.InverseTransformPoint(cam.position));

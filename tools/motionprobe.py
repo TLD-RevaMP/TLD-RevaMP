@@ -3,9 +3,10 @@
 
   held(rows)  the item the player drags, in the camera's frame: how much it moves against the view from frame to frame
               (mm), and around its own smoothed path (the jitter: a held item swinging slowly is not jitter)
-  obj(rows)   a car (or any object given by network id): its drawn speed frame by frame against the median (frames it
-              held still, frames it jumped), its drawn acceleration noise, the interpolator's state when it is a copy,
-              the camera and the remote player's body in its frame (a passenger shaking in the car)
+  obj(rows)   a car (or any object given by network id, or `towed`: the trailer behind our car): its drawn speed
+              frame by frame against the median (frames it held still, frames it jumped), its drawn acceleration noise,
+              the interpolator's state when it is a copy, the camera, our body (towed: the car) and the remote player's
+              body in its frame (a passenger shaking in the car; a trailer shaking behind the car)
   frames(rows) frame times on that game
 
   python3 tools/motionprobe.py rows.json   (a saved `motionprobe` reply) prints all three."""
@@ -80,7 +81,7 @@ def obj(rows, skip=10):
         cr = [r for r in rs if ok(r[C['delay']])]
         out["interp"] = {"extrapolatingShare": rnd(mean([r[C['extrap']] for r in cr]), 3), "delayMs": rnd(pct([r[C['delay']] for r in cr], 50), 0),
                          "aheadMsMax": rnd(max(r[C['ahead']] for r in cr), 0), "corrCm": {"p95": rnd(pct([r[C['corr']] for r in cr], 95), 1), "max": rnd(max(r[C['corr']] for r in cr), 1)}}
-    for key, col in (("cameraInObject", C['camObj']), ("remoteBodyInObject", C['remoteObj'])):
+    for key, col in (("cameraInObject", C['camObj']), ("bodyInObject", C['bodyObj']), ("remoteBodyInObject", C['remoteObj'])):
         pts = [v3(r, col) for r in rs if ok(r[col])]
         if len(pts) > 20 and max(dist(p, pts[0]) for p in pts) < 5:   # only while it is inside (a seat, the bed)
             step = [dist(pts[i], pts[i - 1]) * 1000 for i in range(1, len(pts))]

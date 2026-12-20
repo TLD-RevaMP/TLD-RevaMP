@@ -10,6 +10,23 @@ namespace TLDRevamp.Net
     /// mount and dismount on a named slot, and where a part sits against its slot afterwards.
     internal static class EntityMountLab
     {
+        /// The car our player sits in and the nearest trailer within 40 m of it.
+        private static void NearHitch(out tosaveitemscript car, out tosaveitemscript tr)
+        {
+            car = null; tr = null;
+            var pl = mainscript.s != null ? mainscript.s.player : null;
+            var body = pl != null && pl.Bsitting && pl.seat != null ? pl.seat.GetComponentInParent<Rigidbody>() : null;
+            if (body == null) return;
+            car = body.GetComponent<tosaveitemscript>();
+            float best = 40f;
+            foreach (var u in Object.FindObjectsOfType<utanfutoscript>())
+            {
+                var ts = u.GetComponentInParent<tosaveitemscript>();
+                float d = ts != null ? Vector3.Distance(u.transform.position, body.position) : best;
+                if (d < best) { best = d; tr = ts; }
+            }
+        }
+
         private static tosaveitemscript MountRootOf(uint net) => ObservedEntities.TryGetValue(net, out var e) && Resolve(e) ? e.Root : null;
 
         private static string HitchHealth(uint net)
@@ -541,12 +558,18 @@ namespace TLDRevamp.Net
                     ",\"gripOff\":" + off.ToString("F2", ic) + ",\"gripId\":" + at.GetInstanceID() + ",\"utanfuto\":" + (at.utanfuto != null ? "true" : "false") +
                     ",\"gripOwnGrip\":" + (gs != null && gs.Grip == at.gameObject ? "true" : "false") + ",\"anchorErr\":" + anchorErr.ToString("F2", ic) + ",\"slot\":" + Json.Str(ball.name) + ",\"attached\":" + (at.attached ? "true" : "false") + "}";
             }
-            if ((a[0] == "hitch" || a[0] == "hitchrequest") && a.Length > 2)
+            if ((a[0] == "hitch" || a[0] == "hitchrequest") && (a.Length > 2 || a.Length > 1 && a[1] == "near"))
             {
                 // hitch a trailer to a car (cartrailer.py): the trailer's grip (its own attachable, attachgripscript) onto the
-                // car's slot that takes it - as a player carrying the drawbar to the tow ball. `mount hitch <car> <trailer>`
-                if (InSession) return TLDRevamp.Net.EntityHitchTools.TestHitch(uint.Parse(a[1], ic), uint.Parse(a[2], ic), true);
-                var car = MountRootOf(uint.Parse(a[1], ic)); var tr = MountRootOf(uint.Parse(a[2], ic));
+                // car's slot that takes it - as a player carrying the drawbar to the tow ball. `mount hitch <car> <trailer>`;
+                // `mount hitch near`: the nearest trailer onto the car our player sits in (single player: no network ids)
+                tosaveitemscript car, tr;
+                if (a[1] == "near") NearHitch(out car, out tr);
+                else
+                {
+                    if (InSession) return TLDRevamp.Net.EntityHitchTools.TestHitch(uint.Parse(a[1], ic), uint.Parse(a[2], ic), true);
+                    car = MountRootOf(uint.Parse(a[1], ic)); tr = MountRootOf(uint.Parse(a[2], ic));
+                }
                 if (car == null || tr == null) return "{\"error\":\"no such objects\"}";
                 var grip = tr.attachable;
                 if (grip == null) return "{\"error\":\"the trailer has no grip\"}";
