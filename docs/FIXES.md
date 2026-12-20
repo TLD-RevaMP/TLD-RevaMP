@@ -110,6 +110,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [RoadPlaceCache](../src/TLDRevamp/Fixes/Performance/RoadPlaceCache.cs) | Road piece placement scan only when something can change |
 | [SaveKeyCache](../src/TLDRevamp/Fixes/Performance/SaveKeyCache.cs) | A new save key without walking the whole world each time (a car spawn in a big world: 26 ms less) |
 | [SleepingWheelSkip](../src/TLDRevamp/Fixes/Performance/SleepingWheelSkip.cs) | Wheel graphics skipped for cars at rest |
+| [SpawnStuffAtLoad](../src/TLDRevamp/Fixes/Performance/SpawnStuffAtLoad.cs) | The start building's contents (the start car) came in the first frame after the player could move: a ~1 s freeze; now made during the load |
 | [SteamMenuDebugText](../src/TLDRevamp/Fixes/Performance/SteamMenuDebugText.cs) | The multiplayer menu's debug line without rebuilding it every frame |
 | [StormWind](../src/TLDRevamp/Fixes/Performance/StormWind.cs) | A sandstorm's wind, same pushes, less work |
 | [StreamReceiveBudget](../src/TLDRevamp/Fixes/Performance/StreamReceiveBudget.cs) | Arriving areas spread over frames instead of one |
