@@ -61,7 +61,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.BallHitch.ArmGap", Kind.OptIn, "Other values tune how close (m) coupler and ball must be before projection switches on."),
             ("TLDRevamp.Fixes.BallHitch.MassScale", Kind.OptIn, "Other values tune the ball joint's mass scale on the trailer side."),
             ("TLDRevamp.Fixes.BallHitch.ConnectedMassScale", Kind.OptIn, "Other values tune the ball joint's mass scale on the car side."),
-            ("TLDRevamp.Fixes.BallHitch.SolverIterations", Kind.OptIn, "Other values (>0) raise the trailer's and car's solver iterations while hitched."),
+            ("TLDRevamp.Fixes.BallHitch.SolverIterations", Kind.OptIn, "The solver iterations of a hitched trailer and its car while hitched (0: left as they are; the game uses 20)."),
             ("TLDRevamp.Fixes.BallHitch.CorrectGap", Kind.OptIn, "Other values tune how far (m) the coupler may stretch from the ball before the trailer is put back on it (a large value: never)."),
             ("TLDRevamp.Fixes.BinocularLensCamera.Enabled", Kind.Config, "false: bypasses the BinocularLensCamera fix/control."),
             ("TLDRevamp.Fixes.CarDepenetration.Enabled", Kind.Test, "false: a car body keeps the game's maxDepenetrationVelocity: something overlapping it can throw it (before 2026-12-19)."),

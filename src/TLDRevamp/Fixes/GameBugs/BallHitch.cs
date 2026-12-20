@@ -32,7 +32,7 @@ namespace TLDRevamp.Fixes
         public static float ProjectionAngle = 3f;         // degrees, likewise for the angle limits
         public static float ArmGap = 0.05f;               // m: projection switches on once coupler and ball are this close
         public static float MassScale = 1f, ConnectedMassScale = 1f;
-        public static int SolverIterations = 0;
+        public static int SolverIterations = 40;           // a hitched trailer's and its car's solver iterations while hitched (0: as they are; the game uses 20)
         public static float CorrectGap = 0.03f;           // m: past this the trailer (and what is welded to it) is put back on the ball
         public static long Corrections;            // >0: the trailer's and car's solver iterations while hitched (0: as they are)
         public static long Made, Skipped;
