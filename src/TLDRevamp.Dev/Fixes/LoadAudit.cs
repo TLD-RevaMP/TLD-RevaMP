@@ -274,6 +274,7 @@ namespace TLDRevamp.Fixes
                     + ",\"grounded\":" + (g ? "true" : "false") + ",\"radius\":" + wc.radius.ToString("F3", ic) + ",\"susp\":" + wc.suspensionDistance.ToString("F3", ic)
                     + ",\"local\":" + V(root.InverseTransformPoint(wc.transform.position)) + ",\"pose\":" + V(root.InverseTransformPoint(pos))
                     + ",\"spring\":" + wc.suspensionSpring.spring.ToString("F0", ic) + ",\"damper\":" + wc.suspensionSpring.damper.ToString("F0", ic) + ",\"target\":" + wc.suspensionSpring.targetPosition.ToString("F2", ic) + ",\"sprungMass\":" + wc.sprungMass.ToString("F0", ic) + ",\"force\":" + (g ? hit.force.ToString("F0", ic) : "0")
+                    + ",\"mountRay\":" + Json.Str(MountRay(wc, root)) + ",\"layer\":" + wc.gameObject.layer + ",\"center\":" + V(wc.center)
                     + ",\"mountOverGround\":" + (float.IsNaN(GroundY(wc.transform.position, out _)) ? "null" : (wc.transform.position.y - GroundY(wc.transform.position, out _)).ToString("F3", ic))
                     + ",\"poseOverGround\":" + (float.IsNaN(under) ? "null" : (pos.y - under).ToString("F3", ic)) + ",\"under\":" + Json.Str(uw) + ",\"groundHit\":" + (g ? Json.Str(hit.collider != null ? hit.collider.name : "?") : "null") + "}");
             }
@@ -304,10 +305,46 @@ namespace TLDRevamp.Fixes
         {
             if (savedatascript.s == null || !savedatascript.s.items.TryGetValue(save, out var it) || it == null) return "{\"error\":\"no item " + save + "\"}";
             var root = it.transform.root;
-            root.position += new Vector3(dx, 1f, 0f);
-            foreach (var rb in root.GetComponentsInChildren<Rigidbody>()) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            var d = new Vector3(dx, 1f, 0f);
+            foreach (var rb in root.GetComponentsInChildren<Rigidbody>()) { rb.position += d; rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            root.position += d;
             Physics.SyncTransforms();
             return "{\"moved\":" + Json.Str(root.name) + "}";
+        }
+
+        /// What a wheel's suspension sees: every hit along its axis from its mount, travel + radius long (the root's own
+        /// colliders marked), and whether the mount itself is inside a collider.
+        private static string MountRay(WheelCollider wc, Transform root)
+        {
+            var from = wc.transform.TransformPoint(wc.center);
+            var dir = -wc.transform.up;
+            var hits = Physics.RaycastAll(from, dir, wc.suspensionDistance + wc.radius + 0.5f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits, (a, b) => a.distance.CompareTo(b.distance));
+            var sb = new StringBuilder();
+            var ownRb = root.GetComponent<Rigidbody>();
+            foreach (var h in hits) sb.Append(h.collider.transform.root == root ? (h.collider.attachedRigidbody != ownRb ? "OWN-OTHER-BODY(" + (h.collider.attachedRigidbody != null ? h.collider.attachedRigidbody.name : "static") + "):" : "own:") : "").Append(Physics.GetIgnoreCollision(wc, h.collider) ? "IGNORED:" : "").Append(h.collider.name).Append("@").Append(h.distance.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).Append("(L").Append(h.collider.gameObject.layer).Append(" n").Append(Vector3.Angle(h.normal, wc.transform.up).ToString("F0", System.Globalization.CultureInfo.InvariantCulture)).Append("deg) ");
+            var inside = Physics.OverlapSphere(from, 0.02f, ~0, QueryTriggerInteraction.Ignore);
+            foreach (var c in inside) if (c.transform.root != root) sb.Append("INSIDE:").Append(c.name).Append(' ');
+            // the same, from one radius above the mount (where a suspension cast of the wheel's whole size would start)
+            var top = from + wc.transform.up * wc.radius;
+            sb.Append("| from +r: ");
+            var hits2 = Physics.RaycastAll(top, dir, wc.suspensionDistance + 2f * wc.radius + 0.5f, ~0, QueryTriggerInteraction.Ignore);
+            System.Array.Sort(hits2, (a, b) => a.distance.CompareTo(b.distance));
+            var own = root.GetComponent<Rigidbody>();
+            foreach (var h in hits2) sb.Append(h.collider.transform.root == root ? (h.collider.attachedRigidbody != own ? "OWN-OTHER-BODY(" + (h.collider.attachedRigidbody != null ? h.collider.attachedRigidbody.name + (h.collider.attachedRigidbody.isKinematic ? ",kin" : "") : "static") + "):" : "own:") : h.collider.transform.root.name.Replace("(Clone)", "") + ":").Append(h.collider.name).Append("@").Append(h.distance.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+            foreach (var c in Physics.OverlapSphere(top, 0.005f, ~0, QueryTriggerInteraction.Ignore)) if (c.attachedRigidbody != root.GetComponent<Rigidbody>()) sb.Append("START-INSIDE:").Append(c.transform.root.name.Replace("(Clone)", "")).Append("/").Append(c.name).Append(' ');
+            sb.Append("top y ").Append(root.InverseTransformPoint(top).y.ToString("F3", System.Globalization.CultureInfo.InvariantCulture)).Append(' ');
+            foreach (var c in Physics.OverlapSphere(top, wc.radius * 0.5f, ~0, QueryTriggerInteraction.Ignore)) if (c.transform.root != root) sb.Append("NEAR-TOP:").Append(c.transform.root.name.Replace("(Clone)", "")).Append("/").Append(c.name).Append(' ');
+            return sb.ToString();
+        }
+
+        /// Test: a vehicle's WheelColliders switched off and on again (PhysX makes its wheels anew).
+        public static string WcReset(uint save)
+        {
+            if (savedatascript.s == null || !savedatascript.s.items.TryGetValue(save, out var it) || it == null) return "{\"error\":\"no item " + save + "\"}";
+            int n = 0;
+            foreach (var wc in it.transform.root.GetComponentsInChildren<WheelCollider>()) { wc.enabled = false; wc.enabled = true; n++; }
+            return "{\"reset\":" + n + "}";
         }
 
         /// Test: where a saved item is now and whether its body sleeps.
