@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using HarmonyLib;
 using UnityEngine;
 
@@ -27,16 +28,25 @@ namespace TLDRevamp.Fixes
     /// wheel and it jitters with my hand" (playtest 2026-12-18, host, nobody else connected). Both drawn from the same
     /// moment, the item holds still in the hand as in the original. Only an item that is ours (not another player's
     /// copy) and moved by physics (not kinematic); its own interpolation comes back when it is let go.
-    /// Runtime switches (bridge `set`): TLDRevamp.Fixes.SmoothMotion.Enabled, .HeldFollowsView (A/B of the dragged item)
+    /// Everything joined to the car you sit in by a physics joint (Fixes.JoinedBodies: a hitched trailer and its drawbar, a
+    /// trailer behind it, a car on a tow line, a part on a hinge) is drawn the same way as the car. A trailer drawn at its
+    /// last physics step behind a car drawn up to a step earlier: the gap between them changed every frame by up to one step
+    /// of travel (28 cm at 50 km/h): "the trailer is jittering behind my car ... it's my trailer and I'm pulling it"
+    /// (playtest 2026-12-20, host; hitching it again changed nothing). Only bodies that are ours and simulated: a trailer
+    /// hitched in multiplayer is ours with the car (Net.HitchAuthority.CanJoin), a copy is left to the network code.
+    /// Runtime switches (bridge `set`): TLDRevamp.Fixes.SmoothMotion.Enabled, .HeldFollowsView (A/B of the dragged item),
+    /// .JoinedFollowsView (A/B of what hangs on the car)
     public static class SmoothMotion
     {
         public static bool Enabled = true;
         public static bool HeldFollowsView = true;
+        public static bool JoinedFollowsView = true;
         public static long Frames, Shifts;
 
         private static Rigidbody _player, _car, _held;
         private static RigidbodyInterpolation _heldWas;
-        public static long HeldFrames;
+        public static long HeldFrames, JoinedFrames;
+        private static readonly List<Rigidbody> _joined = new List<Rigidbody>(), _wantJoined = new List<Rigidbody>();
         private static float _holdUntilFixed = -1f;
 
         /// The car body our player sits in, when it is ours to draw (not a copy of another player's).
@@ -84,20 +94,28 @@ namespace TLDRevamp.Fixes
             }
             if (_player != null && _player != wantPlayer) Give(_player);
             if (_car != null && _car != wantCar) Give(_car);
+            _wantJoined.Clear();
+            if (wantCar != null && JoinedFollowsView)
+                foreach (var rb in JoinedBodies.Of(wantCar))
+                    if (rb != null && rb != wantCar && !rb.isKinematic && Net.Entities.ProxyOf(rb.transform.root) == null && !_wantJoined.Contains(rb)) _wantJoined.Add(rb);
+            // given back, unless it became another player's copy since: the network code draws that one
+            foreach (var rb in _joined) if (rb != null && !_wantJoined.Contains(rb) && Net.Entities.ProxyOf(rb.transform.root) == null) Give(rb);
+            _joined.Clear(); _joined.AddRange(_wantJoined);
             if (pl != null && HeldFollowsView)
             {
                 // after the bodies above are given back: a view the network code interpolates counts, ours no longer does
                 wantHeld = HeldBody(pl);
-                if (wantHeld != null && (wantHeld == wantPlayer || wantHeld == wantCar || !ViewSmooth(pl, wantPlayer, wantCar))) wantHeld = null;
+                if (wantHeld != null && (wantHeld == wantPlayer || wantHeld == wantCar || _joined.Contains(wantHeld) || !ViewSmooth(pl, wantPlayer, wantCar))) wantHeld = null;
             }
-            if (_held != null && _held != wantHeld) { if (_held != wantPlayer && _held != wantCar) _held.interpolation = _heldWas; _held = null; }
+            if (_held != null && _held != wantHeld) { if (_held != wantPlayer && _held != wantCar && !_joined.Contains(_held)) _held.interpolation = _heldWas; _held = null; }
             if (wantHeld != null && _held != wantHeld) { _heldWas = wantHeld.interpolation; _held = wantHeld; }
             _player = wantPlayer; _car = wantCar;
-            if (_player == null && _car == null && _held == null) return;
+            if (_player == null && _car == null && _held == null && _joined.Count == 0) return;
             var mode = Time.fixedTime <= _holdUntilFixed ? RigidbodyInterpolation.None : RigidbodyInterpolation.Interpolate;
             if (_player != null && _player.interpolation != mode) _player.interpolation = mode;
             if (_car != null && _car.interpolation != mode) _car.interpolation = mode;
             if (_held != null) { if (_held.interpolation != mode) _held.interpolation = mode; HeldFrames++; }
+            if (_joined.Count > 0) { foreach (var rb in _joined) if (rb.interpolation != mode) rb.interpolation = mode; JoinedFrames++; }
             Frames++;
         }
 
@@ -116,11 +134,12 @@ namespace TLDRevamp.Fixes
             private static void Post(mainscript __instance, Vector3d __state)
             {
                 if (__instance.visszarakva.x == __state.x && __instance.visszarakva.y == __state.y && __instance.visszarakva.z == __state.z) return;
-                if (_player == null && _car == null && _held == null) return;
+                if (_player == null && _car == null && _held == null && _joined.Count == 0) return;
                 Shifts++;
                 if (_player != null) _player.interpolation = RigidbodyInterpolation.None;
                 if (_car != null) _car.interpolation = RigidbodyInterpolation.None;
                 if (_held != null) _held.interpolation = RigidbodyInterpolation.None;
+                foreach (var rb in _joined) if (rb != null) rb.interpolation = RigidbodyInterpolation.None;
                 _holdUntilFixed = Time.fixedTime;   // on again after the next physics step
             }
         }
@@ -129,6 +148,7 @@ namespace TLDRevamp.Fixes
             "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"frames\":" + Frames + ",\"shifts\":" + Shifts +
             ",\"player\":" + (_player != null ? "\"" + _player.interpolation + "\"" : "null") +
             ",\"car\":" + (_car != null ? "\"" + _car.name + " " + _car.interpolation + "\"" : "null") +
-            ",\"held\":" + (_held != null ? "\"" + _held.name + " " + _held.interpolation + "\"" : "null") + ",\"heldFrames\":" + HeldFrames + "}";
+            ",\"held\":" + (_held != null ? "\"" + _held.name + " " + _held.interpolation + "\"" : "null") + ",\"heldFrames\":" + HeldFrames +
+            ",\"joined\":" + _joined.Count + ",\"joinedFrames\":" + JoinedFrames + "}";
     }
 }

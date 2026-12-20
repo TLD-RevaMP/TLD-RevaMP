@@ -129,8 +129,9 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [DrivingAssists](../src/TLDRevamp/Fixes/Features/DrivingAssists.cs) | Trailer sway reduction, roll correction, traction control (off by default) |
 | [FpsLimitRange](../src/TLDRevamp/Fixes/Features/FpsLimitRange.cs) | The FPS limit slider goes up to 1000 |
 | [FsrNativeAa](../src/TLDRevamp/Fixes/Features/FsrNativeAa.cs) | FSR 3.1 as anti-aliasing at full resolution |
+| [JoinedBodies](../src/TLDRevamp/Fixes/Features/JoinedBodies.cs) | What hangs on a car by a joint (a hitched trailer and what it tows), for SmoothMotion |
 | [RenderOptions](../src/TLDRevamp/Fixes/Features/RenderOptions.cs) | Opt-in visual trade-offs (shadow cascades and others) |
-| [SmoothMotion](../src/TLDRevamp/Fixes/Features/SmoothMotion.cs) | Your body and the car you sit in drawn between physics steps, not only on them |
+| [SmoothMotion](../src/TLDRevamp/Fixes/Features/SmoothMotion.cs) | Your body, the car you sit in and what hangs on it (a hitched trailer) drawn between physics steps, not only on them |
 | [StartingFuel](../src/TLDRevamp/Fixes/Features/StartingFuel.cs) | A new world's start house without its fuel barrels, if chosen |
 | [TerrainHorizon](../src/TLDRevamp/Fixes/Features/TerrainHorizon.cs) | Far terrain corrected under roads, road ribbons beyond (issue #37) |
 | [TerrainHorizon.OriginObservation](../src/TLDRevamp/Fixes/Features/TerrainHorizon.OriginObservation.cs) | Its origin-shift detection |

@@ -6,7 +6,8 @@ using UnityEngine;
 /// Fixes/Features/SmoothMotion.cs against stand-ins for the game: which bodies are drawn between physics steps. The item
 /// the player drags is drawn like the view (playtest 2026-12-18: a wheel carried while walking jittered against the hand
 /// because the body was interpolated and the wheel was not), its own setting comes back when it is let go, and nothing
-/// that isn't ours to draw (a copy, a kinematic item, a right-hand item) is touched.
+/// that isn't ours to draw (a copy, a kinematic item, a right-hand item) is touched. A trailer hitched to the car we sit
+/// in (anything joined to that car) is drawn like the car (playtest 2026-12-20: it jittered behind the car).
 static class SmoothMotionTest
 {
     static int checks;
@@ -78,6 +79,46 @@ static class SmoothMotionTest
         Time.fixedTime += 0.02f; SmoothMotion.Tick();
         Check(pl.RB.interpolation == RigidbodyInterpolation.Interpolate && wheel.RB.interpolation == RigidbodyInterpolation.Interpolate, "next step: interpolated again");
 
+        // a trailer hitched to the car we sit in, and its drawbar: drawn like the car
+        var car2 = new Rigidbody { name = "car2" }; var trailer = new Rigidbody { name = "trailer" }; var drawbar = new Rigidbody { name = "drawbar" };
+        pl.pickedUp = null; TLDRevamp.Fixes.JoinedBodies.Bodies.AddRange(new[] { trailer, drawbar });
+        Time.fixedTime += 0.02f; SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.None, "on foot: a trailer is not ours to draw");
+        pl.Bsitting = true; pl.seat = new seatscript(); pl.seat.transform.parentBody = car2; SmoothMotion.Tick();
+        Check(TLDRevamp.Fixes.JoinedBodies.AskedFor == car2, "asks for the seat's car");
+        Check(car2.interpolation == RigidbodyInterpolation.Interpolate && trailer.interpolation == RigidbodyInterpolation.Interpolate
+            && drawbar.interpolation == RigidbodyInterpolation.Interpolate, "seated: car, trailer and drawbar drawn the same way");
+        Check(SmoothMotion.Status().Contains("\"joined\":2"), "status counts the towed bodies");
+        SmoothMotion.JoinedFollowsView = false; SmoothMotion.Tick();
+        Check(car2.interpolation == RigidbodyInterpolation.Interpolate && trailer.interpolation == RigidbodyInterpolation.None
+            && drawbar.interpolation == RigidbodyInterpolation.None, "switch off: the trailer at its physics steps (the old behaviour)");
+        SmoothMotion.JoinedFollowsView = true; SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.Interpolate, "switch on again");
+        trailer.isKinematic = true; SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.None && drawbar.interpolation == RigidbodyInterpolation.Interpolate, "a frozen (kinematic) trailer is not simulated: given back");
+        trailer.isKinematic = false; TLDRevamp.Net.Entities.Copies.Add(trailer.transform); SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.None, "another player's copy is not ours to draw");
+        TLDRevamp.Net.Entities.Copies.Remove(trailer.transform); SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.Interpolate, "ours again: drawn with the car");
+        TLDRevamp.Net.Entities.Copies.Add(trailer.transform); SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.Interpolate && SmoothMotion.Status().Contains("\"joined\":1"),
+            "became a copy while drawn with the car: dropped, but its drawing left to the network code (not reset)");
+        TLDRevamp.Net.Entities.Copies.Remove(trailer.transform); SmoothMotion.Tick();
+        // the trailer dragged by its drawbar from the seat is drawn once, as towed; let go, it stays towed
+        var barPick = new pickupable { RB = drawbar }; pl.pickedUp = barPick; SmoothMotion.Tick();
+        pl.pickedUp = null; SmoothMotion.Tick();
+        Check(drawbar.interpolation == RigidbodyInterpolation.Interpolate, "the drawbar let go from the hand stays drawn as towed");
+        mainscript.s.visszarakva = new Vector3d(0, 0, 0); SmoothMotionShift();
+        Check(trailer.interpolation == RigidbodyInterpolation.None && drawbar.interpolation == RigidbodyInterpolation.None, "shift: the trailer too at its physics pose");
+        Time.fixedTime += 0.02f; SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.Interpolate, "next step: interpolated again");
+        TLDRevamp.Fixes.JoinedBodies.Bodies.Remove(trailer); SmoothMotion.Tick();
+        Check(trailer.interpolation == RigidbodyInterpolation.None && drawbar.interpolation == RigidbodyInterpolation.Interpolate, "unhitched: given back");
+        SmoothMotion.Enabled = false; SmoothMotion.Tick();
+        Check(car2.interpolation == RigidbodyInterpolation.None && drawbar.interpolation == RigidbodyInterpolation.None, "Smooth motion off: car and trailer at physics steps");
+        SmoothMotion.Enabled = true; pl.Bsitting = false; pl.seat = null; SmoothMotion.Tick();
+        Check(drawbar.interpolation == RigidbodyInterpolation.None && car2.interpolation == RigidbodyInterpolation.None, "left the car: nothing towed is ours to draw");
+
         Console.WriteLine("ALL PASS (" + checks + " smooth motion checks)");
         return 0;
     }
@@ -127,6 +168,15 @@ public class mainscript   // test stub, not game code
     public static mainscript s; public fpscontroller player; public Vector3d visszarakva;
     public static UnityEngine.RigidbodyInterpolation RBI() => UnityEngine.RigidbodyInterpolation.None;
     public void VisszaRakas() { }
+}
+namespace TLDRevamp.Fixes
+{
+    internal static class JoinedBodies   // test stub, not game code (the real one walks the joints: JoinedBodiesTest)
+    {
+        internal static readonly List<UnityEngine.Rigidbody> Bodies = new List<UnityEngine.Rigidbody>();
+        internal static UnityEngine.Rigidbody AskedFor;
+        internal static List<UnityEngine.Rigidbody> Of(UnityEngine.Rigidbody car) { AskedFor = car; return Bodies; }
+    }
 }
 namespace TLDRevamp.Net
 {
