@@ -23,6 +23,16 @@ namespace TLDRevamp.WorldGen
         public static TerrainSource Source => _source;
         public static bool Active => _source != null;
 
+        /// The add-on landscape's answer (TerrainSource.LinkReady) for the road from dot a to dot b: true when no add-on
+        /// landscape runs, it gives no answer, or the answer throws.
+        internal static bool LinkReady(Vector3d a, Vector3d b)
+        {
+            var src = _source;
+            if (src == null || src.LinkReady == null) return true;
+            try { return src.LinkReady(a.x, a.z, b.x, b.z); }
+            catch (Exception e) { Plugin.Log.LogWarning("terrain: LinkReady threw: " + e.Message); return true; }
+        }
+
         /// From the map's FStart prefix (main thread, before any generator starts): the source for this world, or null.
         public static void Set(mapSettingScript ms, TerrainSource source)
         {

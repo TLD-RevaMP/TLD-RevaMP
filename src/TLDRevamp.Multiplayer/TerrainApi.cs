@@ -39,6 +39,15 @@ namespace TLDRevamp.Multiplayer
         /// The road layout TLD Revamp uses under this landscape: true = the main road only, false = the game's
         /// crossroads.
         public bool MainRoadOnly = true;
+
+        /// Optional (API 10): can the road between two of the road generator's dots (global x/z of the link's first
+        /// and second dot) be laid now without a long stall on this landscape's side? TLD Revamp asks on the main
+        /// thread before it makes a road nobody needs this very frame (the roads a building or a distant terrain tile is
+        /// fitted to); false means: start getting ready in the background, TLD Revamp asks again in a later frame. The
+        /// road is then made exactly as it would have been: only the frame it is made in changes, so the answer must not
+        /// change any number the landscape gives. Called on the main thread; null (or a TLD Revamp before API 10): every
+        /// road is made at once, as before.
+        public Func<double, double, double, double, bool> LinkReady;
     }
 
     /// Landscapes from add-on mods (TerrainSource). Register at startup; the new-game Terrain dropdown then offers it.

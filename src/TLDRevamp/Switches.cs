@@ -164,6 +164,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.PureRoadsTools.Compare", Kind.OptIn, "true: runs the PureRoads verification/comparison path in addition to normal work."),
             ("TLDRevamp.Fixes.PureRoads.EvictChunks", Kind.OptIn, "Other values tune PureRoads.EvictChunks (Shadow chunks farther than this many road chunks from every player are dropped (they are made again from the seed when "),
             ("TLDRevamp.Fixes.PureRoads.MaxRing", Kind.OptIn, "Other values tune max ring for PureRoads."),
+            ("TLDRevamp.Fixes.PureRoads.WaitForLinks", Kind.Test, "false: a road a building or a distant tile needs is made at once, even when the add-on landscape asks to wait (TerrainSource.LinkReady): long main-thread stalls in Biomes worlds."),
             ("TLDRevamp.Fixes.RabbitHitboxes.Enabled", Kind.Other, "false: a living rabbit's hitboxes stop cars again (the game's own behaviour)."),
             ("TLDRevamp.Fixes.Rabbits.CountM", Kind.OptIn, "Other values tune Rabbits.CountM (living rabbits this near the player count for its limit; 0: the game's item range, at least the spawner's maxDist + 50 m)."),
             ("TLDRevamp.Fixes.Rabbits.Compare", Kind.Test, "true: each rabbit count is also searched in the whole scene and differences counted (Rabbits.Stats)."),

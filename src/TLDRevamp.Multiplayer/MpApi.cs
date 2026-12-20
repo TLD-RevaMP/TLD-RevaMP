@@ -25,7 +25,7 @@ namespace TLDRevamp.Multiplayer
         /// Raised with each release that changes the API. Mods can check it to use newer calls. It is a constant, so a
         /// mod sees the version it was built against: to use a newer call on whatever RevaMP is installed, look the
         /// member up by reflection first (typeof(MpApi).GetMethod("SimulatedHere")).
-        public const int ApiVersion = 9;   // 9: the road atlas (RoadAtlas); 8: replayed breaks (BreakFromOtherPlayer, BreakIsPast); 7: object data (SetObjectData, OnObjectData); 6:edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
+        public const int ApiVersion = 10;   // 10: an add-on landscape's TerrainSource.LinkReady; 9: the road atlas (RoadAtlas); 8: replayed breaks (BreakFromOtherPlayer, BreakIsPast); 7: object data (SetObjectData, OnObjectData); 6:edits replayed on copies (SharedType.ReplayEdits); 5: SimulatedHere; 4: replay channels (RegisterReplayChannel); 3: custom ragdolls (RegisterRagdoll); 2: state records with interest, the far store (SharedType.HasState, ViewRange), session-wide settings
 
         /// TLD Revamp is installed and running (multiplayer may still be off).
         public static bool Available => Backend != null;
