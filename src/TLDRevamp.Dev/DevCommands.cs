@@ -387,6 +387,8 @@ namespace TLDRevamp
                     if (la[0] == "mounts") return Fixes.LoadAudit.Mounts();
                     if (la[0] == "nudge") return Fixes.LoadAudit.Nudge(uint.Parse(la[1]), float.Parse(la[2], ci));
                     if (la[0] == "where") return Fixes.LoadAudit.Where(uint.Parse(la[1]));
+                    if (la[0] == "wheels") return Fixes.LoadAudit.Wheels(uint.Parse(la[1]));
+                    if (la[0] == "away") return Fixes.LoadAudit.Away(uint.Parse(la[1]), float.Parse(la[2], ci));
                     if (la[0] == "spawn") return Fixes.LoadAudit.Spawn(int.Parse(la[1]), float.Parse(la[2], ci), float.Parse(la[3], ci), la.Length > 4 ? float.Parse(la[4], ci) : 0.6f);
                     if (la[0] == "fill") return Fixes.LoadAudit.Fill(int.Parse(la[1]), int.Parse(la[2]), la.Length > 3 ? float.Parse(la[3], ci) : 15f);
                     return Fixes.LoadAudit.Stats(la[0] == "all");

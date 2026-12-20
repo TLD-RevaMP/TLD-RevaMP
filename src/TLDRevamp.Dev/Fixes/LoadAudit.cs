@@ -249,6 +249,67 @@ namespace TLDRevamp.Fixes
             return "{\"item\":" + Json.Str(it.name) + ",\"wasAsleep\":" + (was ? "true" : "false") + ",\"pos\":" + Json.Str(g.ToString()) + "}";
         }
 
+        /// Test: a vehicle's wheels - every WheelCollider (grounded, suspension, where its pose puts the wheel, what is under
+        /// it) and every saved part on it, in the vehicle's own frame (x right, y up, z forward).
+        public static string Wheels(uint save)
+        {
+            if (savedatascript.s == null || !savedatascript.s.items.TryGetValue(save, out var it) || it == null) return "{\"error\":\"no item " + save + "\"}";
+            var root = it.transform.root; var ic = System.Globalization.CultureInfo.InvariantCulture;
+            string V(Vector3 v) => "[" + v.x.ToString("F3", ic) + "," + v.y.ToString("F3", ic) + "," + v.z.ToString("F3", ic) + "]";
+            var rows = new List<string>();
+            float GroundY(Vector3 at, out string what)
+            {
+                what = "nothing";
+                var hits = Physics.RaycastAll(at + Vector3.up * 3f, Vector3.down, 13f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+                float best = float.MaxValue, y = float.NaN;
+                foreach (var h in hits) if (h.collider != null && h.collider.transform.root != root && h.collider.attachedRigidbody == null && h.distance < best) { best = h.distance; y = h.point.y; what = h.collider.transform.root.name.Replace("(Clone)", "") + "/" + h.collider.name; }
+                return y;
+            }
+            foreach (var wc in root.GetComponentsInChildren<WheelCollider>(true))
+            {
+                wc.GetWorldPose(out var pos, out _);
+                bool g = wc.GetGroundHit(out var hit);
+                float under = GroundY(pos, out var uw);
+                rows.Add("{\"wc\":" + Json.Str(wc.transform.parent != null ? wc.transform.parent.name + "/" + wc.name : wc.name) + ",\"enabled\":" + (wc.enabled && wc.gameObject.activeInHierarchy ? "true" : "false")
+                    + ",\"grounded\":" + (g ? "true" : "false") + ",\"radius\":" + wc.radius.ToString("F3", ic) + ",\"susp\":" + wc.suspensionDistance.ToString("F3", ic)
+                    + ",\"local\":" + V(root.InverseTransformPoint(wc.transform.position)) + ",\"pose\":" + V(root.InverseTransformPoint(pos))
+                    + ",\"spring\":" + wc.suspensionSpring.spring.ToString("F0", ic) + ",\"damper\":" + wc.suspensionSpring.damper.ToString("F0", ic) + ",\"target\":" + wc.suspensionSpring.targetPosition.ToString("F2", ic) + ",\"sprungMass\":" + wc.sprungMass.ToString("F0", ic) + ",\"force\":" + (g ? hit.force.ToString("F0", ic) : "0")
+                    + ",\"mountOverGround\":" + (float.IsNaN(GroundY(wc.transform.position, out _)) ? "null" : (wc.transform.position.y - GroundY(wc.transform.position, out _)).ToString("F3", ic))
+                    + ",\"poseOverGround\":" + (float.IsNaN(under) ? "null" : (pos.y - under).ToString("F3", ic)) + ",\"under\":" + Json.Str(uw) + ",\"groundHit\":" + (g ? Json.Str(hit.collider != null ? hit.collider.name : "?") : "null") + "}");
+            }
+            foreach (var t in root.GetComponentsInChildren<tosaveitemscript>(true))
+            {
+                if (t == null || t.transform == root) continue;
+                if (!(t.name.Contains("Tire") || t.name.Contains("Felni") || t.name.Contains("Gumi") || t.name.Contains("Wheel"))) continue;
+                var p = t.transform.position;
+                float under = GroundY(p, out var pw);
+                rows.Add("{\"part\":" + Json.Str(t.name.Replace("(Clone)", "")) + ",\"save\":" + t.idInSave + ",\"parent\":" + Json.Str(t.transform.parent != null ? t.transform.parent.name : "-")
+                    + ",\"local\":" + V(root.InverseTransformPoint(p)) + ",\"centreOverGround\":" + (float.IsNaN(under) ? "null" : (p.y - under).ToString("F3", ic)) + ",\"under\":" + Json.Str(pw) + "}");
+            }
+            var rb = root.GetComponent<Rigidbody>();
+            // other bodies on or right over it (a car carried on a trailer): mass and where, in its frame
+            var near = new List<string>();
+            foreach (var orb in Object.FindObjectsOfType<Rigidbody>())
+            {
+                if (orb == null || orb.transform.root == root || orb.mass < 50f) continue;
+                var lp = root.InverseTransformPoint(orb.worldCenterOfMass);
+                if (Mathf.Abs(lp.x) > 2f || Mathf.Abs(lp.z) > 4f || lp.y < -0.5f || lp.y > 3f) continue;
+                near.Add("{\"body\":" + Json.Str(orb.transform.root.name.Replace("(Clone)", "")) + ",\"mass\":" + orb.mass.ToString("F0", ic) + ",\"com\":" + V(lp) + ",\"kinematic\":" + (orb.isKinematic ? "true" : "false") + "}");
+            }
+            return "{\"root\":" + Json.Str(root.name) + ",\"mass\":" + (rb != null ? rb.mass.ToString("F0", ic) : "0") + ",\"com\":" + (rb != null ? V(root.InverseTransformPoint(rb.worldCenterOfMass)) : "null") + ",\"on\":[" + string.Join(",", near) + "],\"kinematic\":" + (rb != null && rb.isKinematic ? "true" : "false") + ",\"up\":" + V(root.up) + ",\"rows\":[" + string.Join(",", rows) + "]}";
+        }
+
+        /// Test: a saved item's whole vehicle moved `dx` metres sideways (world x) at rest, out of what it stood on.
+        public static string Away(uint save, float dx)
+        {
+            if (savedatascript.s == null || !savedatascript.s.items.TryGetValue(save, out var it) || it == null) return "{\"error\":\"no item " + save + "\"}";
+            var root = it.transform.root;
+            root.position += new Vector3(dx, 1f, 0f);
+            foreach (var rb in root.GetComponentsInChildren<Rigidbody>()) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+            Physics.SyncTransforms();
+            return "{\"moved\":" + Json.Str(root.name) + "}";
+        }
+
         /// Test: where a saved item is now and whether its body sleeps.
         public static string Where(uint save)
         {
