@@ -10,6 +10,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HeadUnit",
       "versions": [
         {
+          "version": "0.5.0",
+          "revamp": "0.69.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.0/HeadUnit-0.5.0.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "c9679e9af3341d0314e9a12e818c93fd385273ad8bbccad23960f444a34a988e",
+          "size": 88740
+        },
+        {
           "version": "0.4.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.4.0/HeadUnit-0.4.0.zip",
           "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
@@ -599,6 +607,58 @@
           "sha256": "b6ae26e5f33247aaf562f706d79c182378b9da2d4acdf0dcd6efba6365fd98c5",
           "size": 29042,
           "revamp": "0.69.5"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.homebrewradio",
+      "name": "Homebrew Radio",
+      "author": "Normal99",
+      "description": "Your own radio stations: folders of your music and internet radio streams, each on its own FM or AM frequency, on every radio in the game. A station browser, an optional converter for more formats, and multiplayer (streams for everyone; music for those with the same songs).",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HomebrewRadio",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/homebrewradio-v0.1.0/HomebrewRadio-0.1.0.zip",
+          "file": "BepInEx/plugins/HomebrewRadio/HomebrewRadio.dll",
+          "sha256": "86593c1f4ca204a1045d22b18264a7a149489ac28355c0d8f9df81bb1f8d64ab",
+          "size": 110162
+        }
+      ],
+      "icon": "tldrevamp.homebrewradio/icon.png",
+      "iconSha256": "d73d0863bd7cbe4095c94efd197568d55636decaf58d0e8c8f5b1a54e488d73c",
+      "iconSize": 63215,
+      "screenshots": [
+        {
+          "url": "tldrevamp.homebrewradio/1.jpg",
+          "sha256": "437ec84bd2f3514d892932007db7dc4397795b476ee3da52cde8d3373c64c027",
+          "size": 228098,
+          "caption": "A car radio tuned to a music folder: the station and the song on the tuning knob"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/2.jpg",
+          "sha256": "286d8e00e41ef677765d3b87a19646537e781ca0675b4d60a7ce9d4b25fda9b0",
+          "size": 218677,
+          "caption": "An internet station, with the song it plays"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/3.jpg",
+          "sha256": "f01b6cc75604d9e0cdef34ac056ae49a869d4c46981fa741bba84f0e422f53b3",
+          "size": 76278,
+          "caption": "On the Head Unit's dial, with what plays"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/4.jpg",
+          "sha256": "fe09b10b34576420d7ec91d2efb61d3c12827772270bfed45391038d3e9a02c4",
+          "size": 179454,
+          "caption": "Find stations: search a public directory and add one"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/5.jpg",
+          "sha256": "ba5fcc262714aeab469e6fb954d45cf71ebefa06890577ddefe71fc303e2a744",
+          "size": 78942,
+          "caption": "Each station's band, frequency, order and volume in the mod's settings"
         }
       ]
     }
