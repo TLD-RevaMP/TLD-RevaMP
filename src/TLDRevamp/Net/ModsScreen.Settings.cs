@@ -153,13 +153,30 @@ namespace TLDRevamp.Net
             var row = new GameObject("Setting " + e.Definition.Key, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
             row.transform.SetParent(_modSettingsRows, false);
             var img = row.GetComponent<Image>(); img.color = new Color(0f, 0f, 0f, .05f); img.raycastTarget = false;
+            bool readOnly = ModSettingsRules.ReadOnly(e.Description?.Tags);
             float h = string.IsNullOrEmpty(help) ? 86f : help.Length > 95 ? 150f : 118f;
+            if (readOnly) h = string.IsNullOrEmpty(help) ? 150f : 190f;   // the value wraps under the label, full width
             row.GetComponent<LayoutElement>().preferredHeight = e.SettingType == typeof(Color) ? Math.Max(h, 156f) : h;   // three sliders
             var rt = (RectTransform)row.transform;
             const float controlW = 420f;
 
             var label = NewText(rt, _paperStyle, 34f, Ink, TextAlignmentOptions.MidlineLeft, "Label");
             Band(label.rectTransform, 16f, controlW + 40f, 8f, 50f); label.text = Esc(Words(e.Definition.Key)); label.fontStyle = FontStyles.Bold;
+            if (readOnly)
+            {
+                // a status line the mod writes: its value as plain text, wrapped across the row, its help under it
+                var v = NewText(rt, _paperStyle, 28f, Ink, TextAlignmentOptions.TopLeft, "Value");
+                Band(v.rectTransform, 16f, 16f, 58f, 80f); v.enableWordWrapping = true; v.maxVisibleLines = 2;
+                void Put() => v.text = Esc(e.GetSerializedValue());
+                Put(); ModSettingsRefresh.Add(Put);
+                if (!string.IsNullOrEmpty(help))
+                {
+                    var d = NewText(rt, _paperStyle, 23f, Body, TextAlignmentOptions.TopLeft, "Help");
+                    Band(d.rectTransform, 16f, 16f, 140f, 40f); d.enableWordWrapping = true; d.maxVisibleLines = 1;
+                    d.text = Esc(help.Replace('\n', ' '));
+                }
+                return;
+            }
             if (!string.IsNullOrEmpty(help))
             {
                 var d = NewText(rt, _paperStyle, 23f, Body, TextAlignmentOptions.TopLeft, "Help");

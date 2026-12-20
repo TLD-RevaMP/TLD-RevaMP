@@ -22,6 +22,28 @@ namespace TLDRevamp.Net
             return all;
         }
 
+        /// A setting shown, not changed: one of its tags has a public bool ReadOnly (field or property) that is true. That is
+        /// BepInEx ConfigurationManager's convention (a ConfigurationManagerAttributes class the mod declares itself), so
+        /// mods mark status lines the same way for both. Never throws on a strange tag.
+        internal static bool ReadOnly(object[] tags)
+        {
+            if (tags == null) return false;
+            foreach (var t in tags)
+            {
+                if (t == null) continue;
+                try
+                {
+                    var ty = t.GetType();
+                    var f = ty.GetField("ReadOnly");
+                    if (f != null && f.FieldType == typeof(bool?) ? (bool?)f.GetValue(t) == true : f != null && f.FieldType == typeof(bool) && (bool)f.GetValue(t)) return true;
+                    var p = ty.GetProperty("ReadOnly");
+                    if (p != null && p.GetIndexParameters().Length == 0 && (p.PropertyType == typeof(bool) || p.PropertyType == typeof(bool?)) && (p.GetValue(t) as bool?) == true) return true;
+                }
+                catch { }
+            }
+            return false;
+        }
+
         /// A slider's position as the setting keeps it: in its range, whole for an int, else to the readout's digits.
         internal static double Snap(double v, double min, double max, bool whole)
         {

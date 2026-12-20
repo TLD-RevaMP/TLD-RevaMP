@@ -8,6 +8,11 @@ using TLDRevamp.Net;
 // A mod's settings card (src/TLDRevamp/Net/ModsScreen.Settings.cs): the mod's own order, a slider's numbers, one file
 // write per drag (ModSettingsRules.cs), and the card's source: ranged numbers and colours drawn as sliders, the config
 // followed while the card is open, and the names add-ons patch or read kept. Run from the checkout root (or pass it).
+sealed class RoField { public bool ReadOnly; }
+sealed class RoProp { public bool ReadOnly { get; set; } }
+sealed class RoNullable { public bool? ReadOnly; }
+sealed class RoThrows { public bool ReadOnly => throw new InvalidOperationException("no"); }
+
 static class ModSettingsCardTest
 {
     static int fails;
@@ -24,6 +29,12 @@ static class ModSettingsCardTest
     static int Main(string[] args)
     {
         string root = args.Length > 0 ? args[0] : Directory.GetCurrentDirectory();
+
+        // ---- read-only rows: BepInEx ConfigurationManager's ReadOnly tag (field or property, bool or bool?)
+        Check("read-only: a tag with ReadOnly = true", ModSettingsRules.ReadOnly(new object[] { "x", new RoField { ReadOnly = true } }));
+        Check("read-only: a property, and a nullable", ModSettingsRules.ReadOnly(new object[] { new RoProp { ReadOnly = true } }) && ModSettingsRules.ReadOnly(new object[] { new RoNullable { ReadOnly = true } }));
+        Check("read-only: false, null, missing or none", !ModSettingsRules.ReadOnly(new object[] { new RoField { ReadOnly = false }, new RoNullable(), null, 3 }) && !ModSettingsRules.ReadOnly(null) && !ModSettingsRules.ReadOnly(new object[0]));
+        Check("read-only: a throwing tag doesn't break the card", !ModSettingsRules.ReadOnly(new object[] { new RoThrows() }));
 
         // ---- order: the mod's own (Bind order), each section where it first appears
         var bound = new[] { ("Streetlight", "Enabled"), ("Streetlight", "Red"), ("Streetlight", "Green"), ("Streetlight", "Blue") };

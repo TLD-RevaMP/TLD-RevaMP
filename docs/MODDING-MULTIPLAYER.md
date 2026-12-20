@@ -621,8 +621,11 @@ sliders (0-255) with a swatch and its hex (its alpha is kept), a `KeyCode` or `K
 a `string` or a number without a range is typed. A slider's number can be clicked and typed exactly (clamped to the
 range, whole for an `int`; not rounded to the slider's steps). Any other type shows its value and points at the file. Changes go
 straight to the config, so the mod's `SettingChanged` fires at once; a slider's file write waits for the end of the
-drag. A value the mod changes while the card is open shows on the card. A mod doesn't need to patch the card for
-any of this.
+drag. A value the mod changes while the card is open shows on the card. A setting tagged read-only the way BepInEx's
+ConfigurationManager reads it (a tag object with a public `bool ReadOnly = true`, usually a `ConfigurationManagerAttributes`
+class the mod declares: `new ConfigDescription("...", null, new ConfigurationManagerAttributes { ReadOnly = true })`) is
+shown, not changed: its value as plain text across the row, wrapped, for status lines the mod writes. A mod doesn't
+need to patch the card for any of this.
 
 `TLDRevamp.Preloader.dll` is installed under `BepInEx/patchers/TLDRevamp/`. Its initializer replays durable intent
 before the chainloader scans plugins. BepInEx 5.4.23's `TypeLoader.FindPluginTypes` uses
