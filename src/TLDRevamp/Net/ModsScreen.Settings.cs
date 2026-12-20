@@ -167,7 +167,7 @@ namespace TLDRevamp.Net
                 // a status line the mod writes: its value as plain text, wrapped across the row, its help under it
                 var v = NewText(rt, _paperStyle, 28f, Ink, TextAlignmentOptions.TopLeft, "Value");
                 Band(v.rectTransform, 16f, 16f, 58f, 80f); v.enableWordWrapping = true; v.maxVisibleLines = 2;
-                void Put() => v.text = Esc(e.GetSerializedValue());
+                void Put() => v.text = Esc(ModSettingsRules.ReadOnlyText(e.BoxedValue, e.GetSerializedValue));
                 Put(); ModSettingsRefresh.Add(Put);
                 if (!string.IsNullOrEmpty(help))
                 {

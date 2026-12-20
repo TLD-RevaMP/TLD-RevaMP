@@ -44,6 +44,10 @@ namespace TLDRevamp.Net
             return false;
         }
 
+        /// What a read-only row shows: a text setting's own words (its serialized form escapes them for the file: "Radio\'s"),
+        /// anything else as the file writes it.
+        internal static string ReadOnlyText(object value, Func<string> serialized) => value is string s ? s : serialized() ?? "";
+
         /// A slider's position as the setting keeps it: in its range, whole for an int, else to the readout's digits.
         internal static double Snap(double v, double min, double max, bool whole)
         {

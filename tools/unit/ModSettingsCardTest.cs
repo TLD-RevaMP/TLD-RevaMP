@@ -35,6 +35,8 @@ static class ModSettingsCardTest
         Check("read-only: a property, and a nullable", ModSettingsRules.ReadOnly(new object[] { new RoProp { ReadOnly = true } }) && ModSettingsRules.ReadOnly(new object[] { new RoNullable { ReadOnly = true } }));
         Check("read-only: false, null, missing or none", !ModSettingsRules.ReadOnly(new object[] { new RoField { ReadOnly = false }, new RoNullable(), null, 3 }) && !ModSettingsRules.ReadOnly(null) && !ModSettingsRules.ReadOnly(new object[0]));
         Check("read-only: a throwing tag doesn't break the card", !ModSettingsRules.ReadOnly(new object[] { new RoThrows() }));
+        Check("read-only text: a string as it is, not escaped for the file", ModSettingsRules.ReadOnlyText("ready (Homebrew Radio's ffmpeg) \\ \"x\"", () => "escaped") == "ready (Homebrew Radio's ffmpeg) \\ \"x\"");
+        Check("read-only text: anything else as the file writes it", ModSettingsRules.ReadOnlyText(3, () => "3") == "3" && ModSettingsRules.ReadOnlyText(null, () => null) == "");
 
         // ---- order: the mod's own (Bind order), each section where it first appears
         var bound = new[] { ("Streetlight", "Enabled"), ("Streetlight", "Red"), ("Streetlight", "Green"), ("Streetlight", "Blue") };
