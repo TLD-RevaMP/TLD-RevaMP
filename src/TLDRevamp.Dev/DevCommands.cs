@@ -159,6 +159,7 @@ namespace TLDRevamp
             DebugBridge.Register("driveout", arg => Run("driveout", arg));
             DebugBridge.Register("jolt", arg => Run("jolt", arg));
             DebugBridge.Register("snow", arg => Run("snow", arg));
+            DebugBridge.Register("modshare", arg => Run("modshare", arg));
             DebugBridge.Register("carsnear", arg => Run("carsnear", arg));
             DebugBridge.Register("roadpoint", arg => Run("roadpoint", arg));
             DebugBridge.Register("brakecar", arg => Run("brakecar", arg));
@@ -319,6 +320,7 @@ namespace TLDRevamp
                 case "driveout": return DriveLab.GetOut();
                 case "jolt": return Diagnostics.JoltLab.Command(arg);   // an item spawned inside the nearest car, the car's launch measured (CarDepenetration)
                 case "snow": return Diagnostics.SnowLab.Command(arg);   // a snowball or snow wall made through the game's own RayStuff (shared snowballs)
+                case "modshare": return Diagnostics.ModShareLab.Command(arg);   // a test mod's objects shared at join (ModSessionGate)
                 case "carsnear": return DriveLab.CarsNear(arg.Length > 0 ? float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture) : 300f);
                 case "roadpoint": return DriveLab.RoadPoint();
                 case "brakecar": return DriveLab.Brake();

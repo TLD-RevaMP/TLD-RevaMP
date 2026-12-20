@@ -278,7 +278,7 @@ namespace TLDRevamp.Net
     static class SessionSettingsDefaults { public static void ResetSessionPolicy() => RegistryFakes.Trace.Add("policy-reset"); }
     static class SessionRules { public static void DeathAbandoned() => RegistryFakes.Trace.Add("death-abandon"); public static void DeathReset() => RegistryFakes.Trace.Add("death-state-reset"); }
     static class RemotePlayers { public static void Clear() => RegistryFakes.Trace.Add("players-clear"); }
-    static class ModObjects { public static void Reset(bool h) => RegistryFakes.Trace.Add("mods-reset:" + h); public static void ResetClock() => RegistryFakes.Trace.Add("mods-clock-reset"); }
+    static class ModObjects { public static void Reset(bool h, bool hadSession = true) => RegistryFakes.Trace.Add("mods-reset:" + h); public static void ResetClock() => RegistryFakes.Trace.Add("mods-clock-reset"); }
     static class WorldCheck { public static void SessionEnds() => RegistryFakes.Trace.Add("world-end"); }
     static class Reports { public static void Reset() => RegistryFakes.Trace.Add("reports-reset"); }
     static class TelemetryMarks { public static void Reset() => RegistryFakes.Trace.Add("marks-reset"); }

@@ -59,6 +59,10 @@ wearing) runs only where it counts. `MpApi.SessionTime` is the host's clock on e
 happen at the same moment everywhere (a video's position). `MpApi.SendEvent` / `OnEvent` carry short messages that
 are not object state.
 
+On a joiner, `SessionStarted` comes once the host has accepted it: its world is loaded and its player stands in it.
+An object shared before that (in `Awake`, or while the joiner's world loads) stays on that machine until then and is
+shared at that moment, with no re-share needed. An event a joiner sends before then is lost.
+
 Limits, checked by the host before anything is passed on: records up to `MaxRecordBytes` (8 KB by default), edits
 and events up to 1 KB, 60 messages a second per player (bursts of 120), 1,000 objects per player, finite positions,
 records and poses only from the current owner. Bridge: `mp mods` (counters, objects). Reflection paths name the real member

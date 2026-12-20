@@ -187,7 +187,7 @@ namespace TLDRevamp.Net
         public static string Stop(bool fromSceneLoad = false)
         {
             JoinLoading.End(Session.EndReason ?? "stopped");
-            bool wasHost = Server != null;
+            bool wasHost = Server != null, hadSession = Server != null || Client != null;
             DevHooks.SessionStopped?.Invoke();
             if (Client != null) { TestSafety.InHostWorld = false; GameMode.RestoreOwn(); }   // leaving the host's world: the player's own saving rules and game mode again (a test's block stays)
             // and the player's own terrain for the next world: the host's mode was only for its world
@@ -211,7 +211,7 @@ namespace TLDRevamp.Net
             // The session is over: the game gets its own far-mesh heights back (the horizon correction edited
             // the game's mesh, and the correction must not outlive the session that made it).
             try { Fixes.TerrainHorizon.RestoreFarMeshes(); } catch { /* best effort: terrain meshes may already be destroyed during teardown */ }
-            ModObjects.Reset(wasHost);
+            ModObjects.Reset(wasHost, hadSession);
             WorldCheck.SessionEnds();
             Reports.Reset();
             Session.Reset();
