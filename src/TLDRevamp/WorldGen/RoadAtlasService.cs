@@ -18,6 +18,12 @@ namespace TLDRevamp.WorldGen
     /// frame, nearest chunk first. Each link's course is then laid on a worker thread by RoadAtlasPath, the game's road
     /// builder without heights. Nothing here touches the live generator or the world.
     ///
+    /// Places (RoadAtlas.Places): the map's building generators' candidates for a road chunk (the game's RandomPoints and
+    /// SelectTypes on scratch chunks, main thread, in the same budget), each put to the nearest road of its kind in the
+    /// 3 x 3 road chunks around on a worker (AlignPosToRoad's rule, flat). Checked in a game (PlacesCheck, three spots,
+    /// 2026-12-20): ~96 % of the buildings the game placed have an atlas place of the same building within 60 m; the
+    /// rest: two on another nearby road, two the game hadn't placed (yet).
+    ///
     /// Not done: a terrain that replaces the game's road builder (Biomes' RoadRoute: hairpins on its main road) gets the
     /// game's course here, not its own; old 2023 terrain and image maps have no atlas (Available false).
     ///
@@ -56,6 +62,12 @@ namespace TLDRevamp.WorldGen
         private static readonly HashSet<long> Pending = new HashSet<long>();     // asked, not made yet (under Lock)
         private static readonly HashSet<long> Working = new HashSet<long>();     // on a worker (under Lock)
         private static readonly ConcurrentQueue<(int, int, int)> Finished = new ConcurrentQueue<(int, int, int)>();
+        // places: asked for (under Lock), on a worker (under Lock), ready
+        private static readonly HashSet<long> PlacesWanted = new HashSet<long>();
+        private static readonly HashSet<long> PlacesWorking = new HashSet<long>();
+        private static readonly ConcurrentDictionary<long, RoadPlaces> PlacesReady = new ConcurrentDictionary<long, RoadPlaces>();
+        public static long PlaceChunks, PlaceCandidates;
+        public static double PlacesMs, MaxPlacesMs;
 
         private static long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
 
@@ -78,6 +90,20 @@ namespace TLDRevamp.WorldGen
             return null;
         }
 
+        public RoadPlaces Places(int i, int j)
+        {
+            if (!_available) return null;
+            long k = Key(i, j);
+            if (PlacesReady.TryGetValue(k, out var p)) return p;
+            lock (Lock)
+            {
+                if (PlacesWorking.Contains(k) || PlacesWanted.Count >= MaxPending) return null;
+                PlacesWanted.Add(k);
+            }
+            for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) Chunk(i + a, j + b);
+            return null;
+        }
+
         // ------------------------------------------------------------------ the frame (main thread)
 
         public static void Tick()
@@ -90,11 +116,12 @@ namespace TLDRevamp.WorldGen
             if (key != _key) NewWorld(real, key, usable);
             if (!_available) return;
             bool idle;
-            lock (Lock) idle = Pending.Count == 0;
+            lock (Lock) idle = Pending.Count == 0 && PlacesWanted.Count == 0;
             if (idle) { EvictFar(); return; }
             var sw = Stopwatch.StartNew();
             var player = mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position);
             RoadAtlas.ChunkAt(player.x, player.z, out int pi, out int pj);
+            PlacesTick(sw, pi, pj);
             while (sw.Elapsed.TotalMilliseconds < BudgetMs)
             {
                 long next = 0; bool any = false; long best = long.MaxValue;
@@ -125,6 +152,7 @@ namespace TLDRevamp.WorldGen
             {
                 Pending.Clear(); Working.Clear();
                 Ready.Clear();
+                PlacesWanted.Clear(); PlacesWorking.Clear(); PlacesReady.Clear();
                 _world++;
             }
             _key = key;
@@ -247,7 +275,180 @@ namespace TLDRevamp.WorldGen
             foreach (var kv in Ready) all.Add((Math.Max(Math.Abs((long)kv.Value.I - pi), Math.Abs((long)kv.Value.J - pj)), kv.Key));
             all.Sort((a, b) => b.d.CompareTo(a.d));
             for (int n = 0; n < all.Count && Ready.Count > MaxChunks; n++)
-                if (Ready.TryRemove(all[n].k, out _)) Evicted++;
+                if (Ready.TryRemove(all[n].k, out _)) { Evicted++; PlacesReady.TryRemove(all[n].k, out _); }
+        }
+
+        // ------------------------------------------------------------------ places
+
+        /// A building candidate as the game's building generator makes it: its spot (before it is moved to a road), its
+        /// building, which road it goes to (poiGenScript.alignToRoadEmu: 0 none, 1 any, 2 main, 3 side) and how far off.
+        private struct Cand { public double X, Z, RoadDist; public int Building, Align; public string Name; }
+
+        /// Main thread, in the frame's budget: road chunks whose places are asked for and whose 3 x 3 road chunks are
+        /// ready get their candidates here, and go to a worker to find their roads.
+        private static void PlacesTick(Stopwatch sw, int pi, int pj)
+        {
+            while (sw.Elapsed.TotalMilliseconds < BudgetMs)
+            {
+                long next = 0; bool any = false; long best = long.MaxValue;
+                lock (Lock)
+                {
+                    foreach (var k in PlacesWanted)
+                    {
+                        int i = (int)(k >> 32), j = (int)k;
+                        bool ready = true;
+                        for (int a = -1; a <= 1 && ready; a++) for (int b = -1; b <= 1 && ready; b++) ready = Ready.ContainsKey(Key(i + a, j + b));
+                        if (!ready) continue;
+                        long d = Math.Max(Math.Abs((long)i - pi), Math.Abs((long)j - pj));
+                        if (d < best) { best = d; next = k; any = true; }
+                    }
+                    if (!any) return;
+                    PlacesWanted.Remove(next);
+                    PlacesWorking.Add(next);
+                }
+                int ci = (int)(next >> 32), cj = (int)next;
+                var t0 = Stopwatch.StartNew();
+                List<Cand> cands;
+                try { cands = Candidates(ci, cj); }
+                catch (Exception e)
+                {
+                    Errors++; LastError = "places " + ci + "," + cj + ": " + e.Message;
+                    lock (Lock) PlacesWorking.Remove(next);
+                    continue;
+                }
+                var nine = new List<RoadChunk>(9);
+                for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) if (Ready.TryGetValue(Key(ci + a, cj + b), out var rc)) nine.Add(rc);
+                double ms = t0.Elapsed.TotalMilliseconds;
+                PlaceChunks++; PlaceCandidates += cands.Count; PlacesMs += ms; if (ms > MaxPlacesMs) MaxPlacesMs = ms;
+                int world = _world;
+                ThreadPool.QueueUserWorkItem(_ => Align(ci, cj, cands, nine, world));
+            }
+        }
+
+        /// The candidates of every building generator that works with this road generator, whose spot is in road chunk
+        /// (i, j): the game's own RandomPoints and SelectTypes on each place chunk that can reach into it (GenChunk, on a
+        /// scratch chunk of ours: the live generator is never touched).
+        private static List<Cand> Candidates(int i, int j)
+        {
+            var list = new List<Cand>();
+            var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+            if (map == null || map.poiGens == null) return list;
+            double s = _size, x0 = (i - 0.5) * s, x1 = (i + 0.5) * s, z0 = (j - 0.5) * s, z1 = (j + 0.5) * s;
+            foreach (var p in map.poiGens)
+            {
+                if (p == null || p.chunkSize <= 0f || p.mapSetting == null || (p.roadgen != null && p.roadgen != _real)) continue;
+                double ps = p.chunkSize;
+                bool roads = p.roadAffects && p.roadgen != null;
+                // place chunks whose square comes within one chunk of road chunk (i, j): their spots can lie in it
+                for (long k = (long)Math.Floor(x0 / ps) - 1; k <= (long)Math.Ceiling(x1 / ps) + 1; k++)
+                    for (long l = (long)Math.Floor(z0 / ps) - 1; l <= (long)Math.Ceiling(z1 / ps) + 1; l++)
+                    {
+                        var centre = new Vector3d(k * ps, 0.0, l * ps);
+                        if (!poiGenScript.RandomPoints(p.minCount, p.maxCount, p.minDistBetween, centre, mainscript.GetChunkID(centre, p.chunkSize), p.chunkSize,
+                                p.mapSetting.seed, out var points, out var seeds, out int chseed)) continue;
+                        bool inside = false;
+                        foreach (var pt in points) if (pt.x >= x0 && pt.x < x1 && pt.z >= z0 && pt.z < z1) { inside = true; break; }
+                        if (!inside) continue;
+                        var cc = new poiGenScript.chunkClass();
+                        cc.SelectTypes(p, points, seeds, centre, chseed, p.terrainGen != null ? p.terrainGen.GetBiomeInt(centre) : 0);
+                        if (cc.poiToPlace == null) continue;
+                        foreach (var t in cc.poiToPlace)
+                        {
+                            if (!(t.pos.x >= x0 && t.pos.x < x1 && t.pos.z >= z0 && t.pos.z < z1)) continue;
+                            var prefab = itemdatabase.s.Building(t.tipus);
+                            list.Add(new Cand
+                            {
+                                X = t.pos.x, Z = t.pos.z, Building = t.tipus, RoadDist = t.roadDist,
+                                Align = roads ? (int)t.roadType : 0, Name = prefab != null ? prefab.name : t.tipus.ToString(CultureInfo.InvariantCulture)
+                            });
+                        }
+                    }
+            }
+            return list;
+        }
+
+        /// Worker thread: each candidate to the nearest road of its kind in the 3 x 3 road chunks around (the game's
+        /// AlignPosToRoad: the road nearest the spot, then the point on it nearest the spot held within the link's
+        /// span, 10 m short of its ends; the building its own distance off it, on the spot's side).
+        private static void Align(int i, int j, List<Cand> cands, List<RoadChunk> nine, int world)
+        {
+            long key = Key(i, j);
+            try
+            {
+                var links = new List<RoadLink>();
+                var seen = new HashSet<(long, long)>();
+                var ends = new Dictionary<(long, long), (double ax, double az, double bx, double bz)>();
+                foreach (var c in nine)
+                    foreach (var l in c.Links)
+                        if (seen.Add((l.From, l.To))) { links.Add(l); ends[(l.From, l.To)] = (l.Path[0], l.Path[1], l.Path[l.Path.Length - 2], l.Path[l.Path.Length - 1]); }
+                var outp = new RoadPlace[cands.Count];
+                for (int n = 0; n < cands.Count; n++)
+                {
+                    var c = cands[n];
+                    var pl = new RoadPlace { Building = c.Building, Name = c.Name, Kind = PlaceKind.Away, X = c.X, Z = c.Z };
+                    if (c.Align != 0)
+                    {
+                        RoadLink best = null; double bd = double.MaxValue;
+                        foreach (var l in links)
+                        {
+                            if (c.Align == 2 && l.Kind != RoadKind.Main) continue;
+                            if (c.Align == 3 && l.Kind == RoadKind.Main) continue;
+                            double d = Nearest(l.Path, c.X, c.Z, out _, out _, out _);
+                            if (d < bd) { bd = d; best = l; }
+                        }
+                        if (best != null)
+                        {
+                            var e = ends[(best.From, best.To)];
+                            double dx = e.bx - e.ax, dz = e.bz - e.az, len = Math.Sqrt(dx * dx + dz * dz);
+                            double qx = c.X, qz = c.Z;
+                            if (len > 1e-6)
+                            {
+                                dx /= len; dz /= len;
+                                double mx = (e.ax + e.bx) * 0.5, mz = (e.az + e.bz) * 0.5;
+                                double sAlong = (c.X - mx) * dx + (c.Z - mz) * dz, half = Math.Max(0.0, len * 0.5 - 10.0);
+                                double clamped = Math.Max(-half, Math.Min(half, sAlong));
+                                qx = c.X + dx * (clamped - sAlong); qz = c.Z + dz * (clamped - sAlong);
+                            }
+                            Nearest(best.Path, qx, qz, out double px, out double pz, out double along);
+                            double ox = qx - px, oz = qz - pz, ol = Math.Sqrt(ox * ox + oz * oz);
+                            if (ol > 1e-6) { px += ox / ol * c.RoadDist; pz += oz / ol * c.RoadDist; }
+                            pl.Kind = best.Kind == RoadKind.Main ? PlaceKind.MainRoad : PlaceKind.SideRoad;
+                            pl.X = px; pl.Z = pz; pl.From = best.From; pl.To = best.To; pl.Along = along;
+                        }
+                    }
+                    outp[n] = pl;
+                }
+                var places = new RoadPlaces { I = i, J = j, World = world, All = outp };
+                lock (Lock)
+                {
+                    PlacesWorking.Remove(key);
+                    if (world != _world) return;
+                    PlacesReady[key] = places;
+                }
+            }
+            catch (Exception e)
+            {
+                Interlocked.Increment(ref Errors); LastError = "align " + i + "," + j + ": " + e.Message;
+                lock (Lock) PlacesWorking.Remove(key);
+            }
+        }
+
+        /// The distance from (x, z) to a course of x, z pairs; the nearest point on it and how far along it that is.
+        private static double Nearest(double[] xz, double x, double z, out double px, out double pz, out double along)
+        {
+            double best = double.MaxValue, run = 0; px = xz[0]; pz = xz[1]; along = 0;
+            for (int k = 2; k < xz.Length; k += 2)
+            {
+                double ax = xz[k - 2], az = xz[k - 1], bx = xz[k], bz = xz[k + 1];
+                double dx = bx - ax, dz = bz - az, l2 = dx * dx + dz * dz, seg = Math.Sqrt(l2);
+                double t = l2 > 0 ? ((x - ax) * dx + (z - az) * dz) / l2 : 0;
+                if (t < 0) t = 0; else if (t > 1) t = 1;
+                double qx = ax + dx * t, qz = az + dz * t, d2 = (qx - x) * (qx - x) + (qz - z) * (qz - z);
+                if (d2 < best) { best = d2; px = qx; pz = qz; along = run + seg * t; }
+                run += seg;
+            }
+            if (xz.Length == 2) best = (xz[0] - x) * (xz[0] - x) + (xz[1] - z) * (xz[1] - z);
+            return Math.Sqrt(best);
         }
 
         // ------------------------------------------------------------------ diagnostics (bridge `call`)
@@ -262,7 +463,63 @@ namespace TLDRevamp.WorldGen
                    ",\"paths\":" + Paths + ",\"evicted\":" + Evicted + ",\"errors\":" + Errors +
                    ",\"topologyMsMean\":" + (Topologies > 0 ? TopologyMs / Topologies : 0).ToString("F3", ic) + ",\"topologyMsMax\":" + MaxTopologyMs.ToString("F3", ic) +
                    ",\"pathMsMean\":" + (Paths > 0 ? PathMs / Paths : 0).ToString("F3", ic) + ",\"pathMsMax\":" + MaxPathMs.ToString("F3", ic) +
+                   ",\"placeChunks\":" + PlaceChunks + ",\"placesReady\":" + PlacesReady.Count + ",\"placeCandidates\":" + PlaceCandidates +
+                   ",\"placesMsMean\":" + (PlaceChunks > 0 ? PlacesMs / PlaceChunks : 0).ToString("F3", ic) + ",\"placesMsMax\":" + MaxPlacesMs.ToString("F3", ic) +
                    ",\"lastError\":\"" + LastError.Replace("\\", "/").Replace("\"", "'") + "\"}";
+        }
+
+        /// The atlas's places against the buildings the live generator has placed within `radius` m of the player (only
+        /// building generator chunks with every candidate placed): each placed building matched to an atlas place of the
+        /// same building within 60 m (the game pushes a building out to its far distance on a sloped road; the atlas,
+        /// without heights, puts it at its near one). The start house is the world's own, not a generated one. Asks for the places it lacks: call again once they are ready.
+        public static string PlacesCheck(float radius)
+        {
+            if (!_available || mainscript.s?.player == null) return "{\"error\":\"no atlas for this world\"}";
+            var map = menuhandler.s.currentMainMap;
+            var me = mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position);
+            var live = new List<(int id, double x, double z, bool aligned)>();
+            foreach (var p in map.poiGens)
+            {
+                if (p == null || p.chunks == null) continue;
+                foreach (var ch in p.chunks.Values)
+                {
+                    if (ch == null || ch.pois == null || (ch.poiToPlace != null && ch.poiToPlace.Count > 0)) continue;
+                    foreach (var poi in ch.pois.Values)
+                    {
+                        if (poi == null || poi.id < 0 || poi.id == (int)itemdatabase.b.kezdohaz) continue;
+                        double dx = poi.pos.x - me.x, dz = poi.pos.z - me.z;
+                        if (dx * dx + dz * dz <= (double)radius * radius) live.Add((poi.id, poi.pos.x, poi.pos.z, poi.alignedToRoad));
+                    }
+                }
+            }
+            RoadAtlas.ChunkAt(me.x, me.z, out int pi, out int pj);
+            var atlas = new List<RoadPlace>(); int waiting = 0;
+            for (int a = -1; a <= 1; a++)
+                for (int b = -1; b <= 1; b++)
+                {
+                    var pl = I.Places(pi + a, pj + b);
+                    if (pl == null) { waiting++; continue; }
+                    foreach (var x in pl.All) { double dx = x.X - me.x, dz = x.Z - me.z; if (dx * dx + dz * dz <= (double)radius * radius) atlas.Add(x); }
+                }
+            int matched = 0; double worst = 0; var used = new bool[atlas.Count]; var missed = new List<string>();
+            foreach (var l in live)
+            {
+                int best = -1; double bd = 60.0;
+                for (int n = 0; n < atlas.Count; n++)
+                {
+                    if (used[n] || atlas[n].Building != l.id) continue;
+                    double d = Math.Sqrt((atlas[n].X - l.x) * (atlas[n].X - l.x) + (atlas[n].Z - l.z) * (atlas[n].Z - l.z));
+                    if (d < bd) { bd = d; best = n; }
+                }
+                if (best >= 0) { used[best] = true; matched++; worst = Math.Max(worst, bd); }
+                else if (missed.Count < 6) missed.Add(l.id + "@" + l.x.ToString("F0", CultureInfo.InvariantCulture) + "," + l.z.ToString("F0", CultureInfo.InvariantCulture) + (l.aligned ? "r" : "a"));
+            }
+            var extra = new List<string>();
+            for (int n = 0; n < atlas.Count && extra.Count < 6; n++)
+                if (!used[n]) extra.Add(atlas[n].Building + "@" + atlas[n].X.ToString("F0", CultureInfo.InvariantCulture) + "," + atlas[n].Z.ToString("F0", CultureInfo.InvariantCulture) + atlas[n].Kind.ToString()[0]);
+            return "{\"waiting\":" + waiting + ",\"live\":" + live.Count + ",\"atlas\":" + atlas.Count + ",\"matched\":" + matched +
+                   ",\"worstM\":" + worst.ToString("F1", CultureInfo.InvariantCulture) + ",\"liveUnmatched\":\"" + string.Join(" ", missed) +
+                   "\",\"atlasUnmatched\":\"" + string.Join(" ", extra) + "\"}";
         }
 
         /// Queue the (2ring+1)^2 chunks around chunk (i, j).

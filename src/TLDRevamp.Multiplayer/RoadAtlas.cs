@@ -29,6 +29,11 @@ namespace TLDRevamp.Multiplayer
         /// the nearest to the player are made first).
         public static RoadChunk Chunk(int i, int j) => Backend?.Chunk(i, j);
 
+        /// The buildings the game puts in road chunk (i, j) (those whose spot, before it is moved to its road, is in the
+        /// chunk), and the road link each stands by. Null while not known: it needs the 3 x 3 road chunks around it
+        /// (asking queues them).
+        public static RoadPlaces Places(int i, int j) => Backend?.Places(i, j);
+
         /// The road chunk that holds global x, z.
         public static void ChunkAt(double x, double z, out int i, out int j)
         {
@@ -56,6 +61,7 @@ namespace TLDRevamp.Multiplayer
             int World { get; }
             bool HasSideRoads { get; }
             RoadChunk Chunk(int i, int j);
+            RoadPlaces Places(int i, int j);
         }
         internal static IBackend Backend;
         internal static void RaiseChunkReady(int i, int j)
@@ -107,4 +113,37 @@ namespace TLDRevamp.Multiplayer
         /// The same course with only the points needed to stay within 15 m of it (maps).
         public double[] Coarse;
     }
+
+    public enum PlaceKind : byte
+    {
+        /// Put by the main road.
+        MainRoad,
+        /// Put by a side road.
+        SideRoad,
+        /// Away from roads (where its spot is), or a road-side one that found no road of its kind.
+        Away
+    }
+
+    /// One road chunk's buildings, as the game's building generators make them from the seed (every generator of the
+    /// map that places by roads), each with the road link it stands by.
+    public sealed class RoadPlaces
+    {
+        public int I, J, World;
+        public RoadPlace[] All;
+    }
+
+    public struct RoadPlace
+    {
+        /// The game's building id (itemdatabase.b) and its prefab's name.
+        public int Building;
+        public string Name;
+        public PlaceKind Kind;
+        /// Where it stands (global metres; by a road: beside the road point it is put to, its own distance off it).
+        public double X, Z;
+        /// The link it stands by (RoadAtlas.NodeId of its two dots, as RoadLink.From / To), 0 for none; and how far along
+        /// that link from From (metres along its course).
+        public long From, To;
+        public double Along;
+    }
 }
+

@@ -182,6 +182,11 @@ if (RoadAtlas.Available)
   run on a copy that places nothing; each course is the game's road builder on flat ground (the game steps 10 m in 3D,
   so on a slope its points sit a little farther apart along the same line: about 1 mm a metre on a 5 % grade). A link's `From` and `To` are
   dot ids (`RoadAtlas.NodeId(i, j, dot)`): a junction is the dot several links share.
+- **Buildings:** `RoadAtlas.Places(i, j)` gives the buildings the game puts in a road chunk (about one per 10 km²),
+  each with its building id and prefab name, whether it stands by the main road, a side road or away from roads, and
+  the link it stands by (`From`, `To`, `Along`). It needs the 3 x 3 road chunks around (asking queues them). Made by
+  the game's own building generator code; about 96 % stand within 60 m of where the game puts them (the game pushes
+  a building farther out on a sloped road; a few go to another road nearby).
 - **Cost:** a chunk's links take about a millisecond of the main thread (in RevaMP's per-frame budget, nearest chunks
   first), their courses a few milliseconds on a worker thread. The objects never change once handed out, so a mod can
   read them on its own worker; it should, for anything that walks many chunks.
