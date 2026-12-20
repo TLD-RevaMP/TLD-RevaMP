@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Reflection;
 using System.Text;
 using System.Threading;
 using HarmonyLib;
@@ -34,12 +35,33 @@ namespace TLDRevamp.WorldGen
     {
         public static float BudgetMs = 1f;
         public static int MaxChunks = 240, MaxPending = 600;
-        public static long Topologies, Paths, Evicted, Dropped, Errors;
+        public static long Topologies, Paths, Evicted, Dropped, Errors, DotSteps;
+        /// Main-thread steps (a chunk's links, a place chunk's candidates) over 1 and 4 ms: a garbage collection or a first
+        /// use lands in one now and then; a steady cost shows here as many.
+        public static long StepsOver1, StepsOver4;
+        public static double DotMs, MaxDotMs;
         public static double TopologyMs, MaxTopologyMs, PathMs, MaxPathMs;
         public static string LastError = "";
 
         private static readonly RoadAtlasService I = new RoadAtlasService();
-        public static void Install() { RoadAtlas.Backend = I; }
+        public static void Install()
+        {
+            RoadAtlas.Backend = I;
+            // compiled now (at the main menu), not on a frame in the world: a first use cost 17 ms (2026-12-20)
+            try
+            {
+                foreach (var m in new MethodInfo[] {
+                             GameLookups.Method(typeof(poiGenScript.chunkClass), nameof(poiGenScript.chunkClass.SelectTypes)),
+                             GameLookups.Method(typeof(poiGenScript), nameof(poiGenScript.RandomPoints)),
+                             new Action<PlaceJob, (int, Vector3d, List<Vector3d>, List<int>, int)>(MakeCandidates).Method,
+                             new Action<PlaceJob>(Scan).Method,
+                             new Action<int, int, List<Cand>, List<RoadChunk>, int>(Align).Method,
+                             new Action<int, int>(Topology).Method,
+                             new Action<Stopwatch, int, int>(PlacesTick).Method })
+                    if (m != null) System.Runtime.CompilerServices.RuntimeHelpers.PrepareMethod(m.MethodHandle);
+            }
+            catch (Exception e) { LastError = "warm-up: " + e.Message; }
+        }
 
         private static readonly AccessTools.FieldRef<roadGenScript, int> Octaves = GameLookups.FieldRefAccess<roadGenScript, int>(typeof(roadGenScript), "octaves");
         private static readonly AccessTools.FieldRef<roadGenScript, double> Persistence = GameLookups.FieldRefAccess<roadGenScript, double>(typeof(roadGenScript), "persistence");
@@ -67,7 +89,6 @@ namespace TLDRevamp.WorldGen
         private static readonly HashSet<long> PlacesWorking = new HashSet<long>();
         private static readonly ConcurrentDictionary<long, RoadPlaces> PlacesReady = new ConcurrentDictionary<long, RoadPlaces>();
         public static long PlaceChunks, PlaceCandidates;
-        public static double PlacesMs, MaxPlacesMs;
 
         private static long Key(int i, int j) => ((long)i << 32) ^ (uint)j;
 
@@ -116,7 +137,9 @@ namespace TLDRevamp.WorldGen
             if (key != _key) NewWorld(real, key, usable);
             if (!_available) return;
             bool idle;
-            lock (Lock) idle = Pending.Count == 0 && PlacesWanted.Count == 0;
+            // a places job on its way (scanned, or being made into candidates) keeps it busy too: without that a job stopped
+            // half way whenever nothing else was asked for (2026-12-20: signs waited for places for minutes)
+            lock (Lock) idle = Pending.Count == 0 && PlacesWanted.Count == 0 && _making == null && Scanned.IsEmpty;
             if (idle) { EvictFar(); return; }
             var sw = Stopwatch.StartNew();
             var player = mainscript.GlobalFromUnityPos(mainscript.s.player.transform.position);
@@ -140,7 +163,12 @@ namespace TLDRevamp.WorldGen
                 Topology((int)(next >> 32), (int)next);
             }
             EvictFar();
+            double fm = sw.Elapsed.TotalMilliseconds; if (fm > MaxFrameMs) MaxFrameMs = fm;
         }
+
+        /// The most main-thread milliseconds one frame spent here (the budget check is between steps, so a step's own length
+        /// shows here).
+        public static double MaxFrameMs;
 
         private static string KeyOf(roadGenScript g) => string.Join("|", g.GetInstanceID().ToString(CultureInfo.InvariantCulture),
             g.mapSetting.seed.ToString(CultureInfo.InvariantCulture), g.hasMainRoad ? "M" : "m", g.hasSideRoad ? "S" : "s",
@@ -153,6 +181,7 @@ namespace TLDRevamp.WorldGen
                 Pending.Clear(); Working.Clear();
                 Ready.Clear();
                 PlacesWanted.Clear(); PlacesWorking.Clear(); PlacesReady.Clear();
+                _making = null; while (Scanned.TryDequeue(out _)) { }
                 _world++;
             }
             _key = key;
@@ -179,6 +208,16 @@ namespace TLDRevamp.WorldGen
             RoadChunk chunk; List<Link> links;
             try
             {
+                // the dots it needs, one dot chunk a step (a chunk whose 3 x 3 were all new took up to 8.9 ms, 2026-12-20)
+                if (!Fixes.PureRoads.ShadowDotsReady(_real, cpos))
+                {
+                    lock (Lock) { Working.Remove(Key(i, j)); Pending.Add(Key(i, j)); }
+                    DotSteps++;
+                    double dm = sw.Elapsed.TotalMilliseconds;
+                    DotMs += dm; if (dm > MaxDotMs) MaxDotMs = dm;
+                    if (dm > 1.0) StepsOver1++; if (dm > 4.0) StepsOver4++;
+                    return;
+                }
                 var g = Fixes.PureRoads.FinishedShadow(_real, cpos);
                 chunk = new RoadChunk { I = i, J = j, World = _world };
                 links = new List<Link>();
@@ -222,6 +261,7 @@ namespace TLDRevamp.WorldGen
             }
             double ms = sw.Elapsed.TotalMilliseconds;
             Topologies++; TopologyMs += ms; if (ms > MaxTopologyMs) MaxTopologyMs = ms;
+            if (ms > 1.0) StepsOver1++; if (ms > 4.0) StepsOver4++;
             int world = _world; var noise = _noise;
             ThreadPool.QueueUserWorkItem(_ => Lay(chunk, links, noise, world));
         }
@@ -284,87 +324,146 @@ namespace TLDRevamp.WorldGen
         /// building, which road it goes to (poiGenScript.alignToRoadEmu: 0 none, 1 any, 2 main, 3 side) and how far off.
         private struct Cand { public double X, Z, RoadDist; public int Building, Align; public string Name; }
 
+        /// A road chunk's places on their way: its place chunks found on a worker (RandomPoints: plain arithmetic), then
+        /// made into candidates on the main thread one place chunk at a time while the frame's budget lasts (the biome
+        /// there and SelectTypes, which reads the buildings' prefabs), then put to their roads on a worker (Align).
+        private sealed class PlaceJob
+        {
+            public int I, J, World;
+            public List<Gen> Gens;
+            public readonly List<(int gen, Vector3d centre, List<Vector3d> points, List<int> seeds, int chseed)> Chunks = new List<(int, Vector3d, List<Vector3d>, List<int>, int)>();
+            public int Next;
+            public readonly List<Cand> Cands = new List<Cand>();
+        }
+        /// A building generator's numbers, read on the main thread for the worker.
+        private struct Gen { public poiGenScript P; public float ChunkSize, MinDist; public int MinCount, MaxCount, Seed; public bool Roads; }
+        private static readonly ConcurrentQueue<PlaceJob> Scanned = new ConcurrentQueue<PlaceJob>();
+        private static PlaceJob _making;
+        private static readonly Dictionary<int, string> Names = new Dictionary<int, string>();
+        public static double ScanMs, MaxScanMs, BiomeMs, MaxBiomeMs, SelectMs, MaxSelectMs;
+        public static long PlaceChunkSteps;
+
         /// Main thread, in the frame's budget: road chunks whose places are asked for and whose 3 x 3 road chunks are
-        /// ready get their candidates here, and go to a worker to find their roads.
+        /// ready go to a worker for their place chunks; scanned ones get their candidates here, a place chunk at a time.
         private static void PlacesTick(Stopwatch sw, int pi, int pj)
         {
+            // first: candidates of the job being made, while the budget lasts
             while (sw.Elapsed.TotalMilliseconds < BudgetMs)
             {
-                long next = 0; bool any = false; long best = long.MaxValue;
-                lock (Lock)
+                if (_making == null && !Scanned.TryDequeue(out _making)) break;
+                var job = _making;
+                if (job.World != _world) { lock (Lock) PlacesWorking.Remove(Key(job.I, job.J)); _making = null; continue; }
+                if (job.Next < job.Chunks.Count)
                 {
-                    foreach (var k in PlacesWanted)
-                    {
-                        int i = (int)(k >> 32), j = (int)k;
-                        bool ready = true;
-                        for (int a = -1; a <= 1 && ready; a++) for (int b = -1; b <= 1 && ready; b++) ready = Ready.ContainsKey(Key(i + a, j + b));
-                        if (!ready) continue;
-                        long d = Math.Max(Math.Abs((long)i - pi), Math.Abs((long)j - pj));
-                        if (d < best) { best = d; next = k; any = true; }
-                    }
-                    if (!any) return;
-                    PlacesWanted.Remove(next);
-                    PlacesWorking.Add(next);
-                }
-                int ci = (int)(next >> 32), cj = (int)next;
-                var t0 = Stopwatch.StartNew();
-                List<Cand> cands;
-                try { cands = Candidates(ci, cj); }
-                catch (Exception e)
-                {
-                    Errors++; LastError = "places " + ci + "," + cj + ": " + e.Message;
-                    lock (Lock) PlacesWorking.Remove(next);
+                    try { MakeCandidates(job, job.Chunks[job.Next]); }
+                    catch (Exception e) { Errors++; LastError = "places " + job.I + "," + job.J + ": " + e.Message; }
+                    job.Next++;
+                    PlaceChunkSteps++;
                     continue;
                 }
+                // all made: to its roads
+                _making = null;
                 var nine = new List<RoadChunk>(9);
-                for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) if (Ready.TryGetValue(Key(ci + a, cj + b), out var rc)) nine.Add(rc);
-                double ms = t0.Elapsed.TotalMilliseconds;
-                PlaceChunks++; PlaceCandidates += cands.Count; PlacesMs += ms; if (ms > MaxPlacesMs) MaxPlacesMs = ms;
-                int world = _world;
-                ThreadPool.QueueUserWorkItem(_ => Align(ci, cj, cands, nine, world));
+                for (int a = -1; a <= 1; a++) for (int b = -1; b <= 1; b++) if (Ready.TryGetValue(Key(job.I + a, job.J + b), out var rc)) nine.Add(rc);
+                PlaceChunks++; PlaceCandidates += job.Cands.Count;
+                var cands = job.Cands; int ji = job.I, jj = job.J, world = job.World;
+                ThreadPool.QueueUserWorkItem(_ => Align(ji, jj, cands, nine, world));
             }
+            // then: start the nearest wanted road chunk whose 3 x 3 is ready (a worker finds its place chunks)
+            if (sw.Elapsed.TotalMilliseconds >= BudgetMs) return;
+            long next = 0; bool any = false; long best = long.MaxValue;
+            lock (Lock)
+            {
+                foreach (var k in PlacesWanted)
+                {
+                    int i = (int)(k >> 32), j = (int)k;
+                    bool ready = true;
+                    for (int a = -1; a <= 1 && ready; a++) for (int b = -1; b <= 1 && ready; b++) ready = Ready.ContainsKey(Key(i + a, j + b));
+                    if (!ready) continue;
+                    long d = Math.Max(Math.Abs((long)i - pi), Math.Abs((long)j - pj));
+                    if (d < best) { best = d; next = k; any = true; }
+                }
+                if (!any) return;
+                PlacesWanted.Remove(next);
+                PlacesWorking.Add(next);
+            }
+            var nj = new PlaceJob { I = (int)(next >> 32), J = (int)next, World = _world, Gens = Gens() };
+            ThreadPool.QueueUserWorkItem(_ => Scan(nj));
         }
 
-        /// The candidates of every building generator that works with this road generator, whose spot is in road chunk
-        /// (i, j): the game's own RandomPoints and SelectTypes on each place chunk that can reach into it (GenChunk, on a
-        /// scratch chunk of ours: the live generator is never touched).
-        private static List<Cand> Candidates(int i, int j)
+        /// The map's building generators that work with this road generator (main thread).
+        private static List<Gen> Gens()
         {
-            var list = new List<Cand>();
+            var list = new List<Gen>();
             var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
             if (map == null || map.poiGens == null) return list;
-            double s = _size, x0 = (i - 0.5) * s, x1 = (i + 0.5) * s, z0 = (j - 0.5) * s, z1 = (j + 0.5) * s;
             foreach (var p in map.poiGens)
             {
                 if (p == null || p.chunkSize <= 0f || p.mapSetting == null || (p.roadgen != null && p.roadgen != _real)) continue;
-                double ps = p.chunkSize;
-                bool roads = p.roadAffects && p.roadgen != null;
-                // place chunks whose square comes within one chunk of road chunk (i, j): their spots can lie in it
-                for (long k = (long)Math.Floor(x0 / ps) - 1; k <= (long)Math.Ceiling(x1 / ps) + 1; k++)
-                    for (long l = (long)Math.Floor(z0 / ps) - 1; l <= (long)Math.Ceiling(z1 / ps) + 1; l++)
-                    {
-                        var centre = new Vector3d(k * ps, 0.0, l * ps);
-                        if (!poiGenScript.RandomPoints(p.minCount, p.maxCount, p.minDistBetween, centre, mainscript.GetChunkID(centre, p.chunkSize), p.chunkSize,
-                                p.mapSetting.seed, out var points, out var seeds, out int chseed)) continue;
-                        bool inside = false;
-                        foreach (var pt in points) if (pt.x >= x0 && pt.x < x1 && pt.z >= z0 && pt.z < z1) { inside = true; break; }
-                        if (!inside) continue;
-                        var cc = new poiGenScript.chunkClass();
-                        cc.SelectTypes(p, points, seeds, centre, chseed, p.terrainGen != null ? p.terrainGen.GetBiomeInt(centre) : 0);
-                        if (cc.poiToPlace == null) continue;
-                        foreach (var t in cc.poiToPlace)
-                        {
-                            if (!(t.pos.x >= x0 && t.pos.x < x1 && t.pos.z >= z0 && t.pos.z < z1)) continue;
-                            var prefab = itemdatabase.s.Building(t.tipus);
-                            list.Add(new Cand
-                            {
-                                X = t.pos.x, Z = t.pos.z, Building = t.tipus, RoadDist = t.roadDist,
-                                Align = roads ? (int)t.roadType : 0, Name = prefab != null ? prefab.name : t.tipus.ToString(CultureInfo.InvariantCulture)
-                            });
-                        }
-                    }
+                list.Add(new Gen { P = p, ChunkSize = p.chunkSize, MinDist = p.minDistBetween, MinCount = p.minCount, MaxCount = p.maxCount, Seed = p.mapSetting.seed, Roads = p.roadAffects && p.roadgen != null });
             }
             return list;
+        }
+
+        /// Worker thread: the place chunks of every generator whose square comes within one chunk of road chunk (i, j)
+        /// and that have a spot in it (the game's RandomPoints: a seeded Random and arithmetic).
+        private static void Scan(PlaceJob job)
+        {
+            var sw = Stopwatch.StartNew();
+            try
+            {
+                double s = _size, x0 = (job.I - 0.5) * s, x1 = (job.I + 0.5) * s, z0 = (job.J - 0.5) * s, z1 = (job.J + 0.5) * s;
+                for (int gi = 0; gi < job.Gens.Count; gi++)
+                {
+                    var g = job.Gens[gi];
+                    double ps = g.ChunkSize;
+                    for (long k = (long)Math.Floor(x0 / ps) - 1; k <= (long)Math.Ceiling(x1 / ps) + 1; k++)
+                        for (long l = (long)Math.Floor(z0 / ps) - 1; l <= (long)Math.Ceiling(z1 / ps) + 1; l++)
+                        {
+                            var centre = new Vector3d(k * ps, 0.0, l * ps);
+                            if (!poiGenScript.RandomPoints(g.MinCount, g.MaxCount, g.MinDist, centre, mainscript.GetChunkID(centre, g.ChunkSize), g.ChunkSize,
+                                    g.Seed, out var points, out var seeds, out int chseed)) continue;
+                            bool inside = false;
+                            foreach (var pt in points) if (pt.x >= x0 && pt.x < x1 && pt.z >= z0 && pt.z < z1) { inside = true; break; }
+                            if (inside) job.Chunks.Add((gi, centre, points, seeds, chseed));
+                        }
+                }
+                double ms = sw.Elapsed.TotalMilliseconds;
+                lock (Lock) { ScanMs += ms; if (ms > MaxScanMs) MaxScanMs = ms; }
+                Scanned.Enqueue(job);
+            }
+            catch (Exception e)
+            {
+                Interlocked.Increment(ref Errors); LastError = "scan " + job.I + "," + job.J + ": " + e.Message;
+                lock (Lock) PlacesWorking.Remove(Key(job.I, job.J));
+            }
+        }
+
+        /// Main thread: one place chunk's candidates, as the game's GenChunk makes them (on a scratch chunk of ours: the
+        /// live generator is never touched), those whose spot is in the job's road chunk.
+        private static void MakeCandidates(PlaceJob job, (int gen, Vector3d centre, List<Vector3d> points, List<int> seeds, int chseed) pc)
+        {
+            var g = job.Gens[pc.gen];
+            double s = _size, x0 = (job.I - 0.5) * s, x1 = (job.I + 0.5) * s, z0 = (job.J - 0.5) * s, z1 = (job.J + 0.5) * s;
+            var t = Stopwatch.StartNew();
+            int biome = g.P.terrainGen != null ? g.P.terrainGen.GetBiomeInt(pc.centre) : 0;
+            double bm = t.Elapsed.TotalMilliseconds; BiomeMs += bm; if (bm > MaxBiomeMs) MaxBiomeMs = bm;
+            t.Restart();
+            var cc = new poiGenScript.chunkClass();
+            cc.SelectTypes(g.P, pc.points, pc.seeds, pc.centre, pc.chseed, biome);
+            if (cc.poiToPlace != null)
+                foreach (var tp in cc.poiToPlace)
+                {
+                    if (!(tp.pos.x >= x0 && tp.pos.x < x1 && tp.pos.z >= z0 && tp.pos.z < z1)) continue;
+                    if (!Names.TryGetValue(tp.tipus, out var name))
+                    {
+                        var prefab = itemdatabase.s.Building(tp.tipus);
+                        Names[tp.tipus] = name = prefab != null ? prefab.name : tp.tipus.ToString(CultureInfo.InvariantCulture);
+                    }
+                    job.Cands.Add(new Cand { X = tp.pos.x, Z = tp.pos.z, Building = tp.tipus, RoadDist = tp.roadDist, Align = g.Roads ? (int)tp.roadType : 0, Name = name });
+                }
+            double sm = t.Elapsed.TotalMilliseconds; SelectMs += sm; if (sm > MaxSelectMs) MaxSelectMs = sm;
+            if (bm + sm > 1.0) StepsOver1++; if (bm + sm > 4.0) StepsOver4++;
         }
 
         /// Worker thread: each candidate to the nearest road of its kind in the 3 x 3 road chunks around (the game's
@@ -461,10 +560,13 @@ namespace TLDRevamp.WorldGen
             return "{\"available\":" + (_available ? "true" : "false") + ",\"world\":" + _world + ",\"side\":" + (_side ? "true" : "false") +
                    ",\"ready\":" + Ready.Count + ",\"pending\":" + pending + ",\"working\":" + working + ",\"topologies\":" + Topologies +
                    ",\"paths\":" + Paths + ",\"evicted\":" + Evicted + ",\"errors\":" + Errors +
-                   ",\"topologyMsMean\":" + (Topologies > 0 ? TopologyMs / Topologies : 0).ToString("F3", ic) + ",\"topologyMsMax\":" + MaxTopologyMs.ToString("F3", ic) +
+                   ",\"dotSteps\":" + DotSteps + ",\"dotMsMean\":" + (DotSteps > 0 ? DotMs / DotSteps : 0).ToString("F3", CultureInfo.InvariantCulture) + ",\"dotMsMax\":" + MaxDotMs.ToString("F3", CultureInfo.InvariantCulture) + ",\"stepsOver1ms\":" + StepsOver1 + ",\"stepsOver4ms\":" + StepsOver4 + ",\"topologyMsMean\":" + (Topologies > 0 ? TopologyMs / Topologies : 0).ToString("F3", ic) + ",\"topologyMsMax\":" + MaxTopologyMs.ToString("F3", ic) +
                    ",\"pathMsMean\":" + (Paths > 0 ? PathMs / Paths : 0).ToString("F3", ic) + ",\"pathMsMax\":" + MaxPathMs.ToString("F3", ic) +
                    ",\"placeChunks\":" + PlaceChunks + ",\"placesReady\":" + PlacesReady.Count + ",\"placeCandidates\":" + PlaceCandidates +
-                   ",\"placesMsMean\":" + (PlaceChunks > 0 ? PlacesMs / PlaceChunks : 0).ToString("F3", ic) + ",\"placesMsMax\":" + MaxPlacesMs.ToString("F3", ic) +
+                   ",\"placeSteps\":" + PlaceChunkSteps + ",\"biomeMsMean\":" + (PlaceChunkSteps > 0 ? BiomeMs / PlaceChunkSteps : 0).ToString("F3", ic) + ",\"biomeMsMax\":" + MaxBiomeMs.ToString("F3", ic) +
+                   ",\"selectMsMean\":" + (PlaceChunkSteps > 0 ? SelectMs / PlaceChunkSteps : 0).ToString("F3", ic) + ",\"selectMsMax\":" + MaxSelectMs.ToString("F3", ic) +
+                   ",\"scanMsMean\":" + (PlaceChunks > 0 ? ScanMs / PlaceChunks : 0).ToString("F3", ic) + ",\"scanMsMax\":" + MaxScanMs.ToString("F3", ic) +
+                   ",\"frameMsMax\":" + MaxFrameMs.ToString("F3", ic) +
                    ",\"lastError\":\"" + LastError.Replace("\\", "/").Replace("\"", "'") + "\"}";
         }
 
