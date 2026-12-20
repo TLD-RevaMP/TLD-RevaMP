@@ -53,6 +53,16 @@ namespace TLDRevamp.Fixes
         /// road is made the same, a frame or more later. false: made at once, as before.
         public static bool WaitForLinks = true;
         public static long LinkWaits;
+        /// A building whose lookup waited for a link asks again after this long (s), not every frame: the game asks for
+        /// every building candidate each frame (RoadsDoneAtPlace), and a waiting one ran its whole lookup again each time.
+        /// 0: every frame. Only when it is asked again changes, never where it stands.
+        public static float RetryS = 0.25f;
+        /// Time (ms) spent preparing buildings' roads (RoadsReady), and lookups answered "still waiting" without a lookup.
+        public static double PrepareMs;
+        public static long RetriesSkipped;
+        private static readonly Dictionary<Vector3d, float> RetryAt = new Dictionary<Vector3d, float>();
+        /// The last budgeted lookup gave up for a link (not for the frame budget).
+        internal static bool LastWaitWasLink;
 
         public static long Lookups, Step1, Step2, Step3, NotFound, Generated, Pruned, ChunksFinished, Unfinished, Resets, Evicted,
             HeldForBudget, Compared, Differ, Errors;
@@ -446,6 +456,7 @@ namespace TLDRevamp.Fixes
                 || r.id1 < 0 || r.id1 >= c1.dots.Count || r.id2 < 0 || r.id2 >= c2.dots.Count) return true;
             if (WorldGen.AddonTerrain.LinkReady(c1.dots[r.id1].pos, c2.dots[r.id2].pos)) return true;
             LinkWaits++;
+            LastWaitWasLink = true;
             return false;
         }
 
@@ -503,8 +514,25 @@ namespace TLDRevamp.Fixes
         private static bool RoadsReady(roadGenScript __instance, Vector3d _gpos, ref bool __result)
         {
             if (_inAddPois == 0 || !Applies(__instance)) return true;
+            float now = Time.realtimeSinceStartup;
+            if (RetryAt.Count > 0 && RetryAt.TryGetValue(_gpos, out float at))
+            {
+                if (now < at) { __result = false; HeldForBudget++; RetriesSkipped++; return false; }
+                RetryAt.Remove(_gpos);
+            }
+            long t0 = Stopwatch.GetTimestamp();
+            LastWaitWasLink = false;
             __result = Budget.Elapsed.TotalMilliseconds < BudgetMs && Prepare(__instance, _gpos);
-            if (!__result) HeldForBudget++;
+            PrepareMs += (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+            if (!__result)
+            {
+                HeldForBudget++;
+                if (LastWaitWasLink && RetryS > 0)
+                {
+                    if (RetryAt.Count > 4096) RetryAt.Clear();
+                    RetryAt[_gpos] = now + RetryS;
+                }
+            }
             return false;
         }
 
