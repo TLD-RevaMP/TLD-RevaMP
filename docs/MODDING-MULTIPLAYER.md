@@ -161,6 +161,37 @@ static class CountKills
 - Both are false outside `Break`, outside a session, and with a RevaMP before API 8. To load with an older RevaMP, read
   them in a method of their own (`MissingMethodException` there means they don't exist yet).
 
+## The road atlas
+
+Any part of the world's road network, worked out from the seed without loading it (API 9): for a far map, road signs,
+a route planner. Roads come in 10 km road chunks; each holds its dots (road ends and junctions) and the road links the
+game keeps there (those between its own dots and those to the chunks above and right):
+
+```csharp
+if (RoadAtlas.Available)
+{
+    RoadAtlas.ChunkAt(x, z, out int i, out int j);
+    var chunk = RoadAtlas.Chunk(i, j);   // null while it is made: ask again later (RoadAtlas.OnChunkReady)
+    if (chunk != null)
+        foreach (var link in chunk.Links)   // link.Kind (Main / Side / SideEmpty), link.Length (m), link.Path (x, z every ~10 m)
+            Draw(link.Coarse);              // the course within 15 m, a few points per km
+}
+```
+
+- **The same for every player:** the links come from the game's own road generator with RevaMP's same-world fixes,
+  run on a copy that places nothing; each course is the game's road builder on flat ground (the game steps 10 m in 3D,
+  so on a slope its points sit a little farther apart along the same line: about 1 mm a metre on a 5 % grade). A link's `From` and `To` are
+  dot ids (`RoadAtlas.NodeId(i, j, dot)`): a junction is the dot several links share.
+- **Cost:** a chunk's links take about a millisecond of the main thread (in RevaMP's per-frame budget, nearest chunks
+  first), their courses a few milliseconds on a worker thread. The objects never change once handed out, so a mod can
+  read them on its own worker; it should, for anything that walks many chunks.
+- **Kept:** up to `MaxChunks` (240) chunks, the farthest from the player dropped first and made again when asked.
+  `World` changes when the world does; a chunk is only good for the world it came from.
+- **Not available** (`Available` false): old 2023 terrain, image maps, and without RevaMP. A terrain that lays its
+  own road courses (Biomes' hairpins on its main road) gets the game's course here.
+- To load with a RevaMP before API 9, touch `RoadAtlas` only in a method of its own (`TypeLoadException` there means
+  it doesn't exist yet).
+
 ## 1. Why this is needed
 
 TLD Revamp shares the game's own things: cars, items, parts, building contents, doors and switches, the radio,

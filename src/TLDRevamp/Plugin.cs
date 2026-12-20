@@ -168,6 +168,7 @@ namespace TLDRevamp
             Updater.UpdateCheck.Awake(Config);   // RevaMP updates: off unless [Updates] Enabled (docs/plans/AUTO-UPDATE-PLAN.md)
             Net.ModObjects.Install();   // the multiplayer API other mods reference (TLDRevamp.Multiplayer.dll)
             Replay.ReplayMods.Install();   // and its replay channels (API 4)
+            WorldGen.RoadAtlasService.Install();   // the road atlas (API 9)
             Fixes.UnfreezeOnGround.BuildingComingAt = Fixes.PendingBuildings.At;   // the ground hold asks whether a building is still to come
             Fixes.UnfreezeOnGround.IsCopy = Net.Entities.IsPresentationCopy;   // and whether a frozen item under it is another player's copy
             Fixes.UnfreezeOnGround.PlacingQueuedSince = () => Fixes.FarItemLookup.PendingCount > 0 ? Fixes.FarItemLookup.PendingSince : -1f;   // and whether saved items are still being placed
@@ -356,6 +357,7 @@ namespace TLDRevamp
             if (Plugin.KeyDown(Plugin.KeyCinematic) && Cinematic.CinematicCamera.KeyAllowed()) Cinematic.CinematicCamera.Toggle();
             } catch (Exception e) { Fault(1, "replay/camera", e); }
             try { Fixes.TerrainHorizon.Tick(); Fixes.OpenXrBridge.Tick(); Fixes.VrContractBridge.Tick(); } catch (Exception e) { Fault(2, "terrain/vr/labs", e); }
+            try { WorldGen.RoadAtlasService.Tick(); } catch (Exception e) { Fault(16, "road atlas", e); }
             try { Net.Mp.Tick(); } catch (Exception e) { Fault(3, "multiplayer", e); }
             try { Net.PlayerSave.Tick(); Net.Tpa.Tick(); Net.CarTuneSave.Tick(); Net.Hardcore.Tick(); } catch (Exception e) { Fault(4, "player save/tpa/hardcore", e); }
             try { Net.Voice.Tick(); Net.Chat.Tick(); } catch (Exception e) { Fault(5, "voice/chat", e); }
@@ -377,7 +379,7 @@ namespace TLDRevamp
             if (Plugin.KeyDown(Plugin.KeyMpScreen)) Net.MpScreen.Toggle();   // the multiplayer screen (also the game's own Multiplayer button)
         }
 
-        private static readonly float[] _faultLogAt = new float[16];
+        private static readonly float[] _faultLogAt = new float[17];
         public static long Faults;
         /// A block of Update/FixedUpdate threw: logged at most every 10 s per block, the rest of the frame goes on.
         private static void Fault(int slot, string what, Exception e)

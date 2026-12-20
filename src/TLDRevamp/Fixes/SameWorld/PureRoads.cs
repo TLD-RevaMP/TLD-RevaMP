@@ -223,6 +223,18 @@ namespace TLDRevamp.Fixes
             }
         }
 
+        /// The road atlas (WorldGen.RoadAtlasService): road chunk `chunk` finished in this generator's shadow (its dots, the
+        /// 3x3 around it, its own roads and its links up and right, by the game's code and every fix on it, nothing
+        /// generated or placed), on the main thread. The shadow, to read right away (its far chunks are dropped again
+        /// by Evict), or null when it can't stand for this generator.
+        internal static roadGenScript FinishedShadow(roadGenScript real, Vector3d chunk)
+        {
+            if (!ShadowUsable(real)) return null;
+            var s = Get(real);
+            Finish(s, new List<Vector3d> { chunk });
+            return s.G;
+        }
+
         // ------------------------------------------------------------------ the lookup
 
         private struct Cand { public roadGenScript.roadClass R; public int Index; public double Lb; }
