@@ -196,6 +196,16 @@ tools/modsync_twoplayer.py --no-build               # any mplib script: the same
 open their own ssh connections (`mp2.py`, `crashleave.py`, `videoprobe.py`, `doctor.py`, ...) still need a real second machine.
 `tools/steam2smoke.py` is the shortest proof the whole setup works (it needs none of the above).
 
+**Single-player tests with no Steam at all (`tools/nosteamsmoke.py`).** When the machine's Steam accounts are in use elsewhere
+(somebody plays on them), a test that only needs a world must not wake any account. The game starts and loads a world
+without a Steam client (Steamworks stays "not initialized"; RevaMP and the bridge work, `net me` fails with that message), so
+run it in a third namespace like the second client's (`steamns.sh hold`, its own `TLD_STEAMNS_PORTS`, e.g. 27210-27219, and
+`TLD_STEAMNS_HOME` a Steam folder with **no login files**: no `loginusers.vdf`, `config.vdf`, `ssfn*`, `steam.token`) but
+with NO Steam client service in it: nothing in there can reach or sign in an account. Then
+`TLD_STEAM_NS_BY_SLR=1 tools/nosteamsmoke.py --dir GAME --compat PREFIX --port 27210 --ns '$XDG_RUNTIME_DIR/tld-steam0'`
+loads a world and checks the errors, and any single-player script runs the same way with `TLD_STEAM_NS` / `TLD_STEAM_NS_BY_SLR`.
+It tests nothing that needs Steam (joins, invites, Steam IDs). Use a game copy and prefix of their own.
+
 ## Running many tests
 
 ```sh
