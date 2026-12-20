@@ -996,6 +996,12 @@ class CompositionTests(unittest.TestCase):
             self.assertEqual(target.steam_namespace(run, 28101), (run, 4711))
             with self.assertRaisesRegex(RuntimeError, 'forwards'):
                 target.steam_namespace(run, 28111)
+            # ranges and single ports, comma separated (the client's default is 27200-27209,27220-27239)
+            (run/'ports').write_text('28100-28109,28120-28139,28150\n')
+            self.assertEqual(target.steam_namespace(run, 28125), (run, 4711))
+            self.assertEqual(target.steam_namespace(run, 28150), (run, 4711))
+            with self.assertRaisesRegex(RuntimeError, 'forwards'):
+                target.steam_namespace(run, 28115)
 
     def test_second_steam_client_port_is_checked_in_its_namespace(self):
         with patch.object(target, 'steam_namespace', return_value=(pathlib.Path('/r'), 4711)), \

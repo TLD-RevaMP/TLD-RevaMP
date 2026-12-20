@@ -75,8 +75,11 @@ def steam_namespace(run, port=None):
         raise RuntimeError(f'the second Steam client is not running (its namespace {path} is down): start its service') from None
     if port is not None:
         try:
-            low, _, high = (path / 'ports').read_text().strip().partition('-')
-            ok = int(low) <= port <= int(high or low)
+            # "27200-27209,27220-27239": ranges and single ports, comma separated
+            ok = False
+            for part in (path / 'ports').read_text().strip().split(','):
+                low, _, high = part.strip().partition('-')
+                ok = ok or int(low) <= port <= int(high or low)
         except (OSError, ValueError):
             ok = False
         if not ok:

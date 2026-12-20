@@ -128,7 +128,7 @@ lives in a network, `/dev/shm` and mount namespace of its own that [`steamns.sh`
 - A game reaches its client on 127.0.0.1:57343 and in `/dev/shm/u<uid>-ValveIPCSharedObj-Steam`: one client per
   network namespace and user id. The namespace has its own loopback, its own `/dev/shm`, user-mode networking to the
   internet (pasta; DNS through the host's resolver) and forwards in only the bridge ports `TLD_STEAMNS_PORTS` (default
-  27200-27209: the bridge of a game in it must be one of these).
+  27200-27209,27220-27239, ranges and single ports separated by commas: the bridge of a game in it must be one of these).
 - The mount namespace shows the second client's own folders (`TLD_STEAMNS_HOME`: its `.local/share/Steam` and `.steam`,
   a reflink copy of the first client's files without its login, but with copies of its `compatibilitytools.d` and
   `steamapps/common/{SteamLinuxRuntime_4,Steamworks Shared}`) at the usual paths. Every tool path is the same for both
@@ -147,7 +147,7 @@ bridge listener there. So client 1 = unset, client 2 = the variable. `net me` on
 ```ini
 # ~/.config/systemd/user/tld-steam2-ns.service: the namespace (pasta runs in the foreground, its holder process stays)
 [Service]
-Environment=TLD_STEAMNS_PORTS=27200-27209 TLD_STEAMNS_HOME=%h/steam2
+Environment=TLD_STEAMNS_PORTS=27200-27209,27220-27239 TLD_STEAMNS_HOME=%h/steam2
 ExecStart=/bin/sh /path/to/steamns.sh hold %t/tld-steam2
 ExecStartPost=/bin/sh /path/to/steamns.sh wait %t/tld-steam2
 Restart=on-failure

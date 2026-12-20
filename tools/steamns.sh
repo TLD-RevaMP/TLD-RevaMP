@@ -11,7 +11,7 @@
 #   network  A game reaches its Steam client on 127.0.0.1:57343 (fixed in Steam's client library); one Steam per
 #            network namespace can hold that port. pasta gives the namespace user-mode networking: out to the internet
 #            (Steam's servers, its relays) and DNS through the host's resolver (198.51.100.1 inside); in, only the bridge
-#            ports (TLD_STEAMNS_PORTS, default 27200-27209) from the host's 127.0.0.1 to the namespace's 127.0.0.1.
+#            ports (TLD_STEAMNS_PORTS, default 27200-27209,27220-27239) from the host's 127.0.0.1 to the namespace's 127.0.0.1.
 #   /dev/shm Steam names its shared memory by user id (u<uid>-ValveIPCSharedObj-Steam): two clients of one user would
 #            share it. The namespace has a /dev/shm of its own.
 #   Steam's folders
@@ -50,7 +50,7 @@ hold)
     mkdir -p "$run"; chmod 700 "$run"
     rm -f "$run/ns.pid" "$run/userns.pid"
     # the bridge ports forwarded in (the test guard refuses a game whose port is outside)
-    echo "${TLD_STEAMNS_PORTS:-27200-27209}" > "$run/ports"
+    echo "${TLD_STEAMNS_PORTS:-27200-27209,27220-27239}" > "$run/ports"
     printf '# DNS inside the Steam namespace: pasta forwards 198.51.100.1:53 to the host resolver\nnameserver 198.51.100.1\noptions edns0\n' > "$run/resolv.conf"
     # where /etc/resolv.conf really is: systemd-resolved's folder gets an own copy (a bind of the single file breaks
     # when resolved replaces it); otherwise the file itself
@@ -66,7 +66,7 @@ hold)
     fi
     exec pasta --foreground --quiet -4 --no-pidns --config-net -a 198.51.100.2/24 -g 198.51.100.1 \
         --map-host-loopback 198.51.100.1 --dns-forward 198.51.100.1 \
-        -t "127.0.0.1/${TLD_STEAMNS_PORTS:-27200-27209}" --host-lo-to-ns-lo -u none -T none -U none -- \
+        -t "127.0.0.1/${TLD_STEAMNS_PORTS:-27200-27209,27220-27239}" --host-lo-to-ns-lo -u none -T none -U none -- \
         bwrap "$@" -- \
         /bin/sh -c 'read -r p x < /proc/self/stat; echo "$PPID" > "$1/userns.pid"; echo "$p" > "$1/ns.pid"; exec sleep infinity' holder "$run"
     ;;

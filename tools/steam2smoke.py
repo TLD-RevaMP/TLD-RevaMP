@@ -10,7 +10,7 @@ user"); both games are plain local copies, no second machine and no ssh.
 A  both games are signed in to different Steam IDs and online
 B  the host (A) is in a world and the joiner (B) joined it by the host's Steam ID
 C  the joiner is in the host's world, the host lists it, and neither game logged an error
-The second copy's bridge port must be one its namespace forwards in (27200-27209 by default). --keep leaves both games
+The second copy's bridge port must be one its namespace forwards in (27200-27209 and 27220-27239 by default). --keep leaves both games
 running (quit them with the same arguments and --quit)."""
 import os, sys, time, pathlib
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
