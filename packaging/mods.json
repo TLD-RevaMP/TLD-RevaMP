@@ -424,7 +424,7 @@
       "id": "tldrevamp.roadend",
       "name": "Road End",
       "author": "Normal99",
-      "description": "Picked on the new-game screen: the main road ends after 5000 km of it, at the game's roadside grave, with a note. The land and side roads go on.",
+      "description": "Ends the main road after 5,000 km. The land and side roads go on.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadEnd",
       "versions": [
         {
