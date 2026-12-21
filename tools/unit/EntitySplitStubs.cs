@@ -132,6 +132,7 @@ namespace TLDRevamp
 
 namespace TLDRevamp.Fixes
 {
+    internal static class JoinedBodies { internal static void Invalidate() { } }
     internal static class SmoothMotion
     {
         public static bool Enabled = true;
