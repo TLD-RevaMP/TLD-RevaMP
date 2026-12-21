@@ -14,6 +14,9 @@ if [ -z "${DOTNET:-}" ]; then
   [ -n "${DOTNET:-}" ] || { echo "no .NET SDK 10 found (set DOTNET=/path/to/dotnet)"; exit 2; }
 fi
 export DOTNET
+# the test programs are built for .NET 10; a machine with only a newer runtime runs them on that (12-21: every one refused
+# to start after a system update to .NET 11). GitHub's CI has 10 itself.
+"$DOTNET" --list-runtimes 2>/dev/null | grep -q '^Microsoft.NETCore.App 10\.' || export DOTNET_ROLL_FORWARD=Major
 PY=${PYTHON:-python3}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 failed=(); passed=0
