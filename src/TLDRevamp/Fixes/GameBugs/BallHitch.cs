@@ -34,7 +34,7 @@ namespace TLDRevamp.Fixes
         public static float MassScale = 1f, ConnectedMassScale = 1f;
         public static int SolverIterations = 40;           // a hitched trailer's and its car's solver iterations while hitched (0: as they are; the game uses 20)
         public static float CorrectGap = 0.03f;           // m: past this the trailer (and what is welded to it) is put back on the ball
-        public static long Corrections;            // >0: the trailer's and car's solver iterations while hitched (0: as they are)
+        public static long Corrections, RiderBodiesMoved;   // snap-backs put right, and carried bodies moved with the trailer
         public static long Made, Skipped;
         public static string Last = "";
 
@@ -115,13 +115,16 @@ namespace TLDRevamp.Fixes
             private int _trIt, _trVel, _carIt, _carVel;
             private ConfigurableJointMotion _gx, _gy, _gz;
             private bool _loosened;
-            public float MaxGap, MaxDrawnGap, MaxForce, MaxTorque, Gap;
-            public int Steps;
+            public float MaxGap, MaxDrawnGap, MaxForce, MaxTorque, Gap, LastShift;
+            public int Steps, LastRiders;
+            public long RidersMoved;
+            public string LastRider = "";
 
             public void Begin(attachablescript at, ConfigurableJoint j, attachgripscript grip)
             {
                 Restore();
                 _at = at; _j = j; MaxGap = MaxDrawnGap = MaxForce = MaxTorque = 0f; Steps = 0;
+                LastRiders = 0; RidersMoved = 0; LastShift = 0f; LastRider = "";
                 _gripJ = grip != null ? grip.J as ConfigurableJoint : null;
                 if (_gripJ != null)
                 {
@@ -187,8 +190,9 @@ namespace TLDRevamp.Fixes
             }
 
             /// A violent moment (a crash, a hard landing) can stretch the joint past what the solver closes in a step (the
-            /// joint's own projection doesn't act on this joint group): the trailer, and every body welded to it (a car tied on
-            /// the bed), moved back so the coupler is on the ball, and their speed away from the ball taken out.
+            /// joint's own projection doesn't act on this joint group): the trailer, every body welded to it and every
+            /// body carried on its deck (a loaded car and its attached parts), moved back together so the coupler is on
+            /// the ball and nothing on the deck is left behind, and their speed away from the ball taken out.
             private void Correct(Rigidbody own, Rigidbody car)
             {
                 Vector3 ball = car.position + car.rotation * Vector3.Scale(_j.connectedAnchor, car.transform.lossyScale);
@@ -198,21 +202,42 @@ namespace TLDRevamp.Fixes
                 Vector3 shift = err * (1f - 0.005f / d);
                 Vector3 dir = err / d;
                 float away = Vector3.Dot(own.GetPointVelocity(coupler) - car.GetPointVelocity(ball), -dir);   // > 0: opening
-                _group.Clear(); _group.Add(own);
+                _group.Clear(); _seen.Clear(); _group.Add(own); _seen.Add(own);
                 foreach (var fj in FindObjectsOfType<FixedJoint>())
                 {
+                    if (fj == null) continue;
                     var b = fj.GetComponent<Rigidbody>();
-                    if (fj.connectedBody == own && b != null && !b.isKinematic && !_group.Contains(b)) _group.Add(b);
+                    if (fj.connectedBody == own && b != null && !b.isKinematic && _seen.Add(b)) _group.Add(b);
                 }
+                _riderNames.Clear();
+                BallHitchRiders.Gather(own, car, _group, _seen, _riderNames, out int riders);
                 foreach (var b in _group)
                 {
                     b.position += shift; b.transform.position = b.position;
                     if (away > 0f) b.velocity += dir * away;
                 }
+                LastRiders = riders;
+                LastShift = shift.magnitude;
+                if (riders > 0)
+                {
+                    RidersMoved += riders;
+                    RiderBodiesMoved += riders;
+                    LastRider = FormatRiders(_riderNames);
+                }
                 Corrections++;
             }
 
+            private static string FormatRiders(System.Collections.Generic.List<string> names)
+            {
+                if (names == null || names.Count == 0) return "";
+                int n = Mathf.Min(names.Count, 6);
+                string s = string.Join(",", names.GetRange(0, n));
+                return names.Count > n ? s + ",+" + (names.Count - n) : s;
+            }
+
             private readonly System.Collections.Generic.List<Rigidbody> _group = new System.Collections.Generic.List<Rigidbody>();
+            private readonly System.Collections.Generic.HashSet<Rigidbody> _seen = new System.Collections.Generic.HashSet<Rigidbody>();
+            private readonly System.Collections.Generic.List<string> _riderNames = new System.Collections.Generic.List<string>();
 
             private void Restore()
             {
@@ -239,9 +264,10 @@ namespace TLDRevamp.Fixes
                 if (d < bd) { bd = d; best = m; }
             }
             var ic = System.Globalization.CultureInfo.InvariantCulture;
-            return "{\"made\":" + Made + ",\"skipped\":" + Skipped + ",\"corrections\":" + Corrections + ",\"last\":" + Json.Str(Last) +
+            return "{\"made\":" + Made + ",\"skipped\":" + Skipped + ",\"corrections\":" + Corrections + ",\"ridersMoved\":" + RiderBodiesMoved + ",\"last\":" + Json.Str(Last) +
                    (best == null ? "" : ",\"trailer\":" + Json.Str(best.name) + ",\"active\":" + (best.enabled ? "true" : "false") + ",\"gap\":" + best.Gap.ToString("F4", ic) +
-                    ",\"maxGap\":" + best.MaxGap.ToString("F4", ic) + ",\"maxDrawnGap\":" + best.MaxDrawnGap.ToString("F4", ic) + ",\"maxForce\":" + best.MaxForce.ToString("F0", ic) + ",\"maxTorque\":" + best.MaxTorque.ToString("F0", ic) + ",\"steps\":" + best.Steps) + "}";
+                    ",\"maxGap\":" + best.MaxGap.ToString("F4", ic) + ",\"maxDrawnGap\":" + best.MaxDrawnGap.ToString("F4", ic) + ",\"maxForce\":" + best.MaxForce.ToString("F0", ic) + ",\"maxTorque\":" + best.MaxTorque.ToString("F0", ic) + ",\"steps\":" + best.Steps +
+                    ",\"riders\":" + best.LastRiders + ",\"trailerRidersMoved\":" + best.RidersMoved + ",\"lastRider\":" + Json.Str(best.LastRider) + ",\"lastShift\":" + best.LastShift.ToString("F4", ic)) + "}";
         }
     }
 }
