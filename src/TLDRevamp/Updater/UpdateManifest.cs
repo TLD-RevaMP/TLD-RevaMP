@@ -117,7 +117,7 @@ namespace TLDRevamp.Updater
         /// tools/fixrelease.py refuses a release while this list is empty; UpdaterTest checks every entry is a valid key.
         internal static readonly string[][] Maintainers =
         {
-            // new[] { "Normal99 (release)",  "<64 hex digits>" },
+            new[] { "Normal99 (release)", "da300767ad096e1826eab0783cbf84cdc82abe848d31695df0301f0ee9529d11" },
             // new[] { "YujiroX2 (release)",  "<64 hex digits>" },
             // new[] { "Normal99 (recovery, kept offline)", "<64 hex digits>" },
         };
