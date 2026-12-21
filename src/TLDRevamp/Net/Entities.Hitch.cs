@@ -259,6 +259,7 @@ namespace TLDRevamp.Net
             if (at == null || at.J == null) return;
             // Destroy is deferred until the end of the frame; the old constraint must be gone before roles change.
             Object.DestroyImmediate(at.J); at.J = null;
+            Fixes.JoinedBodies.Invalidate();
         }
 
         internal static IEnumerable<Rigidbody> HitchBodies(Entities.Ent tr)

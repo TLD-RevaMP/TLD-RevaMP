@@ -1,4 +1,3 @@
-using System.Collections.Generic;
 using UnityEngine;
 
 namespace TLDRevamp.Fixes
@@ -12,34 +11,26 @@ namespace TLDRevamp.Fixes
     /// gently. Collisions themselves are untouched (contacts, not depenetration). Only ever lowers the value, so LoadFreeze's
     /// settle (lower still, then its own restore) keeps working; this lowers it again at its next pass. A copy (a kinematic
     /// car) gets it too, so taking a car over meets it already capped. A/B: Enabled false = the game's value.
+    /// The cars come from the game's own list (carscript.Start adds, OnDestroy removes): a scene-wide FindObjectsOfType
+    /// every second cost 14-15 ms once a second in a fresh world (PlayerLoopProfiler, FixedUpdate phase).
     public static class CarDepenetration
     {
         public static bool Enabled = true;
         public static float CapMs = 2f;
-        public static float ScanEveryS = 1f;
         public static long Capped;
-        private static float _scanAt = -1f;
-        private static readonly List<Rigidbody> _cars = new List<Rigidbody>();
 
-        /// Runner.FixedUpdate: a scan for cars every ScanEveryS, and their value held down every physics step.
+        /// Runner.FixedUpdate: every car body's value held down every physics step.
         internal static void FixedTick()
         {
-            if (!Enabled) return;
-            float now = Time.realtimeSinceStartup;
-            if (now - _scanAt >= ScanEveryS || now < _scanAt)
+            if (!Enabled || mainscript.s == null) return;
+            var cars = mainscript.s.Cars;
+            if (cars == null) return;
+            for (int i = 0; i < cars.Count; i++)
             {
-                _scanAt = now;
-                _cars.Clear();
-                foreach (var car in Object.FindObjectsOfType<carscript>())
-                {
-                    var rb = car != null ? car.RB : null;
-                    if (rb == null) rb = car != null ? car.GetComponent<Rigidbody>() : null;
-                    if (rb != null) _cars.Add(rb);
-                }
-            }
-            for (int i = 0; i < _cars.Count; i++)
-            {
-                var rb = _cars[i];
+                var car = cars[i];
+                if (car == null) continue;
+                var rb = car.RB;
+                if (rb == null) rb = car.GetComponent<Rigidbody>();
                 if (rb == null || !(rb.maxDepenetrationVelocity > CapMs)) continue;
                 rb.maxDepenetrationVelocity = CapMs;
                 Capped++;

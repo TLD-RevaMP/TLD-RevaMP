@@ -46,6 +46,7 @@ namespace TLDRevamp.Fixes
             {
                 _next = Time.time + 0.2f;
                 if (_carrier == null) _carrier = Mount != null ? Mount.GetComponentInParent<Rigidbody>() : null;
+                bool changed = false;
                 _drop.Clear();
                 foreach (var kv in _tied)
                     if (kv.Key == null || kv.Value == null || !Holds(kv.Key)) _drop.Add(kv.Key);
@@ -53,7 +54,9 @@ namespace TLDRevamp.Fixes
                 {
                     if (_tied.TryGetValue(car, out var j) && j != null) Destroy(j);
                     _tied.Remove(car);
+                    changed = true;
                 }
+                if (changed) JoinedBodies.Invalidate();
                 if (Mount == null || _carrier == null) return;
                 foreach (var car in Mount.storedcars)
                 {
@@ -63,6 +66,7 @@ namespace TLDRevamp.Fixes
                     j.enableCollision = true;      // the car still rests on the bed's colliders
                     _tied[car] = j;
                     Tied++;
+                    JoinedBodies.Invalidate();
                 }
             }
 
@@ -75,8 +79,10 @@ namespace TLDRevamp.Fixes
 
             private void OnDisable()
             {
+                bool had = _tied.Count > 0;
                 foreach (var j in _tied.Values) if (j != null) Destroy(j);
                 _tied.Clear();
+                if (had) JoinedBodies.Invalidate();
             }
         }
     }

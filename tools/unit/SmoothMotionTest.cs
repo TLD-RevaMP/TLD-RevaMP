@@ -175,6 +175,7 @@ namespace TLDRevamp.Fixes
     {
         internal static readonly List<UnityEngine.Rigidbody> Bodies = new List<UnityEngine.Rigidbody>();
         internal static UnityEngine.Rigidbody AskedFor;
+        internal static long Scans; internal static int LastBodies; internal static double LastWalkMs, MaxWalkMs, TotalWalkMs;
         internal static List<UnityEngine.Rigidbody> Of(UnityEngine.Rigidbody car) { AskedFor = car; return Bodies; }
     }
 }

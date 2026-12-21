@@ -29,7 +29,7 @@ namespace TLDRevamp
         private static int _steps;
         private static double _last;
         private static Vector3d _origin;
-        private const int Cols = 45;
+        private const int Cols = 46;
 
         internal static string Command(string arg)
         {
@@ -158,6 +158,7 @@ namespace TLDRevamp
                 r[41] = rb != null ? rb.velocity.magnitude : float.NaN;
                 foreach (var kv in Net.RemotePlayers.ShownBodies()) { if (kv.Value != null) { Put(r, 42, t.InverseTransformPoint(kv.Value.position)); break; } }
             }
+            r[45] = Fixes.JoinedBodies.LastScanFrame == Time.frameCount ? 1f : 0f;   // a JoinedBodies rescan ran this frame
             _rows.Add(r);
         }
 

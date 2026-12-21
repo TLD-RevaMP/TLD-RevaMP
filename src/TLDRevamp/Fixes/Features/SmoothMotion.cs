@@ -149,6 +149,10 @@ namespace TLDRevamp.Fixes
             ",\"player\":" + (_player != null ? "\"" + _player.interpolation + "\"" : "null") +
             ",\"car\":" + (_car != null ? "\"" + _car.name + " " + _car.interpolation + "\"" : "null") +
             ",\"held\":" + (_held != null ? "\"" + _held.name + " " + _held.interpolation + "\"" : "null") + ",\"heldFrames\":" + HeldFrames +
-            ",\"joined\":" + _joined.Count + ",\"joinedFrames\":" + JoinedFrames + "}";
+            ",\"joined\":" + _joined.Count + ",\"joinedFrames\":" + JoinedFrames +
+            ",\"joinedScans\":" + JoinedBodies.Scans + ",\"joinedBodies\":" + JoinedBodies.LastBodies +
+            ",\"joinedLastWalkMs\":" + JoinedBodies.LastWalkMs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) +
+            ",\"joinedMaxWalkMs\":" + JoinedBodies.MaxWalkMs.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) +
+            ",\"joinedTotalWalkMs\":" + JoinedBodies.TotalWalkMs.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "}";
     }
 }
