@@ -57,14 +57,14 @@ join-error-messages and mp-motion-bugs sessions, outside this table.
 - [x] **done**: "Check for updates at start" is on by default (it only asks). Smooth motion is off by default.
 - [ ] **open**: keys. Volkan and Yujiro each run `tools/updatekey.py create`, Volkan also the recovery key; their public
       keys go into `UpdateKeys.Maintainers` (docs/RELEASE-KEYS.md).
-- [ ] **open**: version bump to 0.70.0, in one commit:
+- [x] **done**: version bump to 0.70.0, in one commit:
       `BaseVersion` (src/TLDRevamp/Plugin.cs), the placeholder in .github/ISSUE_TEMPLATE/bug_report.yml, the table in
       docs/NEXUS.md, and docs/PROTOCOL.md: "Released in v0.70.0." under 65 and "v0.70.0 carries 65" in the carries
       sentence.
 - [ ] **open**: release notes for players (draft below).
 - [ ] **open**: the player guide "Keeping RevaMP's Unity version after the Godot release" (the godot-plan session writes it;
       TLD's Godot version comes out 2026-12-25). Link it prominently in the release notes (first line, below) and in the
-      README. Placeholder until its doc lands on dev: `<GUIDE LINK>`; the gate must not pass with it still in the notes.
+      README. Placeholder until its doc lands on dev: `docs/KEEP-UNITY.md` (it is on dev now); the gate must not pass with it still in the notes.
 - [ ] **open**: the installers (installer/) are pinned to 0.69.5 and not attached to releases; leave them or re-pin
       (`tools/pin-installer.sh` after the zip exists).
 
