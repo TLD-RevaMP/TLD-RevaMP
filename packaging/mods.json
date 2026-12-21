@@ -11,11 +11,11 @@
       "versions": [
         {
           "version": "0.5.0",
-          "revamp": "0.69.5",
+          "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.0/HeadUnit-0.5.0.zip",
           "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
-          "sha256": "c9679e9af3341d0314e9a12e818c93fd385273ad8bbccad23960f444a34a988e",
-          "size": 88740
+          "sha256": "3492c01f68669c175815af6786686dc36e29933f6a726aa67c7ccbef6ddc753c",
+          "size": 88741
         },
         {
           "version": "0.4.0",
@@ -71,6 +71,14 @@
       "description": "A car trailer for hauling vehicles.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarTrailer",
       "versions": [
+        {
+          "version": "0.2.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.2.0/CarTrailer-0.2.0.zip",
+          "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
+          "sha256": "a7d2bcfcadf8e339dc1b6fcae8ca20f3be201ea560f8d382e81d6a35de34e379",
+          "size": 55261
+        },
         {
           "version": "0.1.3",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.1.3/CarTrailer-0.1.3.zip",
@@ -622,8 +630,8 @@
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/homebrewradio-v0.1.0/HomebrewRadio-0.1.0.zip",
           "file": "BepInEx/plugins/HomebrewRadio/HomebrewRadio.dll",
-          "sha256": "86593c1f4ca204a1045d22b18264a7a149489ac28355c0d8f9df81bb1f8d64ab",
-          "size": 110162
+          "sha256": "58f1eca396d2757a749f952f2cc79a3c173fbb18955a2916c5e69211b2c520c4",
+          "size": 118005
         }
       ],
       "icon": "tldrevamp.homebrewradio/icon.png",
@@ -659,6 +667,52 @@
           "sha256": "ba5fcc262714aeab469e6fb954d45cf71ebefa06890577ddefe71fc303e2a744",
           "size": 78942,
           "caption": "Each station's band, frequency, order and volume in the mod's settings"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.roadsigns",
+      "name": "Road Signs",
+      "author": "Normal99",
+      "description": "Signs where side roads leave the main road: route number, length, shortcut or detour, and the places along it. Boards at junctions out on the side roads show the way back to Route 1.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadSigns",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadsigns-v0.2.0/RoadSigns-0.2.0.zip",
+          "file": "BepInEx/plugins/RoadSigns/RoadSigns.dll",
+          "sha256": "a22d29cf7ed059b9851a0417fe3a229ec26f44c1939e517597c214aec67c7b3c",
+          "size": 47010
+        }
+      ],
+      "icon": "tldrevamp.roadsigns/icon.png",
+      "iconSha256": "a02b3dce9a1371d16a27a2961d779442bc6c6477d3551c85054238614161cc14",
+      "iconSize": 6156,
+      "screenshots": [
+        {
+          "url": "tldrevamp.roadsigns/1.jpg",
+          "sha256": "bb8fd35c9ecede5d302f4ff7c87ecf58c0d7688309c2d75a606287862eb65346",
+          "size": 92789,
+          "caption": "A shortcut back to the main road: its length and what it saves"
+        },
+        {
+          "url": "tldrevamp.roadsigns/2.jpg",
+          "sha256": "d6c3ff8e06761a7748fe1665afacfbec0a9903b6a0982ab4d69adbf96711c836",
+          "size": 97145,
+          "caption": "At a junction out on the side roads: the way back to Route 1"
+        },
+        {
+          "url": "tldrevamp.roadsigns/3.jpg",
+          "sha256": "39e735a9d62e3d2bf3a3b5da2b72f48075d654f1e4740b58150744ccf18f9ace",
+          "size": 99911,
+          "caption": "What lies along the road, and where it ends"
+        },
+        {
+          "url": "tldrevamp.roadsigns/4.jpg",
+          "sha256": "27572bfae28751f958960b208b380f415beb03f09fac4133ff893525ee57a7a0",
+          "size": 110945,
+          "caption": "The same route numbers on the Head Unit's map"
         }
       ]
     }
