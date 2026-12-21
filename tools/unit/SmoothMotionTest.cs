@@ -18,6 +18,11 @@ static class SmoothMotionTest
         mainscript.s = new mainscript { player = pl };
         var wheel = new pickupable { RB = new Rigidbody { name = "wheel" } };
 
+        Check(!SmoothMotion.Enabled, "off until the player switches it on");
+        SmoothMotion.Tick();
+        Check(pl.RB.interpolation == RigidbodyInterpolation.None, "off: our body is drawn as in the original");
+        SmoothMotion.Enabled = true;
+
         SmoothMotion.Tick();
         Check(pl.RB.interpolation == RigidbodyInterpolation.Interpolate, "on foot: our body is interpolated");
 

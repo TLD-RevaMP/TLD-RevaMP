@@ -212,7 +212,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.SleepingWheelSkip.Enabled", Kind.Config, "false: resting wheels run their visual updates every frame."),
             ("TLDRevamp.Fixes.SmoothMotion.HeldFollowsView", Kind.Test, "false: an item you drag is drawn at its physics steps while your view is drawn between them: it jitters in your hand as you walk (before 2026-12-19)."),
             ("TLDRevamp.Fixes.SmoothMotion.JoinedFollowsView", Kind.Test, "false: what hangs on the car you sit in by a joint (a hitched trailer) is drawn at its physics steps while the car is drawn between them: it jitters behind the car (before 2026-12-20)."),
-            ("TLDRevamp.Fixes.SmoothMotion.Enabled", Kind.Config, "false: your body and your car are drawn only on physics steps, as in the original (Settings → Revamp → Smooth motion)."),
+            ("TLDRevamp.Fixes.SmoothMotion.Enabled", Kind.Config, "true: your body and your car are drawn between physics steps; off by default, as in the original (Settings → Revamp → Smooth motion)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RefreshFrames", Kind.OptIn, "Other values tune refresh frames for SleepingWheelSkip."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RestSpeed", Kind.OptIn, "Other values tune SleepingWheelSkip.RestSpeed (m/s)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RestSpin", Kind.OptIn, "Other values tune SleepingWheelSkip.RestSpin (rad/s)."),

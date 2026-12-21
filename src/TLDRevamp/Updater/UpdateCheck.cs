@@ -15,8 +15,8 @@ namespace TLDRevamp.Updater
     /// The updater's in-game half (docs/plans/AUTO-UPDATE-PLAN.md): read the signed manifest once per start, and when it
     /// names a newer RevaMP, ask the player on the main menu: Update, Later or Skip this version. Nothing is downloaded
     /// before Update; then the release zip is checked against the manifest and RevaMP's own files are staged for the
-    /// preloader (UpdaterPatcher), which puts them in place at the next start. Off by default ([Updates] Enabled): it
-    /// stays off for players until the first updater release.
+    /// preloader (UpdaterPatcher), which puts them in place at the next start. On by default ([Updates] Enabled):
+    /// it only asks, and a player can switch it off in Settings > Revamp > Updates.
     internal static class UpdateCheck
     {
         internal const string DefaultUrl = "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/update.json";
@@ -44,9 +44,9 @@ namespace TLDRevamp.Updater
 
         internal static void Awake(ConfigFile cfg)
         {
-            Enabled = cfg.Bind("Updates", "Enabled", false,
-                "Check for RevaMP updates once the main menu shows, and ask before installing one (off until the first release with " +
-                "the updater). Check for an update now in Settings > Revamp > Updates works either way.");
+            Enabled = cfg.Bind("Updates", "Enabled", true,
+                "Check for RevaMP updates once the main menu shows, and ask before installing one. " +
+                "Check for an update now in Settings > Revamp > Updates works either way.");
             Url = cfg.Bind("Updates", "ManifestUrl", DefaultUrl,
                 "Where the signed update manifest is read (HTTPS, or a file URI for local testing). Only releases signed by a RevaMP maintainer are offered.");
             try
@@ -126,14 +126,13 @@ namespace TLDRevamp.Updater
             catch (Exception e) { Status = "go back: " + e.Message; }
         }
 
-        /// Settings > Revamp > Updates (RevampSettings): shown only while updates are on ([Updates] Enabled in
-        /// tldrevamp.core.cfg; off for players until the first updater release).
+        /// Settings > Revamp > Updates (RevampSettings).
         internal static void SettingsRows()
         {
             var rows = RevampSettings.Entries;
             RevampSettings.Header("Updates", "RevaMP's own updates. Nothing is downloaded before you say Update; a new version installs " +
                 "the next time you start the game, and the one before it is kept.");
-            RevampSettings.ConfigToggle("updatesEnabled", "Check for updates at start", 0, () => Enabled,
+            RevampSettings.ConfigToggle("updatesEnabled", "Check for updates at start", 1, () => Enabled,
                 "When the main menu shows, read which RevaMP release is the newest (from GitHub, signed by a RevaMP maintainer) and " +
                 "ask whether to install it: Update, Later or Skip this version. Nothing is sent but the request itself.\n\n" +
                 "Off: no check at start. Check for an update now still works. Takes effect at the next start.");

@@ -54,9 +54,8 @@ join-error-messages and mp-motion-bugs sessions, outside this table.
 
 - [ ] **decide**: what goes in. Mod sync without a two-player run is the biggest risk; the alternative is to keep its
       prompt behind a switch for 0.70.0.
-- [ ] **decide**: "Check for updates at start" default for players: on (it only asks) or off (Check now in Settings).
-      Recommendation: on.
-- [ ] **open**: keys. Normal99 and YujiroX2 each run `tools/updatekey.py create`, Normal99 also the recovery key; their public
+- [x] **done**: "Check for updates at start" is on by default (it only asks). Smooth motion is off by default.
+- [ ] **open**: keys. Volkan and Yujiro each run `tools/updatekey.py create`, Volkan also the recovery key; their public
       keys go into `UpdateKeys.Maintainers` (docs/RELEASE-KEYS.md).
 - [ ] **open**: version bump to 0.70.0, in one commit:
       `BaseVersion` (src/TLDRevamp/Plugin.cs), the placeholder in .github/ISSUE_TEMPLATE/bug_report.yml, the table in

@@ -38,7 +38,7 @@ namespace TLDRevamp.Fixes
     /// .JoinedFollowsView (A/B of what hangs on the car)
     public static class SmoothMotion
     {
-        public static bool Enabled = true;
+        public static bool Enabled;   // a player's choice: off as in the original until switched on (Settings > Revamp)
         public static bool HeldFollowsView = true;
         public static bool JoinedFollowsView = true;
         public static long Frames, Shifts;

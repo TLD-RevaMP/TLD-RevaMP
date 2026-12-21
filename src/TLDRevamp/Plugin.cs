@@ -165,7 +165,7 @@ namespace TLDRevamp
             // an older RevaMP's default (the address before the move to the TLD-RevaMP organisation) becomes today's, in the cfg too
             if (Net.ModCatalog.CatalogAddress(Net.ModCatalog.Url.Value) != Net.ModCatalog.Url.Value) Net.ModCatalog.Url.Value = Net.ModCatalog.DefaultUrl;
             Net.DedicatedServer.Awake(Config);
-            Updater.UpdateCheck.Awake(Config);   // RevaMP updates: off unless [Updates] Enabled (docs/plans/AUTO-UPDATE-PLAN.md)
+            Updater.UpdateCheck.Awake(Config);   // RevaMP updates: asks on the main menu unless [Updates] Enabled is off (docs/plans/AUTO-UPDATE-PLAN.md)
             Net.ModObjects.Install();   // the multiplayer API other mods reference (TLDRevamp.Multiplayer.dll)
             Replay.ReplayMods.Install();   // and its replay channels (API 4)
             WorldGen.RoadAtlasService.Install();   // the road atlas (API 9)

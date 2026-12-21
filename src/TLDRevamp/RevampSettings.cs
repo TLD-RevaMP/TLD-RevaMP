@@ -115,7 +115,7 @@ namespace TLDRevamp
                 "like TAA but follows every pixel with depth and motion, so edges and thin lines come out smoother than 8x MSAA " +
                 "without TAA's shimmer, for about +0.3 ms. The MSAA row is not used with it.",
                 () => AntiAliasingChoice.Filter, AntiAliasingChoice.SetFilter);
-            Toggle("smoothMotion", "Smooth motion", 1,
+            Toggle("smoothMotion", "Smooth motion", 0,
                 "The game moves you and the car you sit in only 50 times a second (its physics steps), whatever your FPS: " +
                 "in between, the picture holds still and then jumps, which looks blurred or doubled while you move.\n\n" +
                 "On: you and your car are drawn in between the steps, so the view moves every frame. They are drawn up to " +
@@ -439,7 +439,7 @@ namespace TLDRevamp
                     "Empty (the default): no mirror; joiners are told the names of such files to get from you.",
                 GetText = () => Net.ModSyncHost.MirrorUrl != null ? Net.ModSyncHost.MirrorUrl.Value : "",
                 SetText = text => { if (Net.ModSyncHost.MirrorUrl != null) Net.ModSyncHost.MirrorUrl.Value = (text ?? "").Trim(); } });
-            Updater.UpdateCheck.SettingsRows();   // Updates: shown only while [Updates] Enabled is on
+            Updater.UpdateCheck.SettingsRows();   // Updates: the check at start and Check now
             Header("Debugging", "Performance measurements and player bug reports.");
             Toggle("overlay", "Performance overlay", 1,
                 "The small FPS graph in the top left corner (also Page Up).",
