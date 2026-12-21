@@ -674,7 +674,7 @@
       "id": "tldrevamp.roadsigns",
       "name": "Road Signs",
       "author": "Normal99",
-      "description": "Signs where side roads leave the main road: route number, length, shortcut or detour, and the places along it. Boards at junctions out on the side roads show the way back to Route 1.",
+      "description": "Big green signs on the main road before every intersection: where each side road goes, how far, and the best shortcut. Signs on the side roads show what lies along them and the way back to Route 1.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadSigns",
       "versions": [
         {
@@ -682,8 +682,8 @@
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadsigns-v0.2.0/RoadSigns-0.2.0.zip",
           "file": "BepInEx/plugins/RoadSigns/RoadSigns.dll",
-          "sha256": "a22d29cf7ed059b9851a0417fe3a229ec26f44c1939e517597c214aec67c7b3c",
-          "size": 47010
+          "sha256": "d940830c81b5b061a404f1210956c95fd64ace9de2b629cd38a14dc736e39cd4",
+          "size": 51528
         }
       ],
       "icon": "tldrevamp.roadsigns/icon.png",
@@ -692,24 +692,30 @@
       "screenshots": [
         {
           "url": "tldrevamp.roadsigns/1.jpg",
+          "sha256": "19a9624d897130b625d3b5b1167b24c9297f86a2e5e089417946c589a4628bed",
+          "size": 111072,
+          "caption": "Before every intersection: where each road goes, the best shortcut on yellow"
+        },
+        {
+          "url": "tldrevamp.roadsigns/2.jpg",
+          "sha256": "d78674f8628ca8e8809f90230d5a103d15e415f19779e5d60d3c2c48dcf5c975",
+          "size": 65871,
+          "caption": "At a junction out on the side roads: the way back to Route 1"
+        },
+        {
+          "url": "tldrevamp.roadsigns/3.jpg",
           "sha256": "bb8fd35c9ecede5d302f4ff7c87ecf58c0d7688309c2d75a606287862eb65346",
           "size": 92789,
           "caption": "A shortcut back to the main road: its length and what it saves"
         },
         {
-          "url": "tldrevamp.roadsigns/2.jpg",
-          "sha256": "d6c3ff8e06761a7748fe1665afacfbec0a9903b6a0982ab4d69adbf96711c836",
-          "size": 97145,
-          "caption": "At a junction out on the side roads: the way back to Route 1"
-        },
-        {
-          "url": "tldrevamp.roadsigns/3.jpg",
+          "url": "tldrevamp.roadsigns/4.jpg",
           "sha256": "39e735a9d62e3d2bf3a3b5da2b72f48075d654f1e4740b58150744ccf18f9ace",
           "size": 99911,
           "caption": "What lies along the road, and where it ends"
         },
         {
-          "url": "tldrevamp.roadsigns/4.jpg",
+          "url": "tldrevamp.roadsigns/5.jpg",
           "sha256": "27572bfae28751f958960b208b380f415beb03f09fac4133ff893525ee57a7a0",
           "size": 110945,
           "caption": "The same route numbers on the Head Unit's map"
