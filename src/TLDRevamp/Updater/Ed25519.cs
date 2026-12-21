@@ -108,6 +108,9 @@ namespace TLDRevamp.Updater
             return Equal(Mul(s, G), Add(R, Mul(h, A)));
         }
 
+        /// Is this a 32-byte Ed25519 public key (a point on the curve)? A key typed wrong can't sign anything; this says so.
+        public static bool ValidPublicKey(byte[] publicKey) => publicKey != null && publicKey.Length == 32 && Decompress(publicKey, 0) != null;
+
         /// Hex (64 or 128 digits) to bytes; null when it isn't hex of an even length.
         public static byte[] Hex(string hex)
         {

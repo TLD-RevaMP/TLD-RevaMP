@@ -21,6 +21,8 @@ CHECKS = [
     ("a LAN or private IP address", re.compile(r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")),
     ("a Steam ID", re.compile(r"\b7656119\d{10}\b")),
     ("a private key", re.compile(r"BEGIN [A-Z ]*PRIVATE KEY")),
+    # tools/updatekey.py's file: a maintainer's release key (encrypted, but never in git; docs/RELEASE-KEYS.md)
+    ("a RevaMP release key file", re.compile(r"^revamp-update-key \d+\s*$")),
     ("a GitHub or Steam API token", re.compile(r"\bgh[opsur]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\b[0-9A-F]{32}\b(?=.*(?:key|token))", re.I)),
     ("an email address", re.compile(r"[\w.+-]+@(?!users\.noreply\.github\.com|anthropic\.com)[\w-]+\.[\w.-]*[a-z]{2,}\b", re.I)),
     # the game's own classes, as a decompiler writes them: the mod patches these, it never defines them

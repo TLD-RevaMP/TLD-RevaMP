@@ -112,12 +112,20 @@ namespace TLDRevamp.Updater
     /// -p:UpdaterTestKey=&lt;hex&gt; (tools/updater_test.py) trusts anything at all, and release packaging never sets that.
     internal static class UpdateKeys
     {
-        static readonly string[] Maintainers = { };
+        /// Who may sign a release: one line per key, "who (role)" and the PUBLIC key (64 hex digits) from
+        /// tools/updatekey.py create (docs/RELEASE-KEYS.md). The private halves never come near the repository.
+        /// tools/fixrelease.py refuses a release while this list is empty; UpdaterTest checks every entry is a valid key.
+        internal static readonly string[][] Maintainers =
+        {
+            // new[] { "Normal99 (release)",  "<64 hex digits>" },
+            // new[] { "YujiroX2 (release)",  "<64 hex digits>" },
+            // new[] { "Normal99 (recovery, kept offline)", "<64 hex digits>" },
+        };
 
         internal static List<byte[]> Trusted()
         {
             var keys = new List<byte[]>();
-            foreach (var hex in Maintainers) { var k = Ed25519.Hex(hex); if (k != null && k.Length == 32) keys.Add(k); }
+            foreach (var m in Maintainers) { var k = Ed25519.Hex(m[1]); if (k != null && Ed25519.ValidPublicKey(k)) keys.Add(k); }
             foreach (var a in typeof(UpdateKeys).Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyMetadataAttribute), false))
             {
                 var meta = (System.Reflection.AssemblyMetadataAttribute)a;

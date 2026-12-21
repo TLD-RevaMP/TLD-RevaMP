@@ -65,6 +65,13 @@ static class P {
     Check("all-ones key refused, no throw", !Ed25519.Verify(H(new string('f', 64)), new byte[0], sig1));
     Check("hex: not hex is null", Ed25519.Hex("zz") == null && Ed25519.Hex("abc") == null && Ed25519.Hex("") == null);
 
+    // ---- the maintainers' keys compiled in (docs/RELEASE-KEYS.md): each a valid public key, none twice
+    var seenKeys = new HashSet<string>();
+    foreach (var mk in UpdateKeys.Maintainers)
+      Check("compiled-in key of " + mk[0] + " is a valid Ed25519 public key, listed once", mk.Length == 2 && Ed25519.ValidPublicKey(H(mk[1])) && seenKeys.Add(mk[1].ToLowerInvariant()));
+    Check("valid key: RFC vector 1's public key", Ed25519.ValidPublicKey(H(Vectors[0][0])));
+    Check("not a key: wrong length, not on the curve", !Ed25519.ValidPublicKey(new byte[31]) && !Ed25519.ValidPublicKey(H("0200000000000000000000000000000000000000000000000000000000000000")));
+
     // ---- paths
     Check("plugin and preloader dll allowed", UpdateSwap.Allowed(Plugin) && UpdateSwap.Allowed(Preloader));
     foreach (var bad in new[] { "BepInEx/plugins/Other/x.dll", "BepInEx/plugins/TLDRevamp/../../../winhttp.dll", "BepInEx/plugins/TLDRevamp/sub/x.dll",

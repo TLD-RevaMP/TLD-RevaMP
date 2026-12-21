@@ -21,6 +21,11 @@ class SystemdUnitNameTests(unittest.TestCase):
             with self.subTest(unit=unit):
                 self.assertFalse(self.caught(unit))
 
+    def test_a_release_key_file_is_caught(self):
+        # the header of tools/updatekey.py's key file, built from pieces so this file isn't a finding itself
+        self.assertTrue(self.caught("revamp-update-" + "key 1"))
+        self.assertFalse(self.caught('MAGIC = "revamp-update-' + 'key 1"'))
+
     def test_real_addresses_are_still_caught(self):
         # The placeholders are built from pieces: a literal address in this file would itself be a finding
         # (the privacy scan walks every tracked file, this one included).
