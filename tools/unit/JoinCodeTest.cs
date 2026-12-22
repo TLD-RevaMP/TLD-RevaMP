@@ -49,7 +49,7 @@ static class JoinCodeTest
         Check("the ticket differs per secret and is one", JoinCode.Ticket(1) != JoinCode.Ticket(2) && JoinCode.IsTicket(JoinCode.Ticket(1)) && JoinCode.Ticket(JoinCode.MaxSecret - 1).Length < 40);
         Check("a password is no ticket", !JoinCode.IsTicket("") && !JoinCode.IsTicket(null) && !JoinCode.IsTicket("hunter2"));
 
-        foreach (var addr in new[] { "192.168.1.20", "203.0.113.5:27070", "play.example.net", "localhost", "[::1]:27070", "", null }) Check("not taken for a code: " + addr, !JoinCode.LooksLikeCode(addr));
+        foreach (var addr in new[] { "198.51.100.7", "203.0.113.5:27070", "play.example.net", "localhost", "[::1]:27070", "", null }) Check("not taken for a code: " + addr, !JoinCode.LooksLikeCode(addr));
         foreach (var typed in new[] { c, "K7QF-2M9X", "abcd" }) Check("taken for a code: " + typed, JoinCode.LooksLikeCode(typed));
         Check("only a player's account can be joined", !JoinCode.Joinable(0) && !JoinCode.Joinable(First - 1) && JoinCode.Joinable(First) && JoinCode.Joinable(Last) && !JoinCode.Joinable(Last + 1));
         bool threw = false; try { JoinCode.Make(0, 1); } catch (ArgumentException) { threw = true; }
