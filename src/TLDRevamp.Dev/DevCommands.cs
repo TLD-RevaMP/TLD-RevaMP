@@ -137,6 +137,7 @@ namespace TLDRevamp
             DebugBridge.Register("uiclick", arg => Run("uiclick", arg));
             DebugBridge.Register("uihover", arg => Run("uihover", arg));
             DebugBridge.Register("uiscroll", arg => Run("uiscroll", arg));
+            DebugBridge.Register("uisweep", arg => Run("uisweep", arg));
             DebugBridge.Register("revampscroll", arg => Run("revampscroll", arg));
             DebugBridge.Register("settingsinst", arg => Run("settingsinst", arg));
             DebugBridge.Register("worldhash", arg => Run("worldhash", arg));
@@ -246,6 +247,7 @@ namespace TLDRevamp
                 case "uiclick": return UiLab.Click(arg);
                 case "uihover": return UiLab.Hover(arg);
                 case "uiscroll": return UiLab.Scroll(arg);
+                case "uisweep": return UiSweep.Run(arg);
                 case "revampscroll":
                 {
                     // test: scroll the open Revamp tab (1 top, 0 bottom) — screenshots of its lower sections; "info V" scrolls

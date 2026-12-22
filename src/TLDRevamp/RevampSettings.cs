@@ -372,7 +372,8 @@ namespace TLDRevamp
                 () => Cinematic.CinematicCamera.ShowStatus ? 1 : 0,
                 v => Cinematic.CinematicCamera.ShowStatus = v == 1);
             Entries.Add(new Entry { Key = "replayRecording", Label = "Record a replay", Kind = Kind.Toggle, RuntimeOnly = true,
-                Help = "Records what happens around you so you can watch it again with the filming camera, like a replay mod. " +
+                Help = "Load a world first: in the main menu this stays off.\n\n" +
+                    "Records what happens around you so you can watch it again with the filming camera, like a replay mod. " +
                     "Every player's body and every car, part and item within about 250 m are recorded 20 times a second. " +
                     "Works in single player and multiplayer, and nothing is sent to the other players.\n\n" +
                     "Also Ctrl+F9 (Keys → ReplayRecord in tldrevamp.core.cfg). Stop to save: recordings go to " +
@@ -381,7 +382,7 @@ namespace TLDRevamp
                 Get = () => Replay.ReplayRecorder.Recording ? 1 : 0,
                 Set = v => { if (v == 1) Replay.ReplayRecorder.Start(); else Replay.ReplayRecorder.Stop(); } });
             Entries.Add(new Entry { Key = "replayPlaying", Label = "Watch the latest replay", Kind = Kind.Toggle, RuntimeOnly = true,
-                Help = "Plays the replay you just recorded, or the newest one saved (also Ctrl+F10). Your character and the world " +
+                Help = "Load a world first: in the main menu this stays off.\n\nPlays the replay you just recorded, or the newest one saved (also Ctrl+F10). Your character and the world " +
                     "stay where they are: the recorded things are drawn in their place until you leave.\n\n" +
                     "Space play/pause · ← → jump 5 s · ↑ ↓ speed (0.1× to 4×) · 1 free camera · 2 orbit · 3 through the " +
                     "player's eyes · 4 follow · Tab next player · hold Alt and click the timeline to scrub · H hides the " +

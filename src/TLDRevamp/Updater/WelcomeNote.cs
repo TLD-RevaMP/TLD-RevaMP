@@ -12,7 +12,8 @@ namespace TLDRevamp.Updater
     {
         internal const string Discord = "https://discord.gg/wGwQQ4cAAY";
         internal const string GitHub = "https://github.com/TLD-RevaMP/TLD-RevaMP/issues/new/choose";
-        static readonly Color Orange = new Color32(0xFF, 0x64, 0x00, 0xFF), Grey = new Color32(0x82, 0x82, 0x82, 0xFF);
+        /// the labels in Discord's and GitHub's own colours
+        static readonly Color Blurple = new Color32(0x58, 0x65, 0xF2, 0xFF), GitHubDark = new Color32(0x24, 0x29, 0x2F, 0xFF), Grey = new Color32(0x82, 0x82, 0x82, 0xFF);
         static ConfigEntry<string> _seen;
 
         /// The note is still to be shown: this version is newer than the last one it was shown for (going back isn't).
@@ -31,8 +32,8 @@ namespace TLDRevamp.Updater
         /// Every frame on the main menu until the card was free to show it.
         internal static void MainMenu()
         {
-            if (!ModsScreen.AskOverMenu(Text(Plugin.BaseVersion), ("Discord", Orange, () => Application.OpenURL(Discord)),
-                    ("GitHub", Orange, () => Application.OpenURL(GitHub)), ("OK", Grey, null))) return;
+            if (!ModsScreen.AskOverMenu(Text(Plugin.BaseVersion), ("Discord", Blurple, () => Application.OpenURL(Discord)),
+                    ("GitHub", GitHubDark, () => Application.OpenURL(GitHub)), ("OK", Grey, null))) return;
             Due = false;
             _seen.Value = Plugin.BaseVersion;
         }
