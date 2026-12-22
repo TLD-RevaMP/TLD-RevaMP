@@ -89,7 +89,8 @@ namespace TLDRevamp.Net
             _modSettings.SetActive(false);
         }
 
-        internal static void OpenModSettings(ModCatalog.Mod m)
+        /// first: the section to show on top (null: the mod's own order).
+        internal static void OpenModSettings(ModCatalog.Mod m, string first = null)
         {
             var cfg = ModConfig(m.Id);
             if (cfg == null || _list == null) return;
@@ -102,6 +103,11 @@ namespace TLDRevamp.Net
             foreach (var kv in cfg) if (kv.Value != null) bound.Add(kv.Value);
             // the mod's order, not the alphabet's (Red, Green, Blue; not Blue, Green, Red)
             var entries = ModSettingsRules.Ordered(bound, x => x.Definition.Section);
+            if (first != null)
+            {
+                var top = entries.FindAll(e => e.Definition.Section == first);
+                entries.RemoveAll(e => e.Definition.Section == first); entries.InsertRange(0, top);
+            }
             Watch(cfg);
             string section = null;
             foreach (var e in entries)
@@ -114,8 +120,23 @@ namespace TLDRevamp.Net
             Canvas.ForceUpdateCanvases(); _modSettingsScroll.verticalNormalizedPosition = 1f;
         }
 
+        /// A mod's settings alone over the main menu, without the Mods screen behind them (the new-game screen's gear).
+        internal static bool OpenSettingsOverMenu(string id, string name)
+        {
+            if (IsOpen || MpScreen.IsOpen || ModConfig(id) == null) return false;
+            Open(null, false);
+            if (!ListOpen) return false;
+            CardAlone(true);
+            OpenModSettings(new ModCatalog.Mod { Id = id, Name = name }, "World");   // what counts for the world about to be made
+            _settingsOverMenu = true;
+            return true;
+        }
+        private static bool _settingsOverMenu;
+        internal static bool HasModSettings(string id) => ModConfig(id) != null;
+
         internal static void CloseModSettings()
         {
+            if (_settingsOverMenu) { _settingsOverMenu = false; Close(); }
             _capturing = null; _captureButton = null;
             Watch(null);
             if (_modSettings != null) _modSettings.SetActive(false);   // a slider held now saves as it goes (SliderHold)

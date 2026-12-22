@@ -48,6 +48,10 @@ namespace TLDRevamp.Multiplayer
         /// change any number the landscape gives. Called on the main thread; null (or a TLD Revamp before API 10): every
         /// road is made at once, as before.
         public Func<double, double, double, double, bool> LinkReady;
+
+        /// Optional (API 10): the add-on's BepInEx plugin GUID. While its landscape is picked on the new-game screen, a
+        /// gear beside the Terrain row opens that plugin's settings, so choices for a new world can be made there.
+        public string SettingsPlugin;
     }
 
     /// Landscapes from add-on mods (TerrainSource). Register at startup; the new-game Terrain dropdown then offers it.
