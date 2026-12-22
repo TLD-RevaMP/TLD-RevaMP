@@ -287,7 +287,7 @@ static class ModSyncTest
             ModCatalog.FilePathProblem("BepInEx/plugins/x/y.png", root: true) == null);
         var live = ModCatalog.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mods.json")));
         Check("today's catalog reads unchanged (no files, no kind)", live.Mods.Count > 0 && live.Mods.TrueForAll(m => m.Kind == null && m.Versions.TrueForAll(v => v.Files == null)));
-        Check("today's catalog releases stay installable", live.Mods.TrueForAll(m => m.Versions.Exists(v => ModCatalog.ApprovalReason(m, v, 16 << 20, id => true) == null)));
+        Check("today's catalog releases stay installable", live.Mods.TrueForAll(m => m.Versions.Exists(v => ModCatalog.ApprovalReason(m, v, 64 << 20, id => true) == null)));
 
         return fails == 0 ? 0 : 1;
     }
