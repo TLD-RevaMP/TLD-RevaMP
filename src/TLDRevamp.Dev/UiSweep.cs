@@ -37,18 +37,18 @@ namespace TLDRevamp
             if (_guard != null) return "{\"guard\":" + Json.Str(_guard) + "}";
             var h = new Harmony("tldrevamp.dev.uisweep");
             var sb = new StringBuilder();
-            void Hold(string name, Type[] args, string prefix)
+            void Hold(string name, Action patch)
             {
-                try { h.Patch(AccessTools.Method(typeof(Application), name, args), new HarmonyMethod(typeof(UiSweep), prefix)); sb.Append(name).Append(" held; "); }
+                try { patch(); sb.Append(name).Append(" held; "); }
                 catch (Exception e) { sb.Append(name).Append(" NOT held (").Append(e.Message).Append("); "); }
             }
-            Hold("OpenURL", new[] { typeof(string) }, nameof(HoldUrl));
-            Hold("Quit", new Type[0], nameof(HoldQuit));
-            Hold("Quit", new[] { typeof(int) }, nameof(HoldQuit));
+            Hold("OpenURL", () => h.Patch(GameLookups.Method(typeof(Application), nameof(Application.OpenURL), new[] { typeof(string) }), new HarmonyMethod(typeof(UiSweep), nameof(HoldUrl))));
+            Hold("Quit", () => h.Patch(GameLookups.Method(typeof(Application), nameof(Application.Quit), new Type[0]), new HarmonyMethod(typeof(UiSweep), nameof(HoldQuit))));
+            Hold("Quit", () => h.Patch(GameLookups.Method(typeof(Application), nameof(Application.Quit), new[] { typeof(int) }), new HarmonyMethod(typeof(UiSweep), nameof(HoldQuit))));
             return "{\"guard\":" + Json.Str(_guard = sb.ToString()) + "}";
         }
-        static bool HoldUrl(string __0) { Caught.Add("url " + __0); return false; }
-        static bool HoldQuit() { Caught.Add("quit"); return false; }
+        [HarmonyPrefix] static bool HoldUrl(string __0) { Caught.Add("url " + __0); return false; }
+        [HarmonyPrefix] static bool HoldQuit() { Caught.Add("quit"); return false; }
 
         static IEnumerable<Selectable> Shown()
         {
