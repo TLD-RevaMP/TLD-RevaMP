@@ -39,8 +39,8 @@ namespace TLDRevamp.Net
             _creating = true; _createdAskAt = Time.realtimeSinceStartup;
             _created = _created ?? CallResult<LobbyCreated_t>.Create(OnCreated);
             // Nobody enters it (players join the game). Steam leaves full lobbies out of the list, so there is room for
-            // whoever wanders in from the game's own multiplayer.
-            _created.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypePublic, 250));
+            // whoever wanders in from the game's own multiplayer, whose list shows this number as the player limit.
+            _created.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypePublic, Math.Min(250, Math.Max(16, Mp.Server.Describe().Max))));
         }
 
         private static void OnCreated(LobbyCreated_t r, bool ioFailure)
