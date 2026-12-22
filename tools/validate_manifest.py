@@ -22,7 +22,9 @@ PLUGIN_CS = ROOT / "src" / "TLDRevamp" / "Plugin.cs"
 
 CATALOG_FORMAT = 1
 MAX_CATALOG_BYTES = 1 << 20          # ModCatalog.MaxCatalogBytes
-MAX_DOWNLOAD_BYTES = 16 << 20        # ModInstall.MaxBytes
+MAX_DOWNLOAD_BYTES = 64 << 20        # ModInstall.MaxBytes from 0.70.3 on
+OLD_MAX_DOWNLOAD_BYTES = 16 << 20    # before 0.70.3: a release that runs on an older RevaMP must stay under it
+BIG_MODS_SINCE = "0.70.3"
 ID_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
 VERSION_RE = re.compile(r"\A[A-Za-z0-9_.-]{1,64}\Z")
 SHA256_RE = re.compile(r"\A[0-9a-f]{64}\Z")
@@ -491,16 +493,21 @@ def check_version(mod: dict, version: object, position: int, where: str,
         findings.append(finding(SEVERITY_ERROR, "version.sha256.type", "%s.sha256" % spot,
                                 "'sha256' must be a string, found %s" % type(digest).__name__, ""))
     size = version.get("size")
+    needs = version.get("revamp")
+    limit = OLD_MAX_DOWNLOAD_BYTES
+    order = compare_versions(needs, BIG_MODS_SINCE) if isinstance(needs, str) else None
+    if order is not None and order >= 0:
+        limit = MAX_DOWNLOAD_BYTES
     if isinstance(size, bool) or not isinstance(size, int):
         findings.append(finding(SEVERITY_ERROR, "version.size.type", "%s.size" % spot,
                                 "'size' must be a whole number of bytes, found %r" % (size,), ""))
     elif size <= 0:
         findings.append(finding(SEVERITY_ERROR, "version.size.positive", "%s.size" % spot,
                                 "the size is %d bytes" % size, "a release has at least one byte"))
-    elif size > MAX_DOWNLOAD_BYTES:
+    elif size > limit:
         findings.append(finding(SEVERITY_ERROR, "version.size.limit", "%s.size" % spot,
-                                "the size is %d bytes, the game refuses more than %d" % (size, MAX_DOWNLOAD_BYTES),
-                                "publish a smaller archive"))
+                                "the size is %d bytes, the game refuses more than %d" % (size, limit),
+                                "publish a smaller archive, or (up to 64 MB) say it needs RevaMP " + BIG_MODS_SINCE))
     file_name = version.get("file")
     if file_name is not None:
         if not isinstance(file_name, str):

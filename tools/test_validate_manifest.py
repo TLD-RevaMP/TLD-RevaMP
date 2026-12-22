@@ -329,6 +329,16 @@ class ValidatorTests(unittest.TestCase):
         report = self.run_validator()
         self.assertHas(report, "version.size.limit")
 
+    def test_a_big_download_needs_a_revamp_that_takes_it(self):
+        data = manifest()
+        entry = data["mods"][0]["versions"][0]
+        entry["size"] = vm.OLD_MAX_DOWNLOAD_BYTES + 1
+        for needs, refused in (("0.70.2", True), (vm.BIG_MODS_SINCE, False), ("0.71.0", False)):
+            entry["revamp"] = needs
+            self.write(data)
+            codes = self.codes(self.run_validator())
+            self.assertEqual("version.size.limit" in codes, refused, needs)
+
     def test_size_that_is_not_a_number_is_refused(self):
         data = manifest()
         data["mods"][0]["versions"][0]["size"] = "1234"
