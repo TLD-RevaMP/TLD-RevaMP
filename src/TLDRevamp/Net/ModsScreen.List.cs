@@ -66,9 +66,22 @@ namespace TLDRevamp.Net
             if (_list == null || _listFor != menuhandler.s) BuildList(menuhandler.s);
             _settings = settings; if (_settings != null) _settings.SetActive(false);
             _list.transform.SetAsLastSibling(); _list.SetActive(true); _dialog.SetActive(false); _versions.SetActive(false);
+            CardAlone(false);
             if (fetch) { ModCatalog.Refresh(); _offer = false; }   // opened by hand: the start-up question is not needed any more
             _shown = null;
             RefreshList();
+        }
+
+        private static GameObject _frame;           // the list itself: title, toolbar, rows, footer
+        private static bool _cardAlone;
+
+        /// Only the question card, over the main menu (AskOverMenu): the list and its backdrop are hidden and the menu
+        /// stays. The card has a backdrop of its own, which keeps clicks off the menu's buttons.
+        private static void CardAlone(bool on)
+        {
+            _cardAlone = on;
+            _frame.SetActive(!on);
+            _list.transform.Find("Backdrop").gameObject.SetActive(!on);
         }
 
         private static void AskList(string question, Action yes, Action no)
@@ -139,7 +152,7 @@ namespace TLDRevamp.Net
 
             // a 1920-wide frame in the middle, as tall as the screen (the Save/Load screen's own layout)
             var frame = (RectTransform)new GameObject("Frame", typeof(RectTransform)).transform;
-            frame.SetParent(_list.transform, false);
+            frame.SetParent(_list.transform, false); _frame = frame.gameObject;
             frame.anchorMin = new Vector2(.5f, 0f); frame.anchorMax = new Vector2(.5f, 1f); frame.pivot = new Vector2(.5f, .5f);
             frame.sizeDelta = new Vector2(1920f, 0f); frame.anchoredPosition = Vector2.zero;
 
