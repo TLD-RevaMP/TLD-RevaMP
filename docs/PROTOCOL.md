@@ -12,14 +12,14 @@ The number changes once between public releases, not with every wire change:
 - Two dev builds can't join each other anyway: the join check compares the source commit, and a build with local
   changes needs the identical DLL (`Net/BuildCheck.cs`). So the number protects nobody between dev builds.
 
-The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64; v0.70.0 carries 65. The numbers from 29 to 61 were raised on dev, one per
+The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64; v0.70.0 and v0.70.1 carry 65. The numbers from 29 to 61 were raised on dev, one per
 change, before this rule.
 
 ## History
 
 ## 65
 
-Released in v0.70.0.
+Released in v0.70.0 and unchanged in v0.70.1.
 
 - Reject (3) ends with the join-error code and its facts after the reason and the reject code: str code (`MP-VERSION`, ...),
   varint n, n x (str key, str value). The reason is the whole message for an older joiner; a joiner with the catalog shows
