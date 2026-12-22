@@ -731,6 +731,10 @@ namespace TLDRevamp.Fixes
         /// road (1-3 ms) is generated on top of what is spent when it starts.
         public static double FarBudgetMs = 2.0;
         internal static long PureFarQueued, PureFarDone, PureFarWaits;
+        /// Time (ms) in the distant-tile queue; after a wait for an add-on landscape's road link the queue rests
+        /// PureRoads.RetryS before asking again (only when tiles are corrected changes).
+        internal static double PureFarMs;
+        private static float _farRetryAt;
         private static readonly List<KeyValuePair<terrainGenScript, Vector3d>> FarQueue = new List<KeyValuePair<terrainGenScript, Vector3d>>();
         private static int _farFrame = -1;
         private static readonly System.Diagnostics.Stopwatch FarBudget = new System.Diagnostics.Stopwatch();
@@ -748,7 +752,15 @@ namespace TLDRevamp.Fixes
             private static void Postfix()
             {
                 if (FarQueue.Count == 0 || Time.frameCount == _farFrame) return;
+                if (Time.realtimeSinceStartup < _farRetryAt) return;
                 _farFrame = Time.frameCount;
+                long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+                try { Run(); }
+                finally { PureFarMs += (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency; }
+            }
+
+            private static void Run()
+            {
                 var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
                 if (!PureFarApplies(map) || settingsscript.s == null || !settingsscript.s.S.GetDistantTerrain()) { FarQueue.Clear(); return; }
                 FarBudget.Restart();
@@ -766,8 +778,14 @@ namespace TLDRevamp.Fixes
                         foreach (var rg in map.roadGens)
                         {
                             if (rg == null) continue;
+                            PureRoads.LastWaitWasLink = false;
                             var part = PureRoads.RoadsAround(rg, key.x - half, key.x + half, key.z - half, key.z + half, blend, FarBudget, FarBudgetMs);
-                            if (part == null) { ready = false; break; }
+                            if (part == null)
+                            {
+                                ready = false;
+                                if (PureRoads.LastWaitWasLink && PureRoads.RetryS > 0) _farRetryAt = Time.realtimeSinceStartup + PureRoads.RetryS;
+                                break;
+                            }
                             roads.AddRange(part);
                         }
                         if (!ready) { PureFarWaits++; break; }   // its roads go on being made next frame

@@ -22,7 +22,7 @@ static class MpApiRagdollTest
 
     static int Main()
     {
-        Check("API version 9", MpApi.ApiVersion == 9);
+        Check("API version 10", MpApi.ApiVersion == 10);
         Check("starts empty without RevaMP or a session", !MpApi.Available && !MpApi.InSession && MpApi.RagdollCount == 0);
         var root = new GameObject("creature");
         var a = new GameObject("hip").transform;

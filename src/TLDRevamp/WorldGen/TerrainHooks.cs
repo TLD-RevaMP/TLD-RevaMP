@@ -108,7 +108,13 @@ namespace TLDRevamp.WorldGen
                     _runningMode = TerrainModes.Default;
                     TerrainChoice.Active = TerrainChoice.ModeOf(__instance);
                     TerrainChoice.ActiveSource = "TerrainChoice mod";
-                    Plugin.Log.LogInfo("terrain: the TerrainChoice mod picks the terrain; RevaMP leaves it alone");
+                    // An add-on landscape still runs under it: TerrainChoice's dropdown offers them (it shows our
+                    // TerrainApi sources, 2026-12-08) and sets its road mode to the landscape's layout; the add-on
+                    // chose the source for this world in its own FStart prefix, as without TerrainChoice
+                    bool onMenu = DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu;
+                    var picked = onMenu ? null : TLDRevamp.Multiplayer.TerrainApi.Current;
+                    AddonTerrain.Set(__instance, picked);
+                    Plugin.Log.LogInfo("terrain: the TerrainChoice mod picks the terrain; RevaMP leaves it alone" + (picked != null ? ", landscape " + picked.Id : ""));
                     return;
                 }
                 TerrainMode mode = ModeForThisWorld(out string source);
@@ -116,6 +122,16 @@ namespace TLDRevamp.WorldGen
                 // The main menu's background world stays the game's own: the old world costs a road computation and
                 // must never be what the menu shows.
                 bool menu = DataFromMenuScript.s != null && DataFromMenuScript.s.mainmenu;
+                // An add-on mod's landscape (TLDRevamp.Multiplayer.TerrainApi): the add-on chose it for this world in its
+                // own FStart prefix (a new game picked on the dropdown, its save, its host). It runs on one of our road
+                // layouts, never on the old 2023 world.
+                var addon = menu ? null : TLDRevamp.Multiplayer.TerrainApi.Current;
+                AddonTerrain.Set(__instance, addon);
+                if (addon != null)
+                {
+                    mode = addon.MainRoadOnly ? TerrainMode.MainRoadOnly : TerrainMode.Crossroads;
+                    source += ", landscape " + addon.Id;
+                }
                 // The old world is the 2023 build's own code from the player's Steam download: without it (or when it
                 // can't be loaded) the world is the game's own, never a half-old one
                 if (!Old2023.OldWorld.Apply(__instance, !menu && mode == TerrainMode.OldTerrain, _seed) && !menu && mode == TerrainMode.OldTerrain)

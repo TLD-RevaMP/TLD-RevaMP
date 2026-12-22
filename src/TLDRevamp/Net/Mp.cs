@@ -193,6 +193,7 @@ namespace TLDRevamp.Net
             // and the player's own terrain for the next world: the host's mode was only for its world
             // (ClearHost was documented as called here but never was: a later own new game kept the host's mode)
             if (Client != null) WorldGen.TerrainHooks.ClearHost();
+            if (Client != null) TLDRevamp.Multiplayer.TerrainApi.ClearHost();   // and the host's add-on landscape (protocol 65)
             if (Client != null) { try { if (!fromSceneLoad) PlayerSave.ClientLeaving(); Client.Leave(); } catch (Exception e) { Plugin.Log.LogWarning("player save on leave: " + e.Message); } }
             if (Server != null) { try { var ps = new List<Session.Player>(); Server.Players(ps); PlayerSave.ServerStopping(ps); } catch (Exception e) { Plugin.Log.LogWarning("player save on stop: " + e.Message); } }
             Client?.Dispose(); Client = null;
@@ -620,6 +621,9 @@ namespace TLDRevamp.Net
             // The host's terrain mode is the LAST byte of Welcome, so the protocol 50 settings snapshot
             // keeps its exact place in the message (protocol 51).
             _w.U8(TerrainModeSync.HostModeFor(WorldGen.TerrainChoice.Active));
+            // and after it the add-on landscape of the host's world, "" for none (protocol 65): the joiner needs it
+            // before its world generates (TerrainApi.HostSource)
+            _w.Str(TLDRevamp.Multiplayer.TerrainApi.Current?.Id ?? "");
             T.Send(c, _w, SteamTransport.SendReliable);
         }
 
@@ -1297,7 +1301,8 @@ namespace TLDRevamp.Net
             }
             // the host's terrain mode (protocol 51): an old host sends none, then the joiner keeps the game's own terrain
             bool hasTerrain = TerrainModeSync.Read(r, out var hostTerrain);
-            if (r.Remaining != 0) { RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = "The host's Welcome message has " + r.Remaining + " unread bytes." })); return; }
+            string hostSource = hasTerrain && r.Remaining > 0 ? r.Str() : null;   // protocol 65: the host's add-on landscape
+            if (r.Bad || r.Remaining != 0) { RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = r.Bad ? "The host's Welcome message ends early." : "The host's Welcome message has " + r.Remaining + " unread bytes." })); return; }
             // The 2023 world is made on every machine by the 2023 build's own code: without its files here the
             // joiner would build a different world, so the join ends with how to get them
             string oldRefusal = hasTerrain ? WorldGen.Old2023.OldBuildFiles.JoinRefusal(hostTerrain, WorldGen.Old2023.OldBuild.Available) : null;
@@ -1313,6 +1318,7 @@ namespace TLDRevamp.Net
             SessionSettingsSnapshot.BindToHost(hostSettings.SessionToken);
             DeveloperAccess.ApplyClientSnapshot(hostSettings, true);
             if (hasTerrain) WorldGen.TerrainHooks.TakeHost(hostTerrain);
+            TLDRevamp.Multiplayer.TerrainApi.TakeHost(hostSource);
             if (Player == null) WorldCheck.SessionBegins(host: false);   // before the host's world loads here
             if (Player == null)
             {

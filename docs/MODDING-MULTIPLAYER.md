@@ -201,6 +201,21 @@ if (RoadAtlas.Available)
 - To load with a RevaMP before API 9, touch `RoadAtlas` only in a method of its own (`TypeLoadException` there means
   it doesn't exist yet).
 
+## Add-on landscapes: TerrainSource.LinkReady (API 10)
+
+A landscape mod registers a `TerrainSource` (`TerrainApi.Register`: its ground, road height, road blend, colour and
+biome numbers, pure functions of the position). From API 10 it can also give `LinkReady(ax, az, bx, bz)`: can the road
+between those two dots of the road generator be laid now without a long stall on the landscape's side?
+
+- TLD Revamp asks on the main thread, only before making a road nobody needs this very frame: the roads a building is
+  fitted to while it is prepared, and the roads a distant terrain tile is pulled onto. Those already wait for a frame
+  budget; `false` makes them wait the same way, and TLD Revamp asks again in a later frame.
+- Return `false` only while preparing (and start that in the background, once): the road is then made exactly as it
+  would have been, a frame or more later. The answer must never change a number the landscape gives.
+- Null (and every TLD Revamp before API 10): each road is made at once, as before. Set it by reflection
+  (`typeof(TerrainSource).GetField("LinkReady")`) to load on older versions too.
+- `TLDRevamp.Fixes.PureRoads.WaitForLinks` false turns the waiting off (tests).
+
 ## 1. Why this is needed
 
 TLD Revamp shares the game's own things: cars, items, parts, building contents, doors and switches, the radio,

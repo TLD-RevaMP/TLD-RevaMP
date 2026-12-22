@@ -85,13 +85,27 @@ namespace TLDRevamp.WorldGen
                 dd.ClearOptions();
                 _options.Clear();
                 foreach (var m in TerrainModes.Selectable()) _options.Add(TerrainModes.Label(m));
+                // landscapes from add-on mods (TLDRevamp.Multiplayer.TerrainApi) after TLD Revamp's own modes
+                foreach (var src in TLDRevamp.Multiplayer.TerrainApi.Sources) _options.Add(src.Name);
                 dd.AddOptions(_options);
-                dd.SetValueWithoutNotify(Mathf.Clamp(Array.IndexOf(TerrainModes.Selectable(), TerrainChoice.Selected), 0, Mathf.Max(0, _options.Count - 1)));
+                dd.SetValueWithoutNotify(Mathf.Clamp(Index(), 0, Mathf.Max(0, _options.Count - 1)));
                 dd.RefreshShownValue();
                 dd.onValueChanged.AddListener(v =>
                 {
                     var modes = TerrainModes.Selectable();
+                    var sources = TLDRevamp.Multiplayer.TerrainApi.Sources;
+                    if (v >= modes.Length && v < modes.Length + sources.Count)
+                    {
+                        // an add-on's landscape: it runs on one of TLD Revamp's road layouts; not remembered across
+                        // restarts of the game (the add-on may be gone next time)
+                        var src = sources[v - modes.Length];
+                        ShowHint(false);
+                        TLDRevamp.Multiplayer.TerrainApi.Choose(src);
+                        TerrainHooks.Select(src.MainRoadOnly ? TerrainMode.MainRoadOnly : TerrainMode.Crossroads);
+                        return;
+                    }
                     if (v < 0 || v >= modes.Length) return;
+                    TLDRevamp.Multiplayer.TerrainApi.Choose(null);
                     if (!Offered(modes[v])) { Refresh(); ShowHint(true); return; }   // greyed out: the old pick stays, the line says why
                     ShowHint(false);
                     TerrainHooks.Select(modes[v]);
@@ -236,13 +250,22 @@ namespace TLDRevamp.WorldGen
             foreach (var dd in all) yield return dd;
         }
 
+        /// The dropdown entry of the current pick: an add-on's landscape if one is chosen, else TLD Revamp's mode.
+        private static int Index()
+        {
+            var modes = TerrainModes.Selectable();
+            var sources = TLDRevamp.Multiplayer.TerrainApi.Sources;
+            for (int i = 0; i < sources.Count; i++) if (sources[i].ChosenForNewGame) return modes.Length + i;
+            int index = Array.IndexOf(modes, TerrainChoice.Selected);
+            if (index < 0 || !Offered(modes[index])) index = 0;
+            return index;
+        }
+
         /// Keep the dropdown in step with the mode (the settings screen can change it too).
         public static void Refresh()
         {
             if (_dropdown == null) return;
-            var modes = TerrainModes.Selectable();
-            int index = Array.IndexOf(modes, TerrainChoice.Selected);
-            if (index < 0 || !Offered(modes[index])) index = 0;
+            int index = Index();
             if (_dropdown.value != index) _dropdown.SetValueWithoutNotify(index);
             _dropdown.RefreshShownValue();
         }

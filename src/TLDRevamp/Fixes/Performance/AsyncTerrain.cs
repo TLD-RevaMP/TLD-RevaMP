@@ -300,6 +300,8 @@ namespace TLDRevamp.Fixes
         {
             // the old 2023 terrain mode: its own landscape (the game's Height is patched the same way)
             if (WorldGen.Old2023.OldTerrain.Active && WorldGen.Old2023.OldTerrain.TryHeight(s, _gpos, _roadlist, _poiList, out double old)) return old;
+            // an add-on mod's landscape (TLDRevamp.Multiplayer.TerrainApi)
+            if (WorldGen.AddonTerrain.Active && WorldGen.AddonTerrain.TryHeight(s, _gpos, _roadlist, _poiList, out double addon)) return addon;
             return SafeHeight(s, _gpos, _roadlist, _poiList);
         }
 
@@ -307,6 +309,7 @@ namespace TLDRevamp.Fixes
         internal static Color Biome(terrainGenSettings s, Vector3d _gpos, double _height)
         {
             if (WorldGen.Old2023.OldTerrain.Active && WorldGen.Old2023.OldTerrain.TryBiome(s, _gpos, _height, out Color oldColor)) return oldColor;
+            if (WorldGen.AddonTerrain.Active && WorldGen.AddonTerrain.TryBiome(s, _gpos, _height, out Color addonColor)) return addonColor;
             return SafeBiome(s, _gpos, _height);
         }
 
