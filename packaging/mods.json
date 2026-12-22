@@ -682,37 +682,37 @@
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadsigns-v0.2.0/RoadSigns-0.2.0.zip",
           "file": "BepInEx/plugins/RoadSigns/RoadSigns.dll",
-          "sha256": "d940830c81b5b061a404f1210956c95fd64ace9de2b629cd38a14dc736e39cd4",
-          "size": 51528
+          "sha256": "d0070ab10ef1cae5432fac3f0ac2223494e29e488045e777f0a5063498a36cba",
+          "size": 53958
         }
       ],
       "icon": "tldrevamp.roadsigns/icon.png",
-      "iconSha256": "a02b3dce9a1371d16a27a2961d779442bc6c6477d3551c85054238614161cc14",
-      "iconSize": 6156,
+      "iconSha256": "cd059697b5672d2782bee0fd6086374fe450ac105fd6ebdf84dec041e22c6b1b",
+      "iconSize": 34548,
       "screenshots": [
         {
           "url": "tldrevamp.roadsigns/1.jpg",
-          "sha256": "19a9624d897130b625d3b5b1167b24c9297f86a2e5e089417946c589a4628bed",
-          "size": 111072,
+          "sha256": "682a5205abc75eebb0eed4e02055233140ce7099d331f014a2f759566a769e3e",
+          "size": 100852,
           "caption": "Before every intersection: where each road goes, the best shortcut on yellow"
         },
         {
           "url": "tldrevamp.roadsigns/2.jpg",
-          "sha256": "d78674f8628ca8e8809f90230d5a103d15e415f19779e5d60d3c2c48dcf5c975",
-          "size": 65871,
-          "caption": "At a junction out on the side roads: the way back to Route 1"
+          "sha256": "26cd14f089ae20686ac33d73093da05ce07513ee363adf252f50d51a66162a0e",
+          "size": 38418,
+          "caption": "At night a car's headlights bring them up"
         },
         {
           "url": "tldrevamp.roadsigns/3.jpg",
-          "sha256": "bb8fd35c9ecede5d302f4ff7c87ecf58c0d7688309c2d75a606287862eb65346",
-          "size": 92789,
+          "sha256": "f340ac25aaead274f504bf9a10aa05df5ceac818217d821bc6f5014caa44248f",
+          "size": 84553,
           "caption": "A shortcut back to the main road: its length and what it saves"
         },
         {
           "url": "tldrevamp.roadsigns/4.jpg",
-          "sha256": "39e735a9d62e3d2bf3a3b5da2b72f48075d654f1e4740b58150744ccf18f9ace",
-          "size": 99911,
-          "caption": "What lies along the road, and where it ends"
+          "sha256": "07ca1bb9f4f89432c04cac1f0575ab0905acfb96aaa504ff0cabaa9556918f40",
+          "size": 89504,
+          "caption": "What lies along the road, and how far the next junction is"
         },
         {
           "url": "tldrevamp.roadsigns/5.jpg",
