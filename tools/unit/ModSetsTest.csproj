@@ -6,6 +6,7 @@
     <Compile Include="ModSetsTest.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModSets.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModSets.Build.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/JoinCode.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModSync.cs" />
     <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
     <Compile Include="../../src/TLDRevamp/Net/ModCatalog.cs" />

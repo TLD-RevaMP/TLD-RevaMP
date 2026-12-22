@@ -155,19 +155,25 @@ namespace TLDRevamp.Net
         internal const int RejoinMinutes = 30;
 
         /// Written after the download: whom to join at the next start (a Steam ID or an address), for which set, until
-        /// when. Never the password: a host with one asks for it again.
-        internal static void WriteRejoin(string bepinex, string set, ulong steamId, string address, DateTime utcNow)
+        /// when. Never the password: a host with one asks for it again. A join by code keeps the code's ticket, which the
+        /// host's next session no longer takes.
+        internal static void WriteRejoin(string bepinex, string set, ulong steamId, string address, DateTime utcNow, string ticket = null)
         {
             if (!ValidName(set) || (steamId == 0) == string.IsNullOrEmpty(address)) throw new ArgumentException("rejoin: one target and a set");
             if (address != null && (address.Length > 300 || address.IndexOfAny(new[] { '\n', '\r' }) >= 0)) throw new ArgumentException("rejoin: bad address");
             UpdateSwap.WriteAtomic(Path.Combine(Dir(bepinex), "rejoin.txt"), "set " + set + "\n" + (steamId != 0 ? "steam " + steamId : "address " + address) +
-                "\nuntil " + utcNow.AddMinutes(RejoinMinutes).Ticks + "\n");
+                "\nuntil " + utcNow.AddMinutes(RejoinMinutes).Ticks + "\n" + (ValidTicket(ticket) ? "ticket " + ticket + "\n" : ""));
         }
 
         /// The rejoin target, once (the file is gone afterwards), only in the start that runs its set and before it expires.
-        internal static bool TakeRejoin(string bepinex, DateTime utcNow, out ulong steamId, out string address)
+        internal static bool TakeRejoin(string bepinex, DateTime utcNow, out ulong steamId, out string address) =>
+            TakeRejoin(bepinex, utcNow, out steamId, out address, out _);
+
+        static bool ValidTicket(string t) => JoinCode.IsTicket(t) && t.Length <= 40 && t.IndexOfAny(new[] { '\n', '\r' }) < 0;
+
+        internal static bool TakeRejoin(string bepinex, DateTime utcNow, out ulong steamId, out string address, out string ticket)
         {
-            steamId = 0; address = null;
+            steamId = 0; address = null; ticket = null;
             string f = Path.Combine(Dir(bepinex), "rejoin.txt");
             if (!File.Exists(f)) return false;
             string set = null; long until = 0;
@@ -178,12 +184,14 @@ namespace TLDRevamp.Net
                     if (line.StartsWith("set ", StringComparison.Ordinal)) set = line.Substring(4).Trim();
                     else if (line.StartsWith("steam ", StringComparison.Ordinal)) ulong.TryParse(line.Substring(6), out steamId);
                     else if (line.StartsWith("address ", StringComparison.Ordinal)) address = line.Substring(8).Trim();
+                    else if (line.StartsWith("ticket ", StringComparison.Ordinal)) ticket = line.Substring(7).Trim();
                     else if (line.StartsWith("until ", StringComparison.Ordinal)) long.TryParse(line.Substring(6), out until);
                 }
             }
             finally { try { File.Delete(f); } catch (IOException) { } }
             bool ok = set != null && set == Active(bepinex) && set != Mine && utcNow.Ticks < until && (steamId != 0 || !string.IsNullOrEmpty(address));
-            if (!ok) { steamId = 0; address = null; }
+            if (!ValidTicket(ticket)) ticket = null;
+            if (!ok) { steamId = 0; address = ticket = null; }
             return ok;
         }
 

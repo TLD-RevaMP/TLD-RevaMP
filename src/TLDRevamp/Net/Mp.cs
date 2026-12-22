@@ -110,6 +110,15 @@ namespace TLDRevamp.Net
             return Status();
         }
 
+        /// Join by a host's code. False: it is no code (or has a typo), and nothing was started.
+        public static bool JoinByCode(string code)
+        {
+            if (!JoinCode.TryRead(code, out ulong host, out uint secret)) return false;
+            Session.LastJoinSteamId = host; Session.LastJoinAddress = null;
+            JoinFriend(host, JoinCode.Ticket(secret));
+            return true;
+        }
+
         /// The client's connection route (bridge `net route`): relay datacenter, ping — proves a relay test really is one.
         public static string Route() => Client != null && Client.T.Connections.Count > 0 ? SteamCompat.Route(Client.T.Connections[0]) : "{\"error\":\"not connected as a client\"}";
 
@@ -336,7 +345,7 @@ namespace TLDRevamp.Net
             // each part on its own: one throw (a null somewhere in one object's frame) used to end the whole session for
             // everyone (Stop, since the v0.36 skeleton). Now it is logged and the rest of the frame runs; only a part
             // that fails every frame for StopAfterFaultsS ends the session — broken, not unlucky.
-            Guard(0, "server", () => Server?.Tick());
+            Guard(0, "server", () => { Server?.Tick(); if (Server != null) GuestSave.Tick(Server); });
             Guard(1, "client", () => Client?.Tick());
             Guard(2, "session", Session.Tick);
             Guard(3, "bots", () => { DevHooks.BotsTick?.Invoke(); });
@@ -465,6 +474,7 @@ namespace TLDRevamp.Net
             Port = port;
             T = SteamTransport.ListenIP(port);
             T.AddListenP2P(Mp.P2PPort);
+            NewCode();
             T.MaxMsgsPerConnFrame = PollMsgsPerPlayer; T.MaxBytesPerConnFrame = PollBytesPerPlayer;
             T.Message = OnMessage;
             T.Disconnected = OnDisconnected;

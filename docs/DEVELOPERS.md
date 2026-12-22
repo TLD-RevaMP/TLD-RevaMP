@@ -104,7 +104,10 @@ the old ones. Saves and settings stay. **Everyone in a session must run the same
 The game's own **Multiplayer** button (pause menu and main menu) opens RevaMP's multiplayer screen instead of the
 Steam lobby, and **F11** opens it too (`Plugin.KeyMpScreen`, `src/TLDRevamp/Net/MpScreen.cs`). The host's card offers
 **Host** (a password is optional, and the host must have a world loaded or started); a friend's card offers **Join**.
-**Join by address** connects by IP and port for LAN play and dedicated servers, with `27070` as the default port.
+**Join by code** takes a host's join code (`src/TLDRevamp/Net/JoinCode.cs`): the host's Steam account number and a secret
+that is new for every session, in 12 letters and digits. It works without being Steam friends and without the password;
+the secret goes where the password goes in the Hello. The same field takes an address: it connects by IP and port for
+LAN play and dedicated servers, with `27070` as the default port.
 
 The transport is Steam Networking Sockets (`src/TLDRevamp/Net/SteamTransport.cs`): Steam P2P for friends, with NAT
 traversal and relay, so no port forwarding is needed. The mod also listens on a UDP port (default `27070`) so a

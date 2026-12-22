@@ -1,33 +1,33 @@
 {
  "format": 1,
- "seq": 1,
- "issued": "2026-12-22T07:37:17+01:00",
+ "seq": 3,
+ "issued": "2026-12-22T19:59:34+01:00",
  "release": {
-  "version": "0.70.0",
+  "version": "0.70.2",
   "protocol": 65,
   "savesChanged": false,
-  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.0/TLD-RevaMP-0.70.0.zip",
-  "size": 2129128,
-  "sha256": "f92ec5dab8493d9577d208dc8c5d4afbcda2747db07c6ffab6cb078cd2d96de0",
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.2/TLD-RevaMP-0.70.2.zip",
+  "size": 2143727,
+  "sha256": "1f4034ee834d66856c40ef45577d9138cef2f9da2845e309efbf30a6e2a58b5b",
   "files": [
    {
     "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
-    "sha256": "89a71222bf05cd9388874c6c2a72c7ea15964c4ee02932b9f3f52f0232141b18"
+    "sha256": "6b0f01bcc53e67dd738af384a349c4fc5496cc6d86ba7495fb250632ffe17815"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
-    "sha256": "5291071d5c4b73bb5df6933e0801f9501cb0b4bd5eb684f1629a16e1c2783cee"
+    "sha256": "d9b9a53a8b51badea38bbd0047c04c2e88bcaa28c437376a826f18cd207e1d14"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
-    "sha256": "8efe1eb44af8dcf06dfa062a758a7737a5f059b828e0102e68d2e1edd294cbea"
+    "sha256": "a1c70ab7b5079764bff303d232067dd0d9714bae29b8d48152b8ba64164408af"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
-    "sha256": "b374133025a69601b6407aaf50b3c6ad669b4eb281b9d676e1abf12bbe3dd09f"
+    "sha256": "61f5cfbcddd5f819dd6a675bd5896947692d13a41802fbf5ac38e4722a0faa94"
    }
   ],
-  "notes": "RevaMP now updates itself (it always asks first), a friend's mods can follow you into their game, and a failed join tells you why. Four new and updated mods come with it. Everyone in a session needs 0.70.0."
+  "notes": "A server browser: open your game to everyone, only your friends or nobody, and find others to drive with. Everyone in a session needs 0.70.2."
  },
  "withdrawn": []
 }

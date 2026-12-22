@@ -27,7 +27,7 @@ static class HosesTest
             t.transform.position = new Vector3(i * 0.17f, 1f, 0f);
             t.C = t.Add<CapsuleCollider>();
             t.Add<Rigidbody>();
-            var p = t.Add<pickupable>(); p.tube = t; p.disableThisWhenStored = t.transform;
+            var p = t.Add<pickupable>(); p.tube = t; t.p = p; p.disableThisWhenStored = t.transform;
             h.Segs[i] = t; h.Ps[i] = p;
         }
         h.Main = h.Segs[2];
@@ -137,6 +137,39 @@ static class HosesTest
         var noBody = MakeCap("Building", h.Segs[0].transform.position, 1f, body: false);
         EntityHoses.OwnedNow(h.E);
         Check(h.Segs[0].Calls.Count == 0 && h.Segs[5].Calls.Contains("attach Can/TankCap"), "a cap with no body to join is skipped (tubescript.AddJoint needs one)");
+
+        // ---- lying in another player's car: theirs, but not while its user has it on a cap or has just let go of it
+        var lying = new[] { Entities.ClaimReason.CargoRelease, Entities.ClaimReason.Contents, Entities.ClaimReason.ContentsPlaced };
+        h.Segs[5].Detach();   // as every copy (CopyNow): its ends are only shown on their caps
+        bool kept = true, taken = true;
+        foreach (var r in lying) kept &= EntityHoses.SkipTouchClaim(h.E, r);   // B5's anchor is on the can's open cap
+        Check(kept, "an end on an open cap: the car's owner doesn't take the hose");
+        EntityHoses.KeepInUse = false;
+        foreach (var r in lying) taken &= !EntityHoses.SkipTouchClaim(h.E, r);
+        EntityHoses.KeepInUse = true;
+        Check(taken, "A/B off: taken, as before");
+        can.valve = 0f; noBody.valve = 0f; taken = true;
+        foreach (var r in lying) taken &= !EntityHoses.SkipTouchClaim(h.E, r);
+        Check(taken, "no end on a cap: it only lies there, the car's owner takes it");
+        h.E.LetGoAt = Time.realtimeSinceStartup - 0.5f;
+        Check(EntityHoses.SkipTouchClaim(h.E, Entities.ClaimReason.CargoRelease), "let go half a second ago: wait for its poses (mounting an end lets go first)");
+        h.E.LetGoAt = Time.realtimeSinceStartup - EntityHoses.SettleS - 0.1f;
+        Check(!EntityHoses.SkipTouchClaim(h.E, Entities.ClaimReason.Contents), "and taken after that");
+        can.valve = 1f;
+
+        // ---- the loose end's valve with nobody holding the hose
+        var running = h.Segs[0]; running.isMain = true;   // not B2, the item's body
+        h.Segs[0].owncap.valve = 0.7f;
+        h.Ps[0].pickedUp = true;
+        PatchCall("NobodyDrains", "Postfix", new object[] { running });
+        Check(h.Segs[0].owncap.valve == 0.7f, "held: the hand moves the valve");
+        h.Ps[0].pickedUp = false;
+        Entities.InSession = true; Entities.Copies.Add(h.Main.gameObject);
+        PatchCall("NobodyDrains", "Postfix", new object[] { running });
+        Check(h.Segs[0].owncap.valve == 0.7f, "another player's copy: left as its owner has it");
+        Entities.Copies.Clear(); Entities.InSession = false;
+        PatchCall("NobodyDrains", "Postfix", new object[] { running });
+        Check(h.Segs[0].owncap.valve == 0f && EntityHoses.ValvesClosed == 1, "let go: the valve closes, the tank keeps its fuel (single player too)");
 
         // ---- draining another player's tank through the loose end's cap
         var tank = can.Tank; tank.F.amount = 20f;

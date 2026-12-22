@@ -239,7 +239,7 @@ namespace TLDRevamp.Net
                 "TMP_IF_SaveName", "ButtonFastUp", "ButtonFastDown", "ButtonJumpUp", "ButtonJumpDown", "ButtonSetActive", "ButtonSave", "ButtonDelete", "TextDelete" })
             { var o = t.Find(n); if (o != null) o.gameObject.SetActive(false); }
             _title = Text(t, "PageText"); _count = Text(t, "SaveCountText");
-            var card = t.Find("InfoBackGround");
+            var card = t.Find("InfoBackGround"); CardHeight.Keep(card);
             _name = Text(card, "Text (1)"); _version = Text(card, "TextMapname");
             _name.enableAutoSizing = true; _name.fontSizeMax = 50; _name.fontSizeMin = 20;
             _name.overflowMode = TextOverflowModes.Ellipsis;
@@ -255,7 +255,8 @@ namespace TLDRevamp.Net
             _message = Text(t, "TextCantSave");
             var mr = (RectTransform)_message.transform; mr.anchoredPosition = new Vector2(439, 603); mr.sizeDelta = new Vector2(501, 140);   // up to the card: room for an update summary
             _message.enableAutoSizing = true; _message.fontSizeMax = 32; _message.fontSizeMin = 16;
-            _message.alignment = TextAlignmentOptions.Center; _message.richText = false; _message.enableWordWrapping = true;
+            _message.alignment = TextAlignmentOptions.Center;
+            NoticePaper.Put(_message, CardPlain(card.GetComponent<Image>().sprite), _name, 32f, ButtonOrange);
             var action = Button(t, "ButtonSave", () => { });   // hidden: only the template of the tapes' Install / Enable buttons
             _source = Button(t, "ButtonLoad", CopyNeeded);            // "Copy list" (RefreshNeeded labels it)
             _refresh = Button(t, "ButtonLoadLast", InstallNeededAll); // "Install all"

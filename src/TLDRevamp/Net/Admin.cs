@@ -74,6 +74,12 @@ namespace TLDRevamp.Net
                 string a = parts.Length > 1 ? parts[1].Trim().ToLowerInvariant() : "";
                 if (a != "on" && a != "off") return false;
             }
+            if (name == "save" && !IsAdmin(from))   // anyone in the game may ask for it, if the host allows it
+            {
+                string no = GuestSave.For(this, ById(from, out var g) ? g.Name : "A guest");
+                if (no != null) Tell(from, no);
+                return true;
+            }
             if (!IsAdmin(from)) { AdminRefused++; Tell(from, "/" + name + " is for the server's admins."); return true; }
             foreach (var line in Run(text.Substring(1), from).Split('\n')) Tell(from, line);
             return true;

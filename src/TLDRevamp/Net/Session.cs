@@ -22,6 +22,30 @@ namespace TLDRevamp.Net
             set { _password = SessionSettingsRules.CleanPassword(value); }
         }
 
+        /// This session's join code (JoinCode), or null when this machine has no Steam account to be reached by. New for
+        /// every session, and after JoinCode.MaxWrong wrong ones.
+        public string Code { get; private set; }
+        private string _ticket;
+        private int _wrongCodes;
+
+        internal void NewCode()
+        {
+            _wrongCodes = 0;
+            ulong me = Mp.MySteamId();
+            if (!JoinCode.Joinable(me)) { Code = _ticket = null; return; }
+            uint secret = JoinCode.NewSecret();
+            Code = JoinCode.Make(me, secret); _ticket = JoinCode.Ticket(secret);
+        }
+
+        public Visibility Visibility = MpScreen.HostVisibility;
+
+        /// This game as the browser lists it.
+        internal LobbyInfo Describe() => new LobbyInfo
+        {
+            HostId = Mp.MySteamId(), HostName = Session.MyName(), Version = Plugin.Version, GameVersion = Application.version, Protocol = Protocol.Version, Mode = GameMode.Code() ?? "",
+            Players = ReadyCount() + 1, Max = MaxPlayers, Locked = Password.Length > 0, Hardcore = Hardcore.On, Mods = ModSyncHost.List().Mods.Count, Place = LobbyDirectory.MyPlace(),
+        };
+
         public static int MaxPlayers = 16;   // the host included
         public const int ChatMaxLen = 160;
         private readonly HashSet<ulong> _kicked = new HashSet<ulong>();
@@ -80,7 +104,27 @@ namespace TLDRevamp.Net
             if (sid != 0 && _kicked.Contains(sid)) { Reject(c, JoinErrors.Make(JoinErrors.Kicked), Protocol.RejectKicked, name); return false; }
             // Both sides are cleaned before they are compared, so a host whose stored password predates the
             // cleaning (or a joiner who typed a trailing space) is not refused for a password that is right.
-            if (Password.Length > 0 && SessionSettingsRules.CleanPassword(pw) != SessionSettingsRules.CleanPassword(Password))
+            // a join code instead: the right one needs no password, an old one is refused even where there is none
+            if (JoinCode.IsTicket(pw))
+            {
+                if (_ticket == null || pw != _ticket)
+                {
+                    if (++_wrongCodes >= JoinCode.MaxWrong)
+                    {
+                        NewCode();
+                        Plugin.Log.LogWarning("[anomaly] join code: " + JoinCode.MaxWrong + " wrong ones; this session has a new code");
+                    }
+                    Reject(c, JoinErrors.Make(JoinErrors.CodeOld), Protocol.RejectOther, name);
+                    return false;
+                }
+            }
+            // who may come without the code; a player already in stays when the host changes it
+            else if (!(p != null && p.SteamId != 0) && !LobbyInfo.LetsIn(Visibility, LobbyDirectory.IsFriend(sid), byAddress: !T.CameBySteam(c)))
+            {
+                Reject(c, JoinErrors.Make(JoinErrors.FriendsOnly), Protocol.RejectOther, name);
+                return false;
+            }
+            else if (Password.Length > 0 && SessionSettingsRules.CleanPassword(pw) != SessionSettingsRules.CleanPassword(Password))
             {
                 Reject(c, JoinErrors.Make(pw.Length == 0 ? JoinErrors.PasswordNeeded : JoinErrors.PasswordWrong), Protocol.RejectPassword, name);
                 return false;
@@ -303,6 +347,7 @@ namespace TLDRevamp.Net
             if (Lines.Count > 100) Lines.RemoveAt(0);
             ChatShown++;
             Plugin.Log.LogInfo("chat: " + (kind == 0 ? name + ": " : "* ") + text);
+            GuestSave.Answer(kind, text);
             try { LineAdded?.Invoke(l); } catch (Exception e) { Plugin.Log.LogWarning("chat line: " + e.Message); }
         }
 
@@ -326,6 +371,7 @@ namespace TLDRevamp.Net
         internal static void Tick()
         {
             Presence();
+            LobbyDirectory.Tick();
             SessionRules.WatchDeathDrops();
             var c = Mp.Client;
             if (c == null) return;
@@ -353,7 +399,7 @@ namespace TLDRevamp.Net
                 // the rejoin after the restart goes where this join went: the client's own target, whatever started it
                 // (LastJoin* is the Multiplayer screen's Join button only: another join wrote no rejoin, 2026-12-19)
                 var to = ModSync.RejoinTarget(c.HostSteamId, c.JoinAddress);
-                ModSyncPrompt.Show(needed, needed.Host, to.SteamId, to.Address);
+                ModSyncPrompt.Show(needed, needed.Host, to.SteamId, to.Address, JoinCode.IsTicket(c.Password) ? c.Password : null);
                 if (onMenu || inHostWorld) MpScreen.Close();
                 else
                 {
@@ -442,7 +488,7 @@ namespace TLDRevamp.Net
             if (!SteamTransport.SteamReady || Time.realtimeSinceStartup - _presenceAt < 2f) return;
             _presenceAt = Time.realtimeSinceStartup;
             string v = "";
-            if (Mp.Server != null && !DedicatedServer.Enabled)
+            if (Mp.Server != null && !DedicatedServer.Enabled && Mp.Server.Visibility != Visibility.Private)
                 v = Protocol.Version + "|" + (Mp.Server.Password.Length > 0 ? 1 : 0) + "|" + (Mp.Server.ReadyCount() + 1) + "|" + MpServer.MaxPlayers + "|" + Plugin.Version + "|" + GameMode.Code();
             if (v == _presence && Time.realtimeSinceStartup - _presenceWrittenAt < PresenceEveryS) return;
             bool ok = false;
@@ -455,12 +501,13 @@ namespace TLDRevamp.Net
         /// Quitting: friends must not see a game that is gone (Application.quitting).
         internal static void ClearPresence()
         {
+            LobbyDirectory.Close();
             try { if (SteamTransport.SteamReady) SteamFriends.ClearRichPresence(); } catch { /* best effort: Steam may already be shutting down */ }
             _presence = null;
         }
 
         /// A friend's hosted game, from their rich presence: null when they don't host.
-        public sealed class Hosted { public int Protocol; public bool Locked; public int Players, Max; public string Version; public bool HasMode; public GameMode.Mode Mode; }
+        public sealed class Hosted { public int Protocol; public bool Locked; public int Players, Max; public string Version; public bool HasMode; public GameMode.Mode Mode; public bool Hardcore, Public; public int Mods, PingMs = -1; }
         public static Hosted FriendHosts(ulong friend)
         {
             string v;

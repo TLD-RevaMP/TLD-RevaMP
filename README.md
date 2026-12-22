@@ -48,6 +48,11 @@ Load a save first then press the Host button in the multiplayer menu your friend
 **Client**:
 Join your friends through the multiplayer menu their name should be there and you click on them then click on "Join".
 
+**Join codes**: you don't have to be Steam friends. The host's card in the multiplayer menu shows a code like
+`K7QF-2M9X-4TRD`, with a button to copy it. Whoever has the code presses **Join by code**, enters it and presses **Join**.
+- Whoever has the code gets in, even if you set a password. You get a new code every time you host.
+- The code contains your Steam account number, so it can lead to your Steam profile. It doesn't contain your IP address.
+
 ### While you play some things that may be handy.
 
 - **Text chat** can be opened using **Enter**
@@ -144,7 +149,7 @@ When you host, Settings → Revamp → **Mod mirror** can point at your own list
 
 - **RevaMP's own settings**: **Settings → Revamp**, a tab in the game's own settings menu. Everything is explained
   where you change it, and there is a **Reset** button.
-- **After the Godot release**: how to keep the Unity game RevaMP runs on, and what RevaMP will and won't support:
+- **The Godot version** comes on its own Steam branch; RevaMP stays on the Unity beta. What to know, and what we will support:
   [docs/KEEP-UNITY.md](docs/KEEP-UNITY.md).
 - **For developers**: how it works, the debug tools and how to build it: [docs/DEVELOPERS.md](docs/DEVELOPERS.md).
 - **Modding**: the multiplayer API other mods are built on: [docs/MODDING-MULTIPLAYER.md](docs/MODDING-MULTIPLAYER.md).
