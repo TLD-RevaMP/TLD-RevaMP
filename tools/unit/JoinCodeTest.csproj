@@ -1,0 +1,8 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- offline unit test of the join codes: dotnet run (project tools/unit/JoinCodeTest.csproj) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="JoinCodeTest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/JoinCode.cs" />
+  </ItemGroup>
+</Project>

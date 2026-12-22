@@ -586,7 +586,7 @@ namespace TLDRevamp.Net
 
             if (connecting)
             {
-                Card(Session.LastJoinSteamId != 0 ? Session.Persona(new CSteamID(Session.LastJoinSteamId)) : Session.LastJoinAddress ?? "", "",
+                Card(Session.LastJoinSteamId != 0 ? KnownName(Session.LastJoinSteamId) : Session.LastJoinAddress ?? "", "",
                      "Joining…", c.MyId > 0 ? "Loading the host's world" : "Connecting", "", "", "");
                 Show(_primary, true, "Cancel");
             }
@@ -614,10 +614,11 @@ namespace TLDRevamp.Net
                                 + (talking ? "  <color=#2E7D32>talking</color>" : muted ? "  <color=#B03030>muted</color>" : "");
                     if (p.Me)
                         Card(p.Name, p.Host ? "Host" : p.Ping >= 0 ? p.Ping + " ms" : "", role,
-                             "Chat: " + ChatKey(), "Talk: " + TalkKey(), "Voice: " + VoiceModeText(),
+                             "Chat: " + ChatKey(), "Talk: " + TalkKey(), host && Mp.Server.Code != null ? "Join code: <b>" + Mp.Server.Code + "</b>" : "Voice: " + VoiceModeText(),
                              host ? (Mp.Server.Password.Length > 0 ? "Password: yes" : "Password: none") : "");
                     else
                         Card(p.Name, p.Host ? "Host" : p.Ping >= 0 ? p.Ping + " ms" : "", role, "", "", "", "");
+                    if (p.Me && host && Mp.Server.Code != null) Show(_secondary, true, "Copy join code");
                     if (!p.Me)
                     {
                         Show(_mute, true, muted ? "Unmute" : "Mute");
@@ -629,8 +630,8 @@ namespace TLDRevamp.Net
             }
             else if (_addressMode)
             {
-                Card("Join by address", "", "For games on your own network (LAN)", "or a host's public address.", "Enter IP:port below,", "e.g. 203.0.113.5:27070", "");
-                showInput = true; placeholder = "IP address:port";
+                Card("Join by code", "", "Type or paste the host's join code,", "e.g. K7QF-2M9X-4TRD. You don't have", "to be Steam friends.", "Or an address, e.g. on your network:", "203.0.113.5:27070");
+                showInput = true; placeholder = "Join code or IP:port";
                 Show(_primary, true, "Join");
                 Show(_secondary, true, "Back to friends");
             }
@@ -647,17 +648,17 @@ namespace TLDRevamp.Net
                 showInput = h != null && h.Locked; placeholder = "Password";
                 Show(_primary, h != null, "Join");
                 if (h != null) _primary.interactable = compatible;
-                Show(_secondary, true, "Join by address");
+                Show(_secondary, true, JoinByCodeLabel);
             }
             else
             {
                 // the right-hand label says what friends see: the card read as "you host" (Volkan, 2026-11-11)
                 Card(Session.MyName(), "Not hosting", world ? "Host this game for your friends." : "Start or load a game first,",
                      world ? "Steam friends then see it here" : "then host it from this menu.",
-                     world ? "and join from their Multiplayer menu." : "", "Friends who play now are listed", "on the left: pick one to join.");
+                     world ? "and others can use your join code." : "", "Friends who play now are listed", "on the left: pick one to join.");
                 showInput = world; placeholder = "Password (optional)";
                 Show(_primary, world, "Host");
-                Show(_secondary, true, "Join by address");
+                Show(_secondary, true, JoinByCodeLabel);
             }
             if (!_primary.gameObject.activeSelf || connecting || inGame || _addressMode || sel2 == null) _primary.interactable = true;
             if (!inGame && !connecting) Show(_mute, true, "Refresh");
@@ -701,6 +702,16 @@ namespace TLDRevamp.Net
                                             (Voice.Setting != Voice.Mode.Off && Voice.EveryoneKey > 0 ? ", everyone: hold " + Voice.EveryoneKeyName : "");
         private static string VoiceModeText() => Voice.Setting == Voice.Mode.PushToTalk ? "push to talk" : Voice.Setting == Voice.Mode.OpenMic ? "open mic" : "off (Settings → Revamp)";
 
+        /// The button that opens the field for a join code or an address.
+        private const string JoinByCodeLabel = "Join by code";
+
+        /// A host joined by code is often no friend: Steam may not know their name yet.
+        private static string KnownName(ulong steamId)
+        {
+            string name = Session.Persona(new CSteamID(steamId));
+            return string.IsNullOrEmpty(name) || name == "[unknown]" ? "The host" : name;
+        }
+
         // ---- actions
         internal static void Primary()
         {
@@ -713,7 +724,9 @@ namespace TLDRevamp.Net
                 else if (_addressMode)
                 {
                     string addr = _input.text.Trim();
-                    if (addr.Length == 0) { _message = "Enter an address first."; }
+                    if (addr.Length == 0) { _message = "Enter a join code or an address first."; }
+                    else if (Mp.JoinByCode(addr)) { }
+                    else if (JoinCode.LooksLikeCode(addr)) { _message = "That isn't a join code: 12 letters and digits, like K7QF-2M9X-4TRD. Check it for a typo."; _input.SetTextWithoutNotify(addr); Refresh(); return; }
                     else { if (addr.IndexOf(':') < 0) addr += ":27070"; Session.LastJoinAddress = addr; Session.LastJoinSteamId = 0; Mp.Join(addr); }
                 }
                 else
@@ -733,6 +746,15 @@ namespace TLDRevamp.Net
         {
             // The shared button keeps its OWN action ("Join by address"): it used to be routed to the settings
             // panel, which is what took "Join by address" away. The dedicated settings button opens the panel.
+            // The host, who has nobody to join, copies the join code with it.
+            if (Mp.Server != null)
+            {
+                if (Mp.Server.Code == null) return;
+                GUIUtility.systemCopyBuffer = Mp.Server.Code;
+                _message = "Join code copied. Send it to whoever should join.";
+                Refresh();
+                return;
+            }
             _addressMode = !_addressMode; _selAny = false; _message = "";
             _input.SetTextWithoutNotify("");
             Refresh();

@@ -44,7 +44,7 @@ namespace TLDRevamp.Net
 
         // ---- the codes (stable: they go into bug reports, and from the host to the joiner)
         public const string Version = "MP-VERSION", Build = "MP-BUILD", Request = "MP-REQUEST",
-            PasswordNeeded = "MP-PASSWORD", PasswordWrong = "MP-PASSWORD-WRONG", Full = "MP-FULL",
+            PasswordNeeded = "MP-PASSWORD", PasswordWrong = "MP-PASSWORD-WRONG", CodeOld = "MP-CODE-OLD", Full = "MP-FULL",
             Kicked = "MP-KICKED", Banned = "MP-BANNED", Identity = "MP-IDENTITY", AlreadyIn = "MP-ALREADY-IN",
             Mods = "MP-MODS", LoaderMods = "MP-LOADER-MODS",
             GameVersion = "MP-GAME-VERSION", GameFiles = "MP-GAME-FILES", WorldMods = "MP-WORLD-MODS",
@@ -57,7 +57,7 @@ namespace TLDRevamp.Net
         /// Every code the catalog knows, for the tests and the docs.
         public static readonly string[] All =
         {
-            Version, Build, Request, PasswordNeeded, PasswordWrong, Full, Kicked, Banned, Identity, AlreadyIn, Mods, LoaderMods,
+            Version, Build, Request, PasswordNeeded, PasswordWrong, CodeOld, Full, Kicked, Banned, Identity, AlreadyIn, Mods, LoaderMods,
             GameVersion, GameFiles, WorldMods, Unreached, UnreachedAddress, Blocked, SteamOffline, SteamMissing, BadAddress,
             GameLobby, HostLeft, Lost, LostInGame, LoadFailed, MapType, HostData, OldTerrain, TerrainMissing, Refused,
         };
@@ -118,6 +118,12 @@ namespace TLDRevamp.Net
                     e.Fix = "Check it with the host and type it again.";
                     e.Remedy = Remedy.Password;
                     e.HostLine = name + " couldn't join: wrong password.";
+                    break;
+                case CodeOld:
+                    e.Title = "Join code no longer works";
+                    e.What = "The host is playing, but this isn't their current join code. They get a new one each time they host.";
+                    e.Fix = "Ask the host for the code they have now, then join again.";
+                    e.HostLine = name + " couldn't join: an old join code.";
                     break;
                 case Full:
                     e.Title = "Game is full";

@@ -40,6 +40,7 @@ Shown with example facts: the host plays 0.69.6, the joiner has 0.69.5; client 1
 | `MP-REQUEST` | Join request not understood | The host's game couldn't read your join request. That happens when the two games have very different TLD Revamp builds. | Both install the same TLD Revamp release (the host has 0.69.6), then join again. | client 2's join request couldn't be read (another TLD Revamp build). |
 | `MP-PASSWORD` | Password needed | This game is protected with a password. | Type the host's password in the password field, then press Join. | client 2 tried to join without the password. |
 | `MP-PASSWORD-WRONG` | Wrong password | The password you typed isn't the host's. | Check it with the host and type it again. | client 2 couldn't join: wrong password. |
+| `MP-CODE-OLD` | Join code no longer works | The host is playing, but this isn't their current join code. They get a new one each time they host. | Ask the host for the code they have now, then join again. | client 2 couldn't join: an old join code. |
 | `MP-FULL` | Game is full | The host's game already has 16 players, the most it allows. | Try again when someone has left. | client 2 couldn't join: the game is full. |
 | `MP-KICKED` | Kicked from the game | The host removed you from this game. | You can join again when the host starts a new session. | client 2 was kicked earlier this session and can't rejoin. |
 | `MP-BANNED` | Banned from this server | The host has banned you from this server. | Only the host can lift a ban. | client 2 is banned and was turned away. |
