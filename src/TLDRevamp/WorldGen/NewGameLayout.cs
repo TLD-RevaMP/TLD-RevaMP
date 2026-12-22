@@ -9,7 +9,9 @@ namespace TLDRevamp.WorldGen
     /// it, and the map dropdown below; rows added later each found their own place (TerrainChoice's terrain copy into
     /// that empty space beside the check boxes, Road end and RevaMP's terrain row 85 px under the map, on top of each
     /// other and of the image-map settings). The user, 2026-11-10: biome and terrain belong below map and road end, as
-    /// "Biome:" and "Terrain:", and the check boxes line up with the rows' labels.
+    /// "Biome:" and "Terrain:", and the check boxes line up with the rows' labels. RevaMP's own check boxes (Hardcore,
+    /// Starting fuel: NewGameOptions, 2026-12-22) are a second column beside the game's, or under them where the game's
+    /// words are too long for two columns.
     ///
     /// Now, top to bottom: the seed (the game's), the check boxes at the labels' left edge, then one column of rows
     /// 85 px apart: Map, Road end, Biome, Terrain, then any other row a mod added; the image-map settings (shown for a
@@ -18,7 +20,7 @@ namespace TLDRevamp.WorldGen
     /// second while the menu is up). A layout it does not recognise (no biome or map row) is left as it is.
     public static class NewGameLayout
     {
-        public const float RowStep = 85f, ToggleStep = 64f, Gap = 20f, MapSettingsGap = 60f;
+        public const float RowStep = 85f, ToggleStep = 64f, ToggleColumn = 370f, Gap = 20f, MapSettingsGap = 60f;
         public static string Last = "not run";
 
         private static Transform _content;
@@ -51,6 +53,7 @@ namespace TLDRevamp.WorldGen
         private static void Relayout()
         {
             foreach (var t in _colon) if (t != null && t.text.Length > 0 && !t.text.EndsWith(":")) t.text += ":";
+            NewGameOptions.Ensure(_content);
             int sig = Signature(_content);
             if (sig == _signature) return;
             Apply(_content);
@@ -103,6 +106,7 @@ namespace TLDRevamp.WorldGen
         {
             RectTransform biome = null, map = null, terrain = null, roadEnd = null, mapSettings = null;
             var toggles = new List<RectTransform>();
+            var own = new List<RectTransform>();
             var others = new List<RectTransform>();
             for (int i = 0; i < content.childCount; i++)
             {
@@ -115,6 +119,7 @@ namespace TLDRevamp.WorldGen
                     case "DropdownRoadEnd": roadEnd = rt; break;
                     case "TerrainChoiceRow": case TerrainNewGameUi.DropdownName: terrain = rt; break;
                     case "ImageMapSetting": mapSettings = rt; break;
+                    case NewGameOptions.HardcoreName: case NewGameOptions.FuelName: own.Add(rt); break;
                     case "TogglePeaceful": case "ToggleSurvival": case "ToggleHomesick": toggles.Add(rt); break;
                     default:
                         // another mod's row in the right-hand column
@@ -143,6 +148,23 @@ namespace TLDRevamp.WorldGen
                 rt.anchoredPosition = new Vector2(x, y);
                 y -= ToggleStep;
             }
+            // RevaMP's boxes: beside them from the first box's height, or under them
+            bool beside = true;
+            foreach (var t in toggles)
+            {
+                var words = t.gameObject.activeSelf ? NewGameOptions.Label(t) : null;
+                if (words != null && t.rect.width > 0f && words.rectTransform.localPosition.x + words.rectTransform.rect.xMin - t.rect.xMin + words.preferredWidth > ToggleColumn - 15f) beside = false;
+            }
+            float ownY = beside ? Original(biome).y : y;
+            foreach (var name in NewGameOptions.Names)
+            {
+                var rt = own.Find(r => r.name == name);
+                if (rt == null) continue;
+                if (fromRight) rt.anchorMin = rt.anchorMax = new Vector2(1f, 1f);
+                rt.anchoredPosition = new Vector2(beside ? x + ToggleColumn : x, ownY);
+                ownY -= ToggleStep;
+            }
+            y = Mathf.Min(y, ownY);
             y -= (60f - ToggleStep) + Gap;   // the last box is 60 high
 
             // the rows: map, road end, biome, terrain, then other mods' rows in their own order
@@ -175,7 +197,7 @@ namespace TLDRevamp.WorldGen
                 float lastRowBottom = y + RowStep - 70f;
                 mapSettings.anchoredPosition = new Vector2(o.x, o.y + (lastRowBottom - MapSettingsGap) - (o.y + top));
             }
-            Last = "laid out: " + toggles.Count + " check box(es), " + rows.Count + " row(s)" + (mapSettings != null ? ", map settings below" : "");
+            Last = "laid out: " + (toggles.Count + own.Count) + " check box(es)" + (own.Count == 0 ? "" : beside ? " in two columns" : " in one column") + ", " + rows.Count + " row(s)" + (mapSettings != null ? ", map settings below" : "");
         }
 
         /// The map row's label (its "Map:" text: a TMP text of its own, not the dropdown's caption or list).

@@ -4,7 +4,7 @@ using HarmonyLib;
 
 namespace TLDRevamp.Fixes
 {
-    /// Settings → Revamp → World → Starting fuel (on: as the game). Off: a new world's start house comes without its petrol
+    /// The new-game screen's Starting fuel box (WorldGen.WorldOptions; on: as the game). Off: a new world's start house comes without its petrol
     /// and diesel barrels (asked 2026-11-27). Only when the world is made: the start house's fixed contents are made once
     /// per world (poiScript.FixedSpawn, guarded by its building record's spawnedFixed), on the host or in single player,
     /// and a joiner gets the world from the host; a saved world keeps what it has. The start house is the building whose

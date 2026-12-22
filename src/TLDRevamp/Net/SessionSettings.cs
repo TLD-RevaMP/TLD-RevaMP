@@ -146,19 +146,11 @@ namespace TLDRevamp.Net
             set => RevampSettings.SetInt("hostVoiceEveryone", value ? 1 : 0);
         }
 
-        /// The host's own Hardcore switch, the one Settings → Revamp → World shows (it applies in single player too).
+        /// The host world's own Hardcore switch, the one Settings → Revamp → World shows (it applies in single player too).
         public static bool Hardcore
         {
-            get
-            {
-                var e = RevampSettings.Entries.Find(x => x.Key == "hardcore");
-                return e?.Get != null && e.Get() != 0;
-            }
-            set
-            {
-                var e = RevampSettings.Entries.Find(x => x.Key == "hardcore");
-                if (e?.Set != null) e.Set(value ? 1 : 0);
-            }
+            get => Net.Hardcore.Own;
+            set => Net.Hardcore.SetOwn(value);
         }
 
         internal static void ResetSessionPolicy() => DeveloperPolicy = DefaultDeveloperPolicy;

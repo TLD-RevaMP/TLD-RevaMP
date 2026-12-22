@@ -217,9 +217,12 @@ protocol, the interest rules and the byte projections are in [MULTIPLAYER-ARCHIT
   player, and are set under **Settings → Revamp → Multiplayer → Teleport requests (when you host)**.
 - **Session settings** (join placement, teleport requests, the developer policy, whether voice chat reaches
   everyone, and Hardcore) are set by the host and shown to joiners as read-only.
-- **Hardcore** (`src/TLDRevamp/Net/Hardcore.cs`, off by default): one saved switch, Settings → Revamp → World →
-  *Hardcore*, which counts in single player and is what a hosted session starts with; the host's Session settings →
-  *Hardcore* row changes the session and the switch together, and a joiner plays by the host's. While it is on, the
+- **Hardcore** (`src/TLDRevamp/Net/Hardcore.cs`, off by default): each world's own, ticked on the new-game screen
+  (`WorldGen/WorldOptions.cs`, `NewGameOptions.cs`) and kept beside its save (`<save>.world`; a save without that file
+  follows the switch for every world there was in Settings before, `hardcore` in the settings file). Settings → Revamp →
+  World → *Hardcore in this world* changes it while playing. It counts in single player and is what a hosted session
+  starts with; the host's Session settings → *Hardcore* row changes the session and the world together, and a joiner
+  plays by the host's. While it is on, the
   game's F1 developer menu closes as it opens and its last-spawn key spawns nothing (the host included; the bridge's
   own spawns are not the menu); a building's tanks (`poiScript.tanks`: faucets, water towers) hold no water, which is
   kept aside in the building's record and put back when Hardcore goes off; a crash treats every part as fully rusty
@@ -231,8 +234,8 @@ protocol, the interest rules and the byte projections are in [MULTIPLAYER-ARCHIT
   hubcaps, mirrors, sun visors, glovebox, seats), and a tool's `washtriggerscript.Wash` works anywhere but on other
   parts and tires (`Hardcore.SurfaceOf`). Bridge: `mp hardcore [on|off]` (single player: the switch, not saved),
   `mp hardcore vanish <s>`.
-- **Starting fuel** (`src/TLDRevamp/Fixes/Features/StartingFuel.cs`, on by default): Settings → Revamp → World → *Starting fuel*
-  off removes a new world's start-house barrels of petrol and diesel (three on the beta: 40 L petrol, 40 L and 23 L
+- **Starting fuel** (`src/TLDRevamp/Fixes/Features/StartingFuel.cs`, on by default): the new-game screen's *Starting fuel*
+  box off removes a new world's start-house barrels of petrol and diesel (three on the beta: 40 L petrol, 40 L and 23 L
   diesel) right after the house's fixed contents are made (`fixedSpawnScript.FStart` with `useStartCar`, once per world
   on the host or in single player: the building record's `spawnedFixed`). The other barrels, the jerry cans, the bottle
   and the start car's tank stay. Bridge: `get TLDRevamp.Fixes.StartingFuel.Last` lists the house's fuel and what went.
