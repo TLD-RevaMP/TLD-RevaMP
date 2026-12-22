@@ -14,8 +14,8 @@
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.0/HeadUnit-0.5.0.zip",
           "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
-          "sha256": "3492c01f68669c175815af6786686dc36e29933f6a726aa67c7ccbef6ddc753c",
-          "size": 88741
+          "sha256": "6437e312ff11c4c4dd3487cb7d4373341ac02af3877b876604d53f1aee44cfea",
+          "size": 88742
         },
         {
           "version": "0.4.0",
@@ -682,8 +682,8 @@
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadsigns-v0.2.0/RoadSigns-0.2.0.zip",
           "file": "BepInEx/plugins/RoadSigns/RoadSigns.dll",
-          "sha256": "d0070ab10ef1cae5432fac3f0ac2223494e29e488045e777f0a5063498a36cba",
-          "size": 53958
+          "sha256": "b35775f88e5029e4bf3328759fc377a1f9aa6e76be8cfc3f086859edb77e8790",
+          "size": 53961
         }
       ],
       "icon": "tldrevamp.roadsigns/icon.png",
