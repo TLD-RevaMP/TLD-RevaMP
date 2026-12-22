@@ -105,7 +105,7 @@ repository whose hashes match the offer, it always asks, and a version that neve
 
 ## Draft notes for players
 
-> **TLD's Godot version is coming on December 25: how to keep playing RevaMP on the Unity version: <GUIDE LINK>**
+> **TLD's Godot version comes on its own Steam branch. RevaMP runs on the Unity beta branch: stay on it. More: <GUIDE LINK>**
 >
 > Updates from inside the game, mods that follow you into a friend's game, and clear messages when a join fails.
 > Everyone in a session needs 0.70.0.
