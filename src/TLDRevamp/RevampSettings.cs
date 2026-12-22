@@ -275,6 +275,11 @@ namespace TLDRevamp
                 "How loud the other players' voices are.",
                 () => Net.Voice.Volume <= 0.3f ? 0 : Net.Voice.Volume <= 0.6f ? 1 : Net.Voice.Volume <= 0.8f ? 2 : Net.Voice.Volume <= 1.1f ? 3 : 4,
                 v => Net.Voice.Volume = new[] { 0.25f, 0.5f, 0.75f, 1f, 1.5f }[Math.Max(0, Math.Min(4, v))]);
+            Choice("hostVisibility", "Who can join (when you host)", Net.MpScreen.VisibilityNames, 1,
+                "Private: only people with your join code.\nFriends only: your Steam friends, and anyone with your join code.\n" +
+                "Public: everyone sees your game in the Multiplayer screen's list. Set a password there if you want one.\n\nThe same as " +
+                "the button in the Multiplayer screen. People who type your address (LAN) can join unless the game is private.",
+                () => (int)Net.MpScreen.HostVisibility, v => Net.MpScreen.HostVisibility = (Net.Visibility)Math.Max(0, Math.Min(2, v)));
             Choice("tpa", "Teleport requests (when you host)", new[] { "Off", "On, no wait", "On, every 1 min", "On, every 5 min", "On, every 15 min" }, 3,
                 "Players in your game can ask to teleport to another player with /tpa <name> in the chat; that player " +
                 "answers /y or /n. The wait is per player, between two requests. The same as the button on your own card " +

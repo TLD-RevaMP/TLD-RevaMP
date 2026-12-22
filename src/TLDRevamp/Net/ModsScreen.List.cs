@@ -196,32 +196,7 @@ namespace TLDRevamp.Net
             var listRt = (RectTransform)listGo.transform; listRt.SetParent(frame, false);
             listRt.anchorMin = new Vector2(0f, 0f); listRt.anchorMax = new Vector2(1f, 1f);
             listRt.offsetMin = new Vector2(80f, 140f); listRt.offsetMax = new Vector2(-80f, -228f);
-            var viewport = (RectTransform)new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D)).transform;
-            viewport.SetParent(listRt, false); viewport.anchorMin = Vector2.zero; viewport.anchorMax = Vector2.one;
-            viewport.offsetMin = Vector2.zero; viewport.offsetMax = new Vector2(-36f, 0f);
-            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);   // catches the wheel between rows
-            _rows = (RectTransform)new GameObject("Rows", typeof(RectTransform)).transform;
-            _rows.SetParent(viewport, false);
-            _rows.anchorMin = new Vector2(0f, 1f); _rows.anchorMax = new Vector2(1f, 1f); _rows.pivot = new Vector2(.5f, 1f);
-            _rows.offsetMin = Vector2.zero; _rows.offsetMax = Vector2.zero;
-            var column = _rows.gameObject.AddComponent<VerticalLayoutGroup>(); column.spacing = 14f;
-            column.childControlWidth = true; column.childControlHeight = true; column.childForceExpandWidth = true; column.childForceExpandHeight = false;
-            var fit = _rows.gameObject.AddComponent<ContentSizeFitter>(); fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
-            _scroll = listGo.AddComponent<ScrollRect>();
-            _scroll.viewport = viewport; _scroll.content = _rows; _scroll.horizontal = false; _scroll.vertical = true;
-            _scroll.movementType = ScrollRect.MovementType.Clamped; _scroll.scrollSensitivity = 60f; _scroll.inertia = false;
-
-            var bar = (RectTransform)new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar)).transform;
-            bar.SetParent(listRt, false); bar.anchorMin = new Vector2(1f, 0f); bar.anchorMax = new Vector2(1f, 1f); bar.pivot = new Vector2(1f, .5f);
-            bar.sizeDelta = new Vector2(24f, 0f); bar.anchoredPosition = Vector2.zero;
-            bar.GetComponent<Image>().color = new Color(0f, 0f, 0f, .35f);
-            var area = (RectTransform)new GameObject("Sliding Area", typeof(RectTransform)).transform;
-            area.SetParent(bar, false); area.anchorMin = Vector2.zero; area.anchorMax = Vector2.one; area.offsetMin = Vector2.zero; area.offsetMax = Vector2.zero;
-            var handle = (RectTransform)new GameObject("Handle", typeof(RectTransform), typeof(Image)).transform;
-            handle.SetParent(area, false); handle.offsetMin = Vector2.zero; handle.offsetMax = Vector2.zero;
-            var hImg = handle.GetComponent<Image>(); hImg.sprite = _buttonSprite; hImg.type = Image.Type.Sliced; hImg.color = ButtonFace;
-            var sb = bar.GetComponent<Scrollbar>(); sb.handleRect = handle; sb.targetGraphic = hImg; sb.direction = Scrollbar.Direction.BottomToTop;
-            _scroll.verticalScrollbar = sb; _scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            _rows = ScrollColumn(listRt, 14f, out _scroll);
 
             // the footer: Close where the game has Back, the message beside it on note paper
             var close = NewButton(frame, "Close", ButtonGrey, 55f, Close);
@@ -443,6 +418,39 @@ namespace TLDRevamp.Net
         /// A backdrop over the whole screen in the given colour (it also stops clicks reaching the menu behind). The menu's
         /// objects sit in a parent with no width (the Save/Load screen's backdrop is 1920 wide, its loading backdrop 3840),
         /// so stretching to it gives nothing: a fixed width, wide enough for any screen, centred and full height.
+        /// Rows on a scrolling column that fills `list`, with a scrollbar on its right in the game's look (the game browser's too).
+        internal static RectTransform ScrollColumn(RectTransform list, float spacing) => ScrollColumn(list, spacing, out _);
+        private static RectTransform ScrollColumn(RectTransform list, float spacing, out ScrollRect scroll)
+        {
+            var viewport = (RectTransform)new GameObject("Viewport", typeof(RectTransform), typeof(Image), typeof(RectMask2D)).transform;
+            viewport.SetParent(list, false); viewport.anchorMin = Vector2.zero; viewport.anchorMax = Vector2.one;
+            viewport.offsetMin = Vector2.zero; viewport.offsetMax = new Vector2(-36f, 0f);
+            viewport.GetComponent<Image>().color = new Color(0f, 0f, 0f, 0.001f);   // catches the wheel between rows
+            var rows = (RectTransform)new GameObject("Rows", typeof(RectTransform)).transform;
+            rows.SetParent(viewport, false);
+            rows.anchorMin = new Vector2(0f, 1f); rows.anchorMax = new Vector2(1f, 1f); rows.pivot = new Vector2(.5f, 1f);
+            rows.offsetMin = Vector2.zero; rows.offsetMax = Vector2.zero;
+            var column = rows.gameObject.AddComponent<VerticalLayoutGroup>(); column.spacing = spacing;
+            column.childControlWidth = true; column.childControlHeight = true; column.childForceExpandWidth = true; column.childForceExpandHeight = false;
+            var fit = rows.gameObject.AddComponent<ContentSizeFitter>(); fit.verticalFit = ContentSizeFitter.FitMode.PreferredSize;
+            scroll = list.gameObject.AddComponent<ScrollRect>();
+            scroll.viewport = viewport; scroll.content = rows; scroll.horizontal = false; scroll.vertical = true;
+            scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 60f; scroll.inertia = false;
+
+            var bar = (RectTransform)new GameObject("Scrollbar", typeof(RectTransform), typeof(Image), typeof(Scrollbar)).transform;
+            bar.SetParent(list, false); bar.anchorMin = new Vector2(1f, 0f); bar.anchorMax = new Vector2(1f, 1f); bar.pivot = new Vector2(1f, .5f);
+            bar.sizeDelta = new Vector2(24f, 0f); bar.anchoredPosition = Vector2.zero;
+            bar.GetComponent<Image>().color = new Color(0f, 0f, 0f, .35f);
+            var area = (RectTransform)new GameObject("Sliding Area", typeof(RectTransform)).transform;
+            area.SetParent(bar, false); area.anchorMin = Vector2.zero; area.anchorMax = Vector2.one; area.offsetMin = Vector2.zero; area.offsetMax = Vector2.zero;
+            var handle = (RectTransform)new GameObject("Handle", typeof(RectTransform), typeof(Image)).transform;
+            handle.SetParent(area, false); handle.offsetMin = Vector2.zero; handle.offsetMax = Vector2.zero;
+            var hImg = handle.GetComponent<Image>(); hImg.sprite = _buttonSprite; hImg.type = Image.Type.Sliced; hImg.color = ButtonFace;
+            var sb = bar.GetComponent<Scrollbar>(); sb.handleRect = handle; sb.targetGraphic = hImg; sb.direction = Scrollbar.Direction.BottomToTop;
+            scroll.verticalScrollbar = sb; scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
+            return rows;
+        }
+
         private static void Backdrop(Transform parent, Color colour)
         {
             var r = (RectTransform)new GameObject("Backdrop", typeof(RectTransform), typeof(Image)).transform;
@@ -456,12 +464,12 @@ namespace TLDRevamp.Net
         {
             var r = (RectTransform)t; r.anchorMin = Vector2.zero; r.anchorMax = Vector2.one; r.offsetMin = Vector2.zero; r.offsetMax = Vector2.zero;
         }
-        private static void TopLeft(RectTransform r, float left, float top, float w, float h)
+        internal static void TopLeft(RectTransform r, float left, float top, float w, float h)
         { r.anchorMin = r.anchorMax = r.pivot = new Vector2(0f, 1f); r.anchoredPosition = new Vector2(left, -top); r.sizeDelta = new Vector2(w, h); }
         private static void TopRight(RectTransform r, float right, float top, float w, float h)
         { r.anchorMin = r.anchorMax = r.pivot = new Vector2(1f, 1f); r.anchoredPosition = new Vector2(-right, -top); r.sizeDelta = new Vector2(w, h); }
         /// A band across its parent: left and right margins, from `top` down `height`.
-        private static void Band(RectTransform r, float left, float right, float top, float height)
+        internal static void Band(RectTransform r, float left, float right, float top, float height)
         {
             r.anchorMin = new Vector2(0f, 1f); r.anchorMax = new Vector2(1f, 1f); r.pivot = new Vector2(0f, 1f);
             r.offsetMin = new Vector2(left, -top - height); r.offsetMax = new Vector2(-right, -top);
@@ -494,7 +502,7 @@ namespace TLDRevamp.Net
             return b;
         }
 
-        private static TextMeshProUGUI NewText(Transform parent, TextMeshProUGUI style, float size, Color colour, TextAlignmentOptions align, string name)
+        internal static TextMeshProUGUI NewText(Transform parent, TextMeshProUGUI style, float size, Color colour, TextAlignmentOptions align, string name)
         {
             var go = new GameObject(name, typeof(RectTransform)); go.transform.SetParent(parent, false);
             var t = go.AddComponent<TextMeshProUGUI>();

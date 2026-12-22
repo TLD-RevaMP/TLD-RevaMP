@@ -13,6 +13,7 @@ namespace TLDRevamp.Net
     ///
     /// The game's own multiplayer listens to every lobby event of this process and takes a lobby made here for its own
     /// (it would think it hosts); the patches at the end keep RevaMP's lobbies away from it.
+    [HarmonyPatch]
     public static class LobbyDirectory
     {
         public const float UpdateEveryS = 5f, RetryS = 30f, RequestTimeoutS = 15f;
@@ -37,8 +38,9 @@ namespace TLDRevamp.Net
             if (_creating || Time.realtimeSinceStartup - _createdAskAt < RetryS) return;
             _creating = true; _createdAskAt = Time.realtimeSinceStartup;
             _created = _created ?? CallResult<LobbyCreated_t>.Create(OnCreated);
-            // one member, the host: players don't enter the lobby, they join the game
-            _created.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypePublic, 1));
+            // Nobody enters it (players join the game). Steam leaves full lobbies out of the list, so there is room for
+            // whoever wanders in from the game's own multiplayer.
+            _created.Set(SteamMatchmaking.CreateLobby(ELobbyType.k_ELobbyTypePublic, 250));
         }
 
         private static void OnCreated(LobbyCreated_t r, bool ioFailure)

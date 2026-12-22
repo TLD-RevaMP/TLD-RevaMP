@@ -37,6 +37,15 @@ namespace TLDRevamp.Net
             Code = JoinCode.Make(me, secret); _ticket = JoinCode.Ticket(secret);
         }
 
+        public Visibility Visibility = MpScreen.HostVisibility;
+
+        /// This game as the browser lists it.
+        internal LobbyInfo Describe() => new LobbyInfo
+        {
+            HostId = Mp.MySteamId(), HostName = Session.MyName(), Version = Plugin.Version, Protocol = Protocol.Version, Mode = GameMode.Code() ?? "",
+            Players = ReadyCount() + 1, Max = MaxPlayers, Locked = Password.Length > 0, Hardcore = Hardcore.On, Mods = ModSyncHost.List().Mods.Count, Place = LobbyDirectory.MyPlace(),
+        };
+
         public static int MaxPlayers = 16;   // the host included
         public const int ChatMaxLen = 160;
         private readonly HashSet<ulong> _kicked = new HashSet<ulong>();
@@ -108,6 +117,12 @@ namespace TLDRevamp.Net
                     Reject(c, JoinErrors.Make(JoinErrors.CodeOld), Protocol.RejectOther, name);
                     return false;
                 }
+            }
+            // who may come without the code; a player already in stays when the host changes it
+            else if (!(p != null && p.SteamId != 0) && !LobbyInfo.LetsIn(Visibility, LobbyDirectory.IsFriend(sid), byAddress: !T.CameBySteam(c)))
+            {
+                Reject(c, JoinErrors.Make(JoinErrors.FriendsOnly), Protocol.RejectOther, name);
+                return false;
             }
             else if (Password.Length > 0 && SessionSettingsRules.CleanPassword(pw) != SessionSettingsRules.CleanPassword(Password))
             {
@@ -355,6 +370,7 @@ namespace TLDRevamp.Net
         internal static void Tick()
         {
             Presence();
+            LobbyDirectory.Tick();
             SessionRules.WatchDeathDrops();
             var c = Mp.Client;
             if (c == null) return;
@@ -471,7 +487,7 @@ namespace TLDRevamp.Net
             if (!SteamTransport.SteamReady || Time.realtimeSinceStartup - _presenceAt < 2f) return;
             _presenceAt = Time.realtimeSinceStartup;
             string v = "";
-            if (Mp.Server != null && !DedicatedServer.Enabled)
+            if (Mp.Server != null && !DedicatedServer.Enabled && Mp.Server.Visibility != Visibility.Private)
                 v = Protocol.Version + "|" + (Mp.Server.Password.Length > 0 ? 1 : 0) + "|" + (Mp.Server.ReadyCount() + 1) + "|" + MpServer.MaxPlayers + "|" + Plugin.Version + "|" + GameMode.Code();
             if (v == _presence && Time.realtimeSinceStartup - _presenceWrittenAt < PresenceEveryS) return;
             bool ok = false;
@@ -484,12 +500,13 @@ namespace TLDRevamp.Net
         /// Quitting: friends must not see a game that is gone (Application.quitting).
         internal static void ClearPresence()
         {
+            LobbyDirectory.Close();
             try { if (SteamTransport.SteamReady) SteamFriends.ClearRichPresence(); } catch { /* best effort: Steam may already be shutting down */ }
             _presence = null;
         }
 
         /// A friend's hosted game, from their rich presence: null when they don't host.
-        public sealed class Hosted { public int Protocol; public bool Locked; public int Players, Max; public string Version; public bool HasMode; public GameMode.Mode Mode; }
+        public sealed class Hosted { public int Protocol; public bool Locked; public int Players, Max; public string Version; public bool HasMode; public GameMode.Mode Mode; public bool Hardcore, Public; public int Mods, PingMs = -1; }
         public static Hosted FriendHosts(ulong friend)
         {
             string v;
