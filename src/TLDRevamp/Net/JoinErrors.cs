@@ -44,7 +44,7 @@ namespace TLDRevamp.Net
 
         // ---- the codes (stable: they go into bug reports, and from the host to the joiner)
         public const string Version = "MP-VERSION", Build = "MP-BUILD", Request = "MP-REQUEST",
-            PasswordNeeded = "MP-PASSWORD", PasswordWrong = "MP-PASSWORD-WRONG", CodeOld = "MP-CODE-OLD", Full = "MP-FULL",
+            PasswordNeeded = "MP-PASSWORD", PasswordWrong = "MP-PASSWORD-WRONG", CodeOld = "MP-CODE-OLD", FriendsOnly = "MP-FRIENDS-ONLY", Full = "MP-FULL",
             Kicked = "MP-KICKED", Banned = "MP-BANNED", Identity = "MP-IDENTITY", AlreadyIn = "MP-ALREADY-IN",
             Mods = "MP-MODS", LoaderMods = "MP-LOADER-MODS",
             GameVersion = "MP-GAME-VERSION", GameFiles = "MP-GAME-FILES", WorldMods = "MP-WORLD-MODS",
@@ -57,7 +57,7 @@ namespace TLDRevamp.Net
         /// Every code the catalog knows, for the tests and the docs.
         public static readonly string[] All =
         {
-            Version, Build, Request, PasswordNeeded, PasswordWrong, CodeOld, Full, Kicked, Banned, Identity, AlreadyIn, Mods, LoaderMods,
+            Version, Build, Request, PasswordNeeded, PasswordWrong, CodeOld, FriendsOnly, Full, Kicked, Banned, Identity, AlreadyIn, Mods, LoaderMods,
             GameVersion, GameFiles, WorldMods, Unreached, UnreachedAddress, Blocked, SteamOffline, SteamMissing, BadAddress,
             GameLobby, HostLeft, Lost, LostInGame, LoadFailed, MapType, HostData, OldTerrain, TerrainMissing, Refused,
         };
@@ -124,6 +124,12 @@ namespace TLDRevamp.Net
                     e.What = "The host is playing, but this isn't their current join code. They get a new one each time they host.";
                     e.Fix = "Ask the host for the code they have now, then join again.";
                     e.HostLine = name + " couldn't join: an old join code.";
+                    break;
+                case FriendsOnly:
+                    e.Title = "Join code needed";
+                    e.What = "The host doesn't let everyone in: this game is private, or only for the host's Steam friends.";
+                    e.Fix = "Ask the host for their join code, then press Join by code.";
+                    e.HostLine = name + " couldn't join: your game isn't public. They need your join code.";
                     break;
                 case Full:
                     e.Title = "Game is full";

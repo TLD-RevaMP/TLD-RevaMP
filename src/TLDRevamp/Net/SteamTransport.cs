@@ -148,6 +148,10 @@ namespace TLDRevamp.Net
             }
         }
 
+        /// Incoming connections made through Steam (its relay), not to this machine's address.
+        private readonly HashSet<uint> _bySteam = new HashSet<uint>();
+        internal bool CameBySteam(HSteamNetConnection c) => _bySteam.Contains(c.m_HSteamNetConnection);
+
         private bool Owns(HSteamListenSocket ls) =>
             ls != HSteamListenSocket.Invalid && (ls == _listen || ls == _listenP2P);
 
@@ -165,7 +169,7 @@ namespace TLDRevamp.Net
                         // left no trace on this side (a friend stuck on "Connecting", 2026-10-26)
                         var accepted = SteamNetworkingSockets.AcceptConnection(c);
                         Plugin.Log.LogInfo($"net: incoming connection {s.m_info.m_szConnectionDescription}: {(accepted == EResult.k_EResultOK ? "accepted" : "accept failed (" + accepted + ")")}");
-                        if (accepted == EResult.k_EResultOK) Add(c);
+                        if (accepted == EResult.k_EResultOK) { Add(c); if (s.m_info.m_hListenSocket == _listenP2P) _bySteam.Add(c.m_HSteamNetConnection); }
                         else SteamNetworkingSockets.CloseConnection(c, 0, "accept failed", false);
                     }
                     break;
@@ -179,7 +183,7 @@ namespace TLDRevamp.Net
                     LastEndUnreached = s.m_eOldState != ESteamNetworkingConnectionState.k_ESteamNetworkingConnectionState_Connected;
                     Plugin.Log.LogInfo($"net: connection {s.m_info.m_szConnectionDescription} ended{(LastEndUnreached ? " before it connected" : "")}: {s.m_info.m_eState}, reason {LastEnd}");
                     SteamNetworkingSockets.CloseConnection(c, 0, null, false);
-                    Connections.Remove(c);
+                    Connections.Remove(c); _bySteam.Remove(c.m_HSteamNetConnection);
                     Outbox.Forget(c);
                     Disconnected?.Invoke(c);
                     break;

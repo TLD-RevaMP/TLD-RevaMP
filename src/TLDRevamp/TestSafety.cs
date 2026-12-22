@@ -45,15 +45,24 @@ namespace TLDRevamp
 namespace TLDRevamp
 {
     /// A joiner plays in the host's world, and the game's Save menu would write that world into the joiner's own slot
-    /// (under their own save's name it replaces their world with the host's). The host owns the shared save; in a
-    /// joiner's game, saving does nothing and says why. The host saves as before.
+    /// (under their own save's name it replaces their world with the host's). The host owns the shared save: in a
+    /// joiner's game nothing is written, and the Save button asks the host's game to save instead (Net/GuestSave.cs).
     [HarmonyPatch]
     public static class JoinerSaveBlock
     {
         public static long Blocked;
         private static bool InHostWorld => TestSafety.InHostWorld || TestSafety.LeavingHostWorld;
 
-        /// The Save menu's button (the "saved" sign and the slot list skipped too).
+        /// The Save menu's button, before the game asks whether to replace a slot of the joiner's own.
+        [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(typeof(newSaveScreenScript), nameof(newSaveScreenScript.PressedSave))]
+        private static bool PressedSave(newSaveScreenScript __instance)
+        {
+            if (!TestSafety.InHostWorld) return true;
+            Net.GuestSave.Ask(__instance);
+            return false;
+        }
+
+        /// Its "yes, replace it" (the "saved" sign and the slot list skipped too).
         [HarmonyPrefix, HarmonyPatch(typeof(newSaveScreenScript), nameof(newSaveScreenScript.SaveAndRefresh))]
         private static bool SaveButton() => Allow();
 
@@ -66,7 +75,7 @@ namespace TLDRevamp
             if (!InHostWorld) return true;
             Blocked++;
             Plugin.Log.LogInfo("save refused: this is the host's world (JoinerSaveBlock)");
-            Net.Session.Show(1, "", "You can't save in someone else's world: the host saves it. Your own saves are untouched.");
+            Net.Session.Show(1, "", "This is the host's world: only the host's game can save it. Your own saves are untouched.");
             return false;
         }
     }

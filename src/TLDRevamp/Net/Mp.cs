@@ -344,7 +344,7 @@ namespace TLDRevamp.Net
             // each part on its own: one throw (a null somewhere in one object's frame) used to end the whole session for
             // everyone (Stop, since the v0.36 skeleton). Now it is logged and the rest of the frame runs; only a part
             // that fails every frame for StopAfterFaultsS ends the session — broken, not unlucky.
-            Guard(0, "server", () => Server?.Tick());
+            Guard(0, "server", () => { Server?.Tick(); if (Server != null) GuestSave.Tick(Server); });
             Guard(1, "client", () => Client?.Tick());
             Guard(2, "session", Session.Tick);
             Guard(3, "bots", () => { DevHooks.BotsTick?.Invoke(); });

@@ -72,12 +72,13 @@ namespace TLDRevamp.Net
         internal sealed class Tile { public GameObject Go; public Button B; public Image Img; public TextMeshProUGUI Name; public Image NameBg; }
         private static readonly List<Tile> _tiles = new List<Tile>();
         internal static System.Collections.Generic.IReadOnlyList<TLDRevamp.Net.MpScreen.Tile> ObservedTiles => _tiles;
-        private static Sprite _noImage;
+        private static Sprite _noImage, _paper;
+        private static Button _visibility;
         private static float _refreshAt;
         private static int _page;
 
         // what the screen shows
-        private sealed class Entry { public ulong SteamId; public int PlayerId = -1; public string Name; public Session.Hosted Hosts; public Session.Player P; public PlayerSave.Away Saved; }
+        private sealed class Entry { public ulong SteamId; public int PlayerId = -1; public string Name; public bool Friend; public Session.Hosted Hosts; public Session.Player P; public PlayerSave.Away Saved; }
         private static readonly List<Entry> _entries = new List<Entry>();
         private static ulong _selSteam; private static int _selPlayer = -1; private static bool _selAny, _selSaved;
         private static bool _addressMode;
@@ -151,7 +152,7 @@ namespace TLDRevamp.Net
             CloseJoinError();
             Session.EndReason = null; Session.EndCode = 0;
             _input.SetTextWithoutNotify("");
-            _friendsAt = -10f; _refreshAt = 0f;
+            _friendsAt = -10f; _refreshAt = 0f; _askedAt = -AskEveryS;
             Refresh();
         }
 
@@ -258,7 +259,12 @@ namespace TLDRevamp.Net
             _down = Btn(t, "ButtonDown", () => { _page++; Refresh(); }, hideIcon: false);
             Label(_kick, "Kick");
             BuildSessionSettings(t);
+            _paper = ModsScreen.CardPlain(card.GetComponent<Image>().sprite);
+            BuildBrowser(t);
             BuildJoinError(t);
+            _visibility = UnityEngine.Object.Instantiate(_secondary.gameObject, t).GetComponent<Button>();
+            _visibility.name = "TLDRevampVisibility"; _visibility.onClick = new Button.ButtonClickedEvent(); _visibility.onClick.AddListener(CycleVisibility);
+            ((RectTransform)_visibility.transform).anchoredPosition += new Vector2(0f, -110f);
             // where the session-settings button is in a game (they never show together)
             _gameLobbyButton = UnityEngine.Object.Instantiate(_settingsButton, t);
             _gameLobbyButton.name = "TLDRevampGameLobbyButton";
@@ -513,9 +519,9 @@ namespace TLDRevamp.Net
                 var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
                 if (!SteamFriends.GetFriendGamePlayed(fid, out var gi) || gi.m_gameID.AppID().m_AppId != app) continue;
                 if (ask) SteamFriends.RequestFriendRichPresence(fid);
-                _entries.Add(new Entry { SteamId = fid.m_SteamID, Name = Session.Persona(fid), Hosts = Session.FriendHosts(fid.m_SteamID) });
+                _entries.Add(new Entry { SteamId = fid.m_SteamID, Name = Session.Persona(fid), Hosts = Session.FriendHosts(fid.m_SteamID), Friend = true });
             }
-            _entries.Sort((a, b) => (a.Hosts != null) != (b.Hosts != null) ? (a.Hosts != null ? -1 : 1) : string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+            CollectGames();
         }
 
         private static Entry Selected()
@@ -559,7 +565,7 @@ namespace TLDRevamp.Net
             _title.text = "Multiplayer";
             int hosting = 0; foreach (var e in _entries) if (e.Hosts != null) hosting++;
             int playing = 0, away = 0; foreach (var e in _entries) if (e.Saved != null) away++; else playing++;
-            _count.text = inGame ? "Players: " + playing + "/" + MpServer.MaxPlayers + (away > 0 ? ", saved: " + away : "") : "Friends hosting: " + hosting;
+            _count.text = inGame ? "Players: " + playing + "/" + MpServer.MaxPlayers + (away > 0 ? ", saved: " + away : "") : "Games: " + hosting;
 
             // tapes
             int per = _tiles.Count, pages = Math.Max(1, (_entries.Count + per - 1) / per);
@@ -568,7 +574,7 @@ namespace TLDRevamp.Net
             {
                 var tile = _tiles[i];
                 int k = _page * per + i;
-                bool on = k < _entries.Count && !connecting;
+                bool on = inGame && k < _entries.Count && !connecting;   // the players; games are lines (DrawBrowser)
                 if (tile.Go.activeSelf != on) tile.Go.SetActive(on);
                 if (!on) continue;
                 var e = _entries[k];
@@ -582,13 +588,15 @@ namespace TLDRevamp.Net
                 tile.Img.sprite = av != null ? av : _noImage;
                 tile.Img.color = (!inGame && e.Hosts == null) || e.Saved != null ? new Color(1f, 1f, 1f, 0.45f) : Color.white;
             }
-            Show(_up, _page > 0); Show(_down, _page < pages - 1);
+            Show(_up, inGame && _page > 0); Show(_down, inGame && _page < pages - 1);
+            DrawBrowser(!inGame && !connecting);
 
             var sel2 = Selected();
             // the friend picked stopped playing: the screen fell back to "Host", with their password still typed in
             if (_selAny && sel2 == null && !inGame && !connecting) { _selAny = false; _input.text = ""; }
             string msg = _message;
             Show(_kick, false); Show(_mute, false); Show(_secondary, false);
+            Show(_visibility, host || world && !inGame && !connecting && !_addressMode && sel2 == null, "Open to: " + VisibilityNames[(int)(host ? Mp.Server.Visibility : HostVisibility)]);
             bool showInput = false; string placeholder = "";
 
             if (connecting)
@@ -640,7 +648,7 @@ namespace TLDRevamp.Net
                 Card("Join by code", "", "Type or paste the host's join code,", "e.g. K7QF-2M9X-4TRD. You don't have", "to be Steam friends.", "Or an address, e.g. on your network:", "203.0.113.5:27070");
                 showInput = true; placeholder = "Join code or IP:port";
                 Show(_primary, true, "Join");
-                Show(_secondary, true, "Back to friends");
+                Show(_secondary, true, "Back to games");
             }
             else if (sel2 != null)
             {
@@ -649,7 +657,7 @@ namespace TLDRevamp.Net
                 bool compatible = h != null && JoinChecks.LobbyCompatible(h.Protocol, h.Version, Protocol.Version, Plugin.Version);
                 Card(sel2.Name, h != null ? h.Players + "/" + h.Max : "",
                      h != null ? "Hosting a game" : "Playing, not hosting",
-                     h == null ? "" : compatible ? "TLD Revamp " + h.Version : "<color=#B03030>Needs TLD Revamp " + h.Version + "</color>",
+                     h == null ? "" : compatible ? "TLD Revamp " + Esc(h.Version) : "<color=#B03030>Needs TLD Revamp " + Esc(h.Version) + "</color>",
                      h == null ? "" : h.Locked ? "Password: yes" : "Password: none",
                      h != null && h.HasMode ? GameMode.Describe(h.Mode) : "", h != null && h.HasMode ? "(you play by the host's mode)" : "");
                 showInput = h != null && h.Locked; placeholder = "Password";
@@ -660,9 +668,9 @@ namespace TLDRevamp.Net
             else
             {
                 // the right-hand label says what friends see: the card read as "you host" (Volkan, 2026-11-11)
-                Card(Session.MyName(), "Not hosting", world ? "Host this game for your friends." : "Start or load a game first,",
-                     world ? "Steam friends then see it here" : "then host it from this menu.",
-                     world ? "and others can use your join code." : "", "Friends who play now are listed", "on the left: pick one to join.");
+                Card(Session.MyName(), "Not hosting", world ? "Host this game." : "Start or load a game first,",
+                     world ? VisibilityCard[(int)HostVisibility][0] : "then host it from this menu.",
+                     world ? VisibilityCard[(int)HostVisibility][1] : "", "Games you can join are listed", "on the left: pick one.");
                 showInput = world; placeholder = "Password (optional)";
                 Show(_primary, world, "Host");
                 Show(_secondary, true, JoinByCodeLabel);
@@ -774,7 +782,7 @@ namespace TLDRevamp.Net
 
         internal static void MuteOrRefresh()
         {
-            if (!Session.InGame) { _friendsAt = -10f; Refresh(); return; }
+            if (!Session.InGame) { _friendsAt = -10f; AskGames(); Refresh(); return; }
             var e = Selected();
             if (e == null || e.P == null || e.P.Me || e.SteamId == 0) return;
             if (!Voice.Muted.Remove(e.SteamId)) Voice.Muted.Add(e.SteamId);

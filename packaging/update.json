@@ -1,33 +1,33 @@
 {
  "format": 1,
- "seq": 2,
- "issued": "2026-12-22T17:58:46+01:00",
+ "seq": 3,
+ "issued": "2026-12-22T19:59:34+01:00",
  "release": {
-  "version": "0.70.1",
+  "version": "0.70.2",
   "protocol": 65,
   "savesChanged": false,
-  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.1/TLD-RevaMP-0.70.1.zip",
-  "size": 2134866,
-  "sha256": "ac02de3909b6017aeab757562a2d9da8f45b3dceb9c72f7eb0d77ada2dfd0977",
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.2/TLD-RevaMP-0.70.2.zip",
+  "size": 2143727,
+  "sha256": "1f4034ee834d66856c40ef45577d9138cef2f9da2845e309efbf30a6e2a58b5b",
   "files": [
    {
     "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
-    "sha256": "7745c5b40b291979b138dac8f5694f4ca0570c0d3765bd15263dabf813eb2572"
+    "sha256": "6b0f01bcc53e67dd738af384a349c4fc5496cc6d86ba7495fb250632ffe17815"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
-    "sha256": "a150dc34e736f22815a40d2e7a24f1cd5fe2c1c352f8e534055f6d274e391248"
+    "sha256": "d9b9a53a8b51badea38bbd0047c04c2e88bcaa28c437376a826f18cd207e1d14"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
-    "sha256": "191b1df9754427ad0c7232a15685f878d3e73cd64c2df3abbfc23becff3b6608"
+    "sha256": "a1c70ab7b5079764bff303d232067dd0d9714bae29b8d48152b8ba64164408af"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
-    "sha256": "9fe1f929dc5f048cc9a48fb37cbfd10db88f6d82af3445c95fcb89c31eb5ca38"
+    "sha256": "61f5cfbcddd5f819dd6a675bd5896947692d13a41802fbf5ac38e4722a0faa94"
    }
   ],
-  "notes": "Join anyone with a join code, pick Hardcore and starting fuel when you start a new game, and messages you can actually read. Everyone in a session needs 0.70.1."
+  "notes": "A server browser: open your game to everyone, only your friends or nobody, and find others to drive with. Everyone in a session needs 0.70.2."
  },
  "withdrawn": []
 }

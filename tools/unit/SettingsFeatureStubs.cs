@@ -165,6 +165,8 @@ namespace TLDRevamp.Net
         public static string SaveTail() => "saved";
     }
 
+    public static class GuestSave { internal static string For(MpServer server, string name) => null; }
+
     public sealed class MpClient
     {
         public bool Ready;
