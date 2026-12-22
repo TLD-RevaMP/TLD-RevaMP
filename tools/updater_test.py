@@ -234,7 +234,7 @@ def main():
         b("set TLDRevamp.Updater.UpdateCheck.Url.Value " + OTHER_HOST)
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
         more = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 3 and t, 40)
-        print("  then a host not asked before in this run: " + str(more).split("; ")[4], flush=True)
+        print("  then a host not asked before in this run: " + str(more).split("; ")[2], flush=True)
         game.quit_game()
 
         # the first HTTPS request of a run made from the main menu, not while the game loads
