@@ -113,6 +113,8 @@ namespace TLDRevamp.Net
         internal static readonly string[] EveryoneKeyNames = { "None", "O" }, EveryoneKeys = EveryoneKeyNames; internal static int EveryoneKey; }
     static class Tpa { internal static int[] Choices = { -1, 0, 60, 300, 900 }; internal static bool Enabled; internal static int CooldownS; }
     static class Hardcore { internal static bool Own; internal static void SetOwn(bool on) { Own = on; } }
+    enum Visibility : byte { Private, FriendsOnly, Public }
+    static class MpScreen { internal static readonly string[] VisibilityNames = { "Private", "Friends only", "Public" }; internal static Visibility HostVisibility; }
     static class NetMeterTools { internal static bool Show; }
     static class ItemTraffic { internal static bool Show; internal static void SetVisible(bool value) { Show = value; } }
     static class Reports { internal static bool Share, AskPlayers; }
