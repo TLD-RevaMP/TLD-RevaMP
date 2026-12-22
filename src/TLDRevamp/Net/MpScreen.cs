@@ -81,7 +81,10 @@ namespace TLDRevamp.Net
         private static readonly List<Entry> _entries = new List<Entry>();
         private static ulong _selSteam; private static int _selPlayer = -1; private static bool _selAny, _selSaved;
         private static bool _addressMode;
-        private static string _message = "";
+        private static string _messageText = "";
+        private static string _message { get { return _messageText; } set { _messageText = value; _messageGood = false; } }
+        private static bool _messageGood;   // done as asked, not a problem: the note's edge is green
+        private static NoticePaper _notice;
         private static float _friendsAt = -10f;
 
         // ---- opening: the game's Multiplayer button (and its T key), F11 (Plugin.KeyMpScreen)
@@ -210,7 +213,7 @@ namespace TLDRevamp.Net
 
             _title = Tmp(t, "PageText"); _count = Tmp(t, "SaveCountText");
             // the note card: band (title left, detail right) and its five lines (the save's name/date/seed/driven/version)
-            var card = t.Find("InfoBackGround");
+            var card = t.Find("InfoBackGround"); CardHeight.Keep(card);
             _cardName = Tmp(card, "Text (1)"); _cardRight = Tmp(card, "TextMapname");
             _cardName.enableAutoSizing = true; _cardName.fontSizeMax = 50f; _cardName.fontSizeMin = 20f;
             var crt = (RectTransform)_cardName.transform; crt.sizeDelta = new Vector2(crt.sizeDelta.x + 200f, crt.sizeDelta.y); crt.anchoredPosition += new Vector2(100f, 0f);
@@ -223,6 +226,7 @@ namespace TLDRevamp.Net
                 var txt = (TextMeshProUGUI)f.textComponent;
                 f.enabled = false;   // a line of text on the card, not a field
                 var ph = f.placeholder; if (ph != null) ph.gameObject.SetActive(false);
+                txt.margin += new Vector4(0f, 0f, 10f, 0f);   // clear of the card's edge
                 txt.richText = true; txt.enableAutoSizing = true; txt.fontSizeMax = 34f; txt.fontSizeMin = 16f; txt.overflowMode = TextOverflowModes.Ellipsis;
                 _cardLines.Add(txt);
             }
@@ -236,10 +240,11 @@ namespace TLDRevamp.Net
             _inputPlaceholder = _input.placeholder as TextMeshProUGUI;
             if (_inputPlaceholder != null) { _inputPlaceholder.gameObject.SetActive(true); _inputPlaceholder.fontStyle = FontStyles.Italic; }
 
-            // messages: the save screen's orange "Can't Save" text, just above the main button
+            // messages: on note paper between the two buttons (Kick and its question are there too, never with a message)
             _msg = Tmp(t, "TextCantSave");
-            var mrt = (RectTransform)_msg.transform; mrt.anchoredPosition = new Vector2(439f, 603f); mrt.sizeDelta = new Vector2(501f, 52f);
-            _msg.enableAutoSizing = true; _msg.fontSizeMax = 40f; _msg.fontSizeMin = 18f; _msg.alignment = TextAlignmentOptions.Center;
+            var mrt = (RectTransform)_msg.transform; mrt.anchoredPosition = new Vector2(439f, 356f); mrt.sizeDelta = new Vector2(501f, 154f);
+            _msg.alignment = TextAlignmentOptions.Center;
+            _notice = NoticePaper.Put(_msg, ModsScreen.CardPlain(card.GetComponent<Image>().sprite), _cardName, 34f, NoticePaper.Problem);
             _msg.gameObject.SetActive(false);
 
             _primary = Btn(t, "ButtonSave", Primary, hideIcon: true);
@@ -673,15 +678,20 @@ namespace TLDRevamp.Net
             if (_inputPlaceholder != null && _inputPlaceholder.text != placeholder) _inputPlaceholder.text = placeholder;
             _input.contentType = placeholder.StartsWith("Password") ? TMP_InputField.ContentType.Password : TMP_InputField.ContentType.Standard;
             if (_confirm.activeSelf && _askYes == null && !(inGame && Mp.Server != null && Selected() != null && (Selected().Saved != null || (Selected().P != null && !Selected().P.Me)))) _confirm.SetActive(false);   // the player left (or came back) meanwhile
-            _msg.gameObject.SetActive(msg.Length > 0);
+            _notice.Edge = _messageGood && msg == _message ? NoticePaper.Good : NoticePaper.Problem;
+            _msg.gameObject.SetActive(msg.Length > 0 && !_kick.gameObject.activeSelf && !_confirm.activeSelf);
             if (msg.Length > 0) _msg.text = msg;
             if (Session.PendingError != null) ShowJoinError(Session.PendingError);
             RefreshJoinError();
         }
 
         private static readonly Vector3[] _corners = new Vector3[4];
+        private static float _cardRightSize;
         private static void Card(string name, string right, params string[] lines)
         {
+            // "Not hosting" beside a name: at the band's full size it left the name six letters
+            if (_cardRightSize == 0f) { _cardRightSize = _cardRight.fontSize; _cardRight.enableAutoSizing = false; }
+            _cardRight.fontSize = right != null && right.Length > 8 ? _cardRightSize * .6f : _cardRightSize;
             _cardName.text = Esc(name); _cardRight.text = right;
             // the name stops short of the right-hand text (the ping): it shrinks, then ends in "…"
             float m = 0f;
@@ -724,9 +734,9 @@ namespace TLDRevamp.Net
                 else if (_addressMode)
                 {
                     string addr = _input.text.Trim();
-                    if (addr.Length == 0) { _message = "Enter a join code or an address first."; }
+                    if (addr.Length == 0) { _message = "Enter a join code first."; }
                     else if (Mp.JoinByCode(addr)) { }
-                    else if (JoinCode.LooksLikeCode(addr)) { _message = "That isn't a join code: 12 letters and digits, like K7QF-2M9X-4TRD. Check it for a typo."; _input.SetTextWithoutNotify(addr); Refresh(); return; }
+                    else if (JoinCode.LooksLikeCode(addr)) { _message = "That isn't a join code. Check it for a typo."; _input.SetTextWithoutNotify(addr); Refresh(); return; }
                     else { if (addr.IndexOf(':') < 0) addr += ":27070"; Session.LastJoinAddress = addr; Session.LastJoinSteamId = 0; Mp.Join(addr); }
                 }
                 else
@@ -751,7 +761,7 @@ namespace TLDRevamp.Net
             {
                 if (Mp.Server.Code == null) return;
                 GUIUtility.systemCopyBuffer = Mp.Server.Code;
-                _message = "Join code copied. Send it to whoever should join.";
+                _message = "Join code copied."; _messageGood = true;
                 Refresh();
                 return;
             }
@@ -828,8 +838,8 @@ namespace TLDRevamp.Net
             _confirm.SetActive(false);
             var e = Selected();
             if (e == null || Mp.Server == null) return;
-            if (e.Saved != null) { if (PlayerSave.Forget(e.SteamId)) { _message = e.Name + " was forgotten."; _selAny = false; } }
-            else if (e.P != null && Mp.Server.Kick(e.PlayerId)) { _message = e.Name + " was kicked."; _selAny = false; }
+            if (e.Saved != null) { if (PlayerSave.Forget(e.SteamId)) { _message = e.Name + " was forgotten."; _messageGood = true; _selAny = false; } }
+            else if (e.P != null && Mp.Server.Kick(e.PlayerId)) { _message = e.Name + " was kicked."; _messageGood = true; _selAny = false; }
             Refresh();
         }
 

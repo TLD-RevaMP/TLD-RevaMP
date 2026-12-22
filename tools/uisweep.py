@@ -2,7 +2,7 @@
 """Every control of RevaMP's screens clicked once, as the mouse would (bridge `uisweep`, src/TLDRevamp.Dev/UiSweep.cs), in a
 running test copy: each screen reached by real clicks from the menu, what changed printed, and what looks wrong listed at the
 end: a click that changes nothing, an error, a control under something else or outside the screen. Web pages and quitting are
-caught, not run. Changes settings and installs or removes listed mods: only on a copy of your own.
+caught, not run. Texts that are cut off, tiny or over the edge are listed too, on every screen reached. Changes settings and installs or removes listed mods: only on a copy of your own.
   tools/uisweep.py mp revamp newgame mods     from the main menu
   tools/uisweep.py world:<save>               loads the save, then the pause menu's screens
 "nothing happened" is a lead, not a verdict: a key row clicked while another waits only moves "Press a key", and a Refresh
@@ -53,6 +53,13 @@ def home():
         x = find(lambda x: re.search(r"/(ButtonBack|BackButton|ButtonClose|ButtonExitSettings)$", x["path"]) and x["can"] and "TLDRevamp" not in x["path"])
         if not x: break
         click(x)
+CUT = {}
+def cut(where):
+    """every text on this screen that can't be read in full, once"""
+    for t in b("uisweep cut")["cut"]:
+        key = (norm(re.sub(r"\(Clone\)", "", t["path"])).split("/")[-1], clean(t["text"])[:60], t["why"].split(" by ")[0])
+        if key in CUT or not (ours(t) or "Revamp" in where) or noise(t["text"]): continue
+        CUT[key] = (where, t); print("  ##", where, "|", "/".join(t["path"].split("/")[-3:]), "|", t["why"], "|", t["px"], "px |", clean(t["text"])[:110].replace("\n", " / "), flush=True)
 def note(where, x, what): FIND.append((where, name(x), what)); print("  !!", where, "|", name(x), "|", what, flush=True)
 SEEN = set()
 norm = lambda p: re.sub(r'(Mod|Setting|Version) [\w.\-]+', r'\1 *', p)
@@ -68,7 +75,7 @@ def sweep(where, steps, want, skip=(), limit=400, per=3, depth=2):
         todo.append((x["path"], sum(1 for p, *_ in todo if p == x["path"])))
         if x["on"] and not x["clipped"] and x["cover"] and x["can"] and not re.search("Backdrop|/Card|Detail|Dialog", x["cover"]): note(where, x, "covered by " + x["cover"][-70:])
         if not x["on"] and not x["clipped"]: note(where, x, "outside the screen")
-    print("==", where, len(todo), "controls", flush=True); base = snap()[0]
+    print("==", where, len(todo), "controls", flush=True); base = snap()[0]; cut(where)
     for path, nth in todo[:limit]:
         same = [x for x in items(b) if x["path"] == path]
         if len(same) <= nth:
@@ -81,7 +88,7 @@ def sweep(where, steps, want, skip=(), limit=400, per=3, depth=2):
         if x["kind"] == "Slider": v = 0.35
         r = click(x, v); after, caught = snap()
         if after == before and not caught: time.sleep(1.2); after, caught = snap()
-        e1 = errors(); DONE["clicked"] += 1
+        e1 = errors(); DONE["clicked"] += 1; cut(where + " > " + clean(x["label"])[:30])
         gone = list((before - after).elements()); new = list((after - before).elements())
         brief = [clean(t.split("#")[0])[:46].replace("\n", " ") for t in new if not t.startswith(("Canvas", "scroll", "picture"))][:4]
         res = f"{r.get('was')}->{r.get('now')}" if r.get("was") != r.get("now") else ""
@@ -127,4 +134,4 @@ if __name__ == "__main__":
     assert "held" in b("uisweep guard")["guard"]
     for r in sys.argv[1:]:
         n, _, arg = r.partition(":"); ROOTS[n](*([arg] if arg else []))
-    home(); print("DONE", dict(DONE)); print("FINDINGS", len(FIND)); [print("  *", *f, sep=" | ") for f in FIND]
+    home(); print("DONE", dict(DONE)); print("CUT TEXTS", len(CUT)); print("FINDINGS", len(FIND)); [print("  *", *f, sep=" | ") for f in FIND]
