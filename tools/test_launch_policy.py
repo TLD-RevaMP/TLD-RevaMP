@@ -225,6 +225,23 @@ class SourceGuardTests(unittest.TestCase):
         self.assertNotRegex(self.display, r"def background_command[\s\S]{0,600}?\n\s*return command\b")
         self.assertIn("preflight(env)", self.display)
 
+    def test_the_guard_program_carries_the_settings_template(self):
+        # The guard runs testdisplay from a temporary folder on the target, and testdisplay seeds a fresh prefix from
+        # settings-template.tldc next to its own __file__: a new copy's first launch refused when it was left behind.
+        import launchguard
+        prog = launchguard.program({"steam": "~/.local/share/Steam", "game": "/x", "compat": "/y", "port": 1}, "launch")
+        saved = {k: sys.modules.get(k) for k in ("tldenv", "testprefix", "testdisplay", "testlaunch")}
+        try:
+            exec(prog.split("shim_src=")[0], {})   # the module setup only, not the launch
+            shipped = sys.modules["testdisplay"]
+            self.assertTrue(shipped.TEMPLATE.is_file(), shipped.TEMPLATE)
+            self.assertEqual(shipped.TEMPLATE.read_text(encoding="utf-8"),
+                             (TOOLS / "settings-template.tldc").read_text(encoding="utf-8"))
+        finally:
+            for k, v in saved.items():
+                if v is None: sys.modules.pop(k, None)
+                else: sys.modules[k] = v
+
     def test_the_bridge_verifies_the_data_path_before_a_mutation(self):
         bench = (TOOLS / "bench.py").read_text(encoding="utf-8")
         self.assertIn("_verify_data_path", bench)

@@ -14,6 +14,7 @@
 // not, so nothing in this file claims to be game code.
 global using settingsscript = TLDRevamp.Net.SettingsScript;
 global using kaposztaleves = TLDRevamp.Net.DevScript;
+global using savedatascript = TLDRevamp.Net.SaveDataStub;
 
 using System;
 using System.Collections.Generic;
@@ -110,6 +111,9 @@ namespace TLDRevamp.Net
         public DevSettings settings = new DevSettings();
         public void UpdDevBools() { }
     }
+
+    /// The game's save data (SessionSettings: developer access refreshes item outlines only with a world loaded).
+    public sealed class SaveDataStub { public static SaveDataStub s; public object[] items; }
 
     /// The teleport requests (the session settings own one of them).
     public static class Tpa

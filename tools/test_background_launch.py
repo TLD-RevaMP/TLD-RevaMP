@@ -11,11 +11,20 @@ import time
 import unittest
 from unittest.mock import Mock, patch
 
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))   # the tools under test, from any working folder
 import bench
 import game
 import launchguard
 import testdisplay as display
 import testlaunch as target
+
+
+def require_installed_broker(test):
+    """The guard's composition tests that FIND or STAGE the machine's real admission broker: they run where one is
+    installed (a test machine) and skip, saying why, where none is (CI, a fresh clone). They never start a unit."""
+    if getattr(test, 'real_broker', None) is None:   # setUp looked it up before patching in the fake
+        test.skipTest('no admission broker installed here (tools/tld-admit, a tld-revamp-free-*/tools/tld-admit '
+                      'worktree, $TLD_ADMIT_BIN or PATH): nothing for the guard to find or stage')
 
 
 class SafetyTests(unittest.TestCase):
@@ -25,6 +34,12 @@ class SafetyTests(unittest.TestCase):
         env = patch.dict(os.environ, {'TLD_TEST_GRAPHICS': 'low'})
         env.start()
         self.addCleanup(env.stop)
+        # The dispatch never runs the broker (subprocess is faked in every test here), but composing the launch
+        # looked the machine's broker up: on a machine without one (CI, a fresh clone) the tests failed before the
+        # dispatch they test. A fixed path keeps them about the dispatch; a test that needs NO broker patches its own.
+        broker = patch.object(target, 'broker_path', return_value=pathlib.Path('/fake/tld-admit'))
+        broker.start()
+        self.addCleanup(broker.stop)
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
@@ -310,7 +325,111 @@ class SafetyTests(unittest.TestCase):
             self.assertIn('no_initial_focus',cmd)
             self.assertNotIn('nohup',cmd)
             self.assertNotIn('steam -applaunch',cmd)
-            free.assert_called_once_with(28101, None)
+            free.assert_called_once_with(28101, None, None)
+
+    def test_the_proof_wait_lets_other_sessions_use_the_registry(self):
+        # 2026-12-15: a launch held the machine-wide registry for its whole proof wait, so every other session's
+        # guarded bridge call (bench.Bridge verifies every 5 s) waited 13-20 s while its own game ran
+        self.settings()
+        held = {'now': False, 'slept_holding': 0, 'checks': 0}
+        @contextlib.contextmanager
+        def relock():
+            held['now'] = True
+            try: yield self.root/'registry'
+            finally: held['now'] = False
+        tries = iter([RuntimeError('not yet'), RuntimeError('not yet'), []])
+        def validate(spec, root):
+            held['checks'] += 1
+            self.assertTrue(held['now'], 'each proof check runs with the registry taken')
+            r = next(tries)
+            if isinstance(r, Exception): raise r
+            return r
+        def sleep(s):
+            if held['now']: held['slept_holding'] += 1
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',side_effect=validate), patch.object(target.time,'sleep',side_effect=sleep), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(self.spec, self.root/'registry', relock), {'launched': True})
+        self.assertEqual(held['checks'], 3)
+        self.assertEqual(held['slept_holding'], 0, 'the wait between checks must not hold the registry')
+        lease = json.loads((self.root/'registry'/(target.key(self.spec)+'.json')).read_text())
+        self.assertNotIn('proving_until', lease, 'a proven launch is no longer "starting"')
+
+    def test_a_copy_still_starting_refuses_a_second_launch(self):
+        # with the registry free during the proof wait, the running check can't see a game whose processes don't
+        # exist yet: the lease says it is starting
+        path = self.root/'registry'/(target.key(self.spec)+'.json')
+        path.write_text(json.dumps(dict(self.lease, proving_until=time.time() + 60)))
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(target,'processes',return_value=[]):
+            with self.assertRaisesRegex(RuntimeError, 'still starting'): target.launch(self.spec, self.root/'registry')
+        path.write_text(json.dumps(dict(self.lease, proving_until=time.time() - 1)))   # an old, expired start: not in the way
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(self.spec, self.root/'registry'), {'launched': True})
+
+    def test_a_refused_launch_can_be_retried_at_once(self):
+        # the launcher retries an admission refusal: the failed launch must not leave the copy "starting"
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',side_effect=RuntimeError('not yet')), patch.object(target,'read_verdict',return_value=1), patch.object(target,'signal_owned'), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            with self.assertRaisesRegex(RuntimeError, 'admission broker refused'): target.launch(self.spec, self.root/'registry')
+        lease = json.loads((self.root/'registry'/(target.key(self.spec)+'.json')).read_text())
+        self.assertNotIn('proving_until', lease)
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(self.spec, self.root/'registry'), {'launched': True})
+
+    def test_operate_launch_releases_the_registry_after_the_dispatch(self):
+        taken = []
+        @contextlib.contextmanager
+        def registry():
+            taken.append('take')
+            try: yield self.root/'registry'
+            finally: taken.append('free')
+        with patch.object(target, 'identity', side_effect=lambda s: s), patch.object(target, 'registry', registry), \
+             patch.object(target, 'dispatch', side_effect=lambda spec, root: (self.assertEqual(taken, ['take']), {'x': 1})[1]), \
+             patch.object(target, 'prove', side_effect=lambda spec, started, relock: (self.assertEqual(taken, ['take', 'free']), self.assertIs(relock, registry), {'launched': True})[2]):
+            self.assertEqual(target.operate(self.spec, 'launch'), {'launched': True})
+
+    def quiet(self, line, age_s=0):
+        """~/QUIET-WINDOW in a fake home for this test: HOME points at it."""
+        home = self.root/'home'; home.mkdir(exist_ok=True)
+        f = home/'QUIET-WINDOW'; f.write_text(line + '\n')
+        if age_s: os.utime(f, (time.time() - age_s, time.time() - age_s))
+        p = patch.dict(os.environ, {'HOME': str(home)}); p.start(); self.addCleanup(p.stop)
+        return f
+
+    def test_a_quiet_window_refuses_the_launch_before_anything_starts(self):
+        until = (time.time() + 1200)
+        import datetime
+        self.quiet('biomes-perf until ' + datetime.datetime.fromtimestamp(until).astimezone().isoformat(timespec='seconds'))
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(subprocess,'run') as run:
+            with self.assertRaisesRegex(RuntimeError, r'(?i)held by biomes-perf until .*use the other machine or wait'):
+                target.launch(self.spec, self.root/'registry')
+            run.assert_not_called()
+        self.assertFalse((self.root/'registry'/(target.key(self.spec)+'.json')).exists(), 'no lease for a refused launch')
+
+    def test_the_window_owner_launches(self):
+        self.quiet('biomes-perf until 2999-01-01T00:00:00+00:00')
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            self.assertEqual(target.launch(dict(self.spec, quiet_owner='biomes-perf'), self.root/'registry'), {'launched': True})
+            with self.assertRaisesRegex(RuntimeError, 'quiet window'):   # someone else (or nobody named) is refused
+                target.launch(dict(self.spec, port=28102, quiet_owner='roadkill'), self.root/'registry')
+
+    def test_an_expired_window_is_ignored_with_a_warning(self):
+        self.quiet('biomes-perf until 2020-01-01T00:00:00+00:00')
+        self.settings()
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',return_value=[]), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            r = target.launch(self.spec, self.root/'registry')
+        self.assertTrue(r['launched']); self.assertIn('expired', r['warning'])
+
+    def test_a_window_found_once_admitted_ends_the_launch_with_its_reason(self):
+        # the inner shim wrote why (a window opened while the launch waited in the broker's queue)
+        self.settings()
+        def validate(spec, root):
+            pathlib.Path(spec['tokenfile'] + '.quiet').write_text('quiet window: held by biomes-perf until 15:00. Use the other machine or wait.')
+            raise RuntimeError('no leased game process')
+        with patch.object(display,'hypr_env',return_value=self.env), patch.object(display,'preflight'), patch.object(target,'processes',return_value=[]), patch.object(target,'free_port'), patch.object(target,'validate',side_effect=validate), patch.object(target,'signal_owned'), patch.object(subprocess,'run',return_value=Mock(returncode=0,stdout='ok\n')):
+            with self.assertRaisesRegex(RuntimeError, 'held by biomes-perf'):
+                target.launch(self.spec, self.root/'registry')
 
     def test_failed_dispatch_no_fallback(self):
         self.settings()
@@ -334,7 +453,7 @@ class SafetyTests(unittest.TestCase):
             self.assertEqual([c.args[0] for c in raw.call_args_list],['get UnityEngine.Application.dataPath'])
 
     def test_each_bridge_command_checks_identity_before_mutation(self):
-        b=bench.Bridge.__new__(bench.Bridge); b.spec=self.spec; b.remote=None
+        b=bench.Bridge.__new__(bench.Bridge); b.spec=self.spec; b.remote=None; b._lease_seen=float('-inf')
         b._raw=Mock(side_effect=[{'value':self.spec['game']+'/TheLongDrive_Data'},{'ok':True}])
         with patch.object(launchguard,'run') as check:
             b('set UnityEngine.AudioListener.volume 0')
@@ -647,8 +766,12 @@ class CompositionTests(unittest.TestCase):
         spec = dict(self.spec, flags=('-screen-fullscreen', '0'), args=('-tldbridge', '28111'),
                     tokenfile=str(self.root/'token'), exitfile=str(self.root/'exit'))
         spec.update(over)
+        # a headless launch's nested compositor is faked too: composition is under test, not this machine's gamescope
+        # (CI has none)
         with patch.object(target, 'broker_path', return_value=pathlib.Path('/fake/tld-admit')), \
-             patch.object(target, 'shim_path', return_value=pathlib.Path('/fake/launchshim.py')):
+             patch.object(target, 'shim_path', return_value=pathlib.Path('/fake/launchshim.py')), \
+             patch.object(display.shutil, 'which', side_effect=lambda n, _w=display.shutil.which:
+                          '/usr/bin/gamescope' if n == 'gamescope' else _w(n)):
             return target.compose(spec, self.token, self.env)
 
     def composed_with_env(self, env, **over):
@@ -837,6 +960,62 @@ class CompositionTests(unittest.TestCase):
             outer = self.composed(**over)
             self.assertNotIn('TLD_TEST_DESKTOP=none', outer)
 
+    def test_second_steam_client_wraps_the_runtime_and_game_in_its_namespace(self):
+        run = str(self.root/'steam2')
+        self.assertNotIn('steamns.sh', ' '.join(self.composed(desktop='none', headless=True)))
+        with patch.object(target, 'steamns_path', return_value=pathlib.Path('/fake/steamns.sh')):
+            wrapped = self.composed(desktop='none', headless=True, steam_ns=run)
+            by_slr = self.composed(desktop='none', headless=True, steam_ns=run, steam_ns_by_slr=True)
+        at = wrapped.index('/fake/steamns.sh')
+        entry = next(i for i, a in enumerate(wrapped) if a.endswith('_v2-entry-point'))
+        # inside the unit, after the environment, around ONLY the runtime entry point and the game: gamescope stays outside
+        self.assertEqual(wrapped[at - 1:at + 3], ['/bin/sh', '/fake/steamns.sh', 'enter', run])
+        self.assertEqual(entry, at + 3)
+        self.assertGreater(at, next(i for i, a in enumerate(wrapped) if a.startswith('STEAM_COMPAT_DATA_PATH=')))
+        self.assertLess(next(i for i, a in enumerate(wrapped) if a.endswith('gamescope')), at)
+        # a runtime stand-in that does its own checks outside (ssh, sudo) enters the namespace itself, told where
+        self.assertNotIn('/fake/steamns.sh enter', ' '.join(by_slr))
+        self.assertIn('TLD_STEAM_NS_RUN=' + run, by_slr)
+        self.assertIn('TLD_STEAMNS_SCRIPT=/fake/steamns.sh', by_slr)
+
+    def test_second_steam_client_namespace_must_be_up_and_forward_the_port(self):
+        run = self.root/'steam2'
+        run.mkdir()
+        with self.assertRaisesRegex(RuntimeError, 'not running'):
+            target.steam_namespace(run)
+        with self.assertRaisesRegex(RuntimeError, 'absolute'):
+            target.steam_namespace('relative/steam2')
+        (run/'ns.pid').write_text('4711\n')
+        (run/'ports').write_text('28100-28109\n')
+        comm = self.root/'comm'
+        comm.write_text('sleep\n')
+        real_path = pathlib.Path
+        # the holder: a sleep (its comm), in a network namespace of its own
+        with patch.object(target.pathlib, 'Path', side_effect=lambda *a: comm if a == ('/proc/4711/comm',) else real_path(*a)), \
+             patch.object(target.os, 'readlink', side_effect=lambda p: 'net:[2]' if '4711' in str(p) else 'net:[1]'):
+            self.assertEqual(target.steam_namespace(run, 28101), (run, 4711))
+            with self.assertRaisesRegex(RuntimeError, 'forwards'):
+                target.steam_namespace(run, 28111)
+            # ranges and single ports, comma separated (the client's default is 27200-27209,27220-27239)
+            (run/'ports').write_text('28100-28109,28120-28139,28150\n')
+            self.assertEqual(target.steam_namespace(run, 28125), (run, 4711))
+            self.assertEqual(target.steam_namespace(run, 28150), (run, 4711))
+            with self.assertRaisesRegex(RuntimeError, 'forwards'):
+                target.steam_namespace(run, 28115)
+
+    def test_second_steam_client_port_is_checked_in_its_namespace(self):
+        with patch.object(target, 'steam_namespace', return_value=(pathlib.Path('/r'), 4711)), \
+             patch.object(target, 'listening', return_value={'socket:[1]'}) as seen:
+            with self.assertRaisesRegex(RuntimeError, 'occupied'):
+                target.free_port(28101, 'none', '/r')
+        seen.assert_called_once_with(28101, ('/proc/4711/net/tcp', '/proc/4711/net/tcp6'))
+
+    def test_guard_ships_steamns_and_the_spec_names_the_client(self):
+        with patch.dict(os.environ, {'TLD_REMOTE_STEAM_NS': '$XDG_RUNTIME_DIR/steam2', 'TLD_STEAM_NS': ''}):
+            self.assertEqual(launchguard.specification(True, '/g', '/c', 27201)['steam_ns'], '$XDG_RUNTIME_DIR/steam2')
+            self.assertEqual(launchguard.specification(False, '/g', '/c', 27201)['steam_ns'], '')
+        self.assertIn('steamns.sh', launchguard.program(launchguard.specification(False, '/g', '/c', 27201), 'status'))
+
     def test_shim_runs_a_desktopless_launch_without_a_compositor_token(self):
         import launchshim
         tokenfile, exitfile = self.root/'token', self.root/'exit'
@@ -946,6 +1125,7 @@ class CompositionTests(unittest.TestCase):
     def test_remote_guard_ships_the_shim_and_finds_the_broker(self):
         # The controller ships the guard's sources over SSH: the target must end up
         # with a real shim file and a real broker, or it cannot compose a launch.
+        require_installed_broker(self)
         import tempfile as tf
         root = pathlib.Path(tf.mkdtemp(prefix='guard-check-'))
         self.addCleanup(lambda: __import__('shutil').rmtree(root, ignore_errors=True))
@@ -1236,6 +1416,7 @@ class CompositionTests(unittest.TestCase):
     def test_the_target_stages_the_broker_at_a_digest_addressed_path(self):
         # The remote guard stages the broker by digest: the path carries the
         # SHA-256 of the bytes it holds, and the target recomputes it.
+        require_installed_broker(self)
         import hashlib
         import tempfile as tf
         root = pathlib.Path(tf.mkdtemp(prefix='stage-check-'))
@@ -1290,6 +1471,127 @@ class CompositionTests(unittest.TestCase):
         exitfile.write_text('75\n')
         self.assertEqual(target.read_verdict(str(exitfile)), 75)
         self.assertIsNone(target.read_verdict(str(self.root/'absent')))
+
+
+class QuietWindowTests(unittest.TestCase):
+    """~/QUIET-WINDOW: "<owner> until <ISO time>" while one session measures performance on a machine."""
+    def setUp(self):
+        import launchshim
+        self.shim = launchshim
+        self.tmp = tempfile.TemporaryDirectory(); self.addCleanup(self.tmp.cleanup)
+        self.home = self.tmp.name
+        self.now = 1797340000.0   # a fixed time: 2026-12-15
+
+    def window(self, text, mtime=None):
+        path = os.path.join(self.home, 'QUIET-WINDOW')
+        with open(path, 'w') as f: f.write(text)
+        if mtime is not None: os.utime(path, (mtime, mtime))
+
+    def iso(self, t):
+        import datetime
+        return datetime.datetime.fromtimestamp(t, datetime.timezone.utc).isoformat()
+
+    def test_no_window_no_refusal(self):
+        self.assertEqual(self.shim.quiet_window(self.home, None, self.now), (None, None))
+
+    def test_a_valid_window_refuses_and_says_who_until_when_and_what_to_do(self):
+        self.window('biomes-perf until ' + self.iso(self.now + 600) + '\n')
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIn('held by biomes-perf until ', refusal)
+        self.assertIn('Use the other machine or wait', refusal)
+        self.assertIn('TLD_QUIET_OWNER=biomes-perf', refusal)
+        self.assertIsNone(warning)
+
+    def test_the_owner_passes_nobody_else(self):
+        self.window('biomes-perf until ' + self.iso(self.now + 600))
+        self.assertEqual(self.shim.quiet_window(self.home, 'biomes-perf', self.now), (None, None))
+        self.assertIsNotNone(self.shim.quiet_window(self.home, 'roadkill', self.now)[0])
+        self.assertIsNotNone(self.shim.quiet_window(self.home, '', self.now)[0])
+
+    def test_zone_forms(self):
+        # an offset, a Z, and none (this machine's local time); now is 2026-12-15 13:06:40 UTC
+        self.window('x until 2026-12-15T14:28:52+01:00')   # 13:28:52 UTC: still on
+        self.assertIsNotNone(self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('x until 2026-12-15T12:00:00+01:00')   # 11:00 UTC: over
+        self.assertIsNone(self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('x until 2026-12-15T23:00:00Z')
+        self.assertIsNotNone(self.shim.quiet_window(self.home, None, self.now)[0])
+        import datetime
+        local = datetime.datetime.fromtimestamp(self.now + 300).replace(microsecond=0).isoformat()   # no zone: local time
+        self.window('x until ' + local)
+        self.assertIsNotNone(self.shim.quiet_window(self.home, None, self.now)[0])
+
+    def test_expired_is_ignored_with_a_warning(self):
+        self.window('biomes-perf until ' + self.iso(self.now - 1))
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIsNone(refusal)
+        self.assertIn('expired', warning)
+
+    def test_malformed_holds_30_minutes_from_its_mtime(self):
+        self.window('measuring, please wait', mtime=self.now - 60)
+        refusal, _ = self.shim.quiet_window(self.home, 'anyone', self.now)
+        self.assertIn('unreadable', refusal)
+        self.window('measuring, please wait', mtime=self.now - 31 * 60)
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIsNone(refusal); self.assertIn('over 30 min', warning)
+        self.window('biomes-perf until next tuesday', mtime=self.now - 60)   # a bad time is malformed too
+        self.assertIn('unreadable', self.shim.quiet_window(self.home, 'biomes-perf', self.now)[0])
+
+    def test_notes_after_the_time_and_further_lines_are_fine(self):
+        # biomes-perf wrote "<owner> until <ISO> (note)", and the guard refused its own launch as unreadable
+        self.window('biomes-perf until ' + self.iso(self.now + 600) + ' (far water A/B, 3 runs)\nback at 16:00\n')
+        self.assertEqual(self.shim.quiet_window(self.home, 'biomes-perf', self.now), (None, None))
+        refusal, _ = self.shim.quiet_window(self.home, 'roadkill', self.now)
+        self.assertIn('held by biomes-perf until ', refusal)
+        self.assertIn('(far water A/B, 3 runs)', refusal)
+        self.window('biomes-perf until ' + self.iso(self.now - 5) + ' (done early)')
+        refusal, warning = self.shim.quiet_window(self.home, None, self.now)
+        self.assertIsNone(refusal); self.assertIn('expired', warning)
+
+    def test_an_unparsable_first_line_says_what_was_expected_and_what_was_found(self):
+        self.window('biomes-perf till 16:00 please', mtime=self.now - 60)
+        refusal, _ = self.shim.quiet_window(self.home, 'biomes-perf', self.now)
+        self.assertIn("first line must be '<owner> until <ISO time>'", refusal)
+        self.assertIn('found "biomes-perf till 16:00 please"', refusal)
+        self.window('biomes-perf until 16:00 tomorrow', mtime=self.now - 60)   # a time that isn't ISO
+        self.assertIn('found "biomes-perf until 16:00 tomorrow"', self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('\n\n', mtime=self.now - 60)
+        self.assertIn('the file is empty', self.shim.quiet_window(self.home, None, self.now)[0])
+        self.window('x' * 200, mtime=self.now - 60)   # a long line is cut, not pasted whole
+        long = self.shim.quiet_window(self.home, None, self.now)[0]
+        self.assertIn('x' * 80 + '…"', long)
+        self.assertLess(len(long), 400, 'the launch reports at most 400 characters of a reason found once admitted')
+
+    def test_the_inner_shim_checks_again_once_admitted(self):
+        self.window('biomes-perf until 2999-01-01T00:00:00+00:00')
+        reason = os.path.join(self.home, 'tok.quiet')
+        with patch.dict(os.environ, {'HOME': self.home}), patch.object(os, 'execvpe') as run:
+            with self.assertRaises(SystemExit) as ended:
+                self.shim.inner(['--inner', os.path.join(self.home, 'tok'), '--quiet-owner', '', '--quiet-reason', reason, '--', '/bin/true'])
+            run.assert_not_called()
+        self.assertEqual(ended.exception.code, self.shim.QUIET_EXIT)
+        self.assertIn('held by biomes-perf', open(reason).read())
+
+    def test_compose_hands_the_owner_and_the_reason_file_to_the_inner_shim(self):
+        spec = {'game': '/g', 'compat': '/c', 'steam': '/s', 'proton': '/p', 'slr': '/l', 'port': 28111, 'profile': 'desktop',
+                'flags': [], 'args': [], 'tokenfile': '/r/token-x', 'exitfile': '/r/exit-x', 'command': ['/bin/true'], 'quiet_owner': 'biomes-perf'}
+        with patch.object(target, 'broker_path', return_value=pathlib.Path('/fake/tld-admit')), \
+             patch.object(target, 'shim_path', return_value=pathlib.Path('/fake/launchshim.py')):
+            outer = target.compose(spec, 'a' * 32, {})
+        inner = outer[outer.index('--inner') - 1:]
+        self.assertEqual(inner[inner.index('--quiet-owner') + 1], 'biomes-perf')
+        self.assertEqual(inner[inner.index('--quiet-reason') + 1], '/r/token-x.quiet')
+        self.assertLess(inner.index('--quiet-reason'), inner.index('--', inner.index('--inner')))
+
+    def test_the_owner_travels_in_the_spec_to_either_machine(self):
+        with patch.dict(os.environ, {'TLD_QUIET_OWNER': ' biomes-perf ', 'TLD_BRIDGE_PORT': '28111', 'TLD_REMOTE_BRIDGE_PORT': '28112'}):
+            self.assertEqual(launchguard.specification(False)['quiet_owner'], 'biomes-perf')
+            self.assertEqual(launchguard.specification(True)['quiet_owner'], 'biomes-perf')
+
+    def test_an_unreachable_target_is_a_refusal_that_says_the_window_was_not_checked(self):
+        with patch.object(game, 'sh', return_value=Mock(returncode=255, stdout='')), patch.object(game, 'prefix_launch_cmd', return_value='x'):
+            with self.assertRaisesRegex(RuntimeError, "quiet window couldn't be checked"):
+                game.start()
 
 
 if __name__ == '__main__':

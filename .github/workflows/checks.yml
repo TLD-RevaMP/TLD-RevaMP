@@ -35,6 +35,8 @@ jobs:
         run: python -m unittest tools/test_cinematic.py -v
       - name: Bug bundle tool tests
         run: python -m unittest tools/test_bugrepro.py -v
+      - name: The mod catalog and its pictures (tools/validate_manifest.py)
+        run: python -m unittest tools/test_validate_manifest.py -v
   privacy:
     runs-on: ubuntu-latest
     steps:
@@ -82,6 +84,21 @@ jobs:
             echo "::endgroup::"
           done
           exit "$failed"
+      - name: The VR guards bite (every deliberate break is caught; tools/test_vr_mutations.py)
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest tools/test_vr_mutations.py -v
+      - name: Tool tests that need no game (replay repro, trailer hitches, background launch)
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest tools/test_replay_repro.py tools/test_trailerhitches.py tools/test_background_launch.py tools/test_second_local.py -v
+      - name: The death-logic guards bite (tools/test_deathlogic_mutation.py)
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest tools/test_deathlogic_mutation.py -v
+      - name: The settings guards bite (tools/test_settingsfeature_mutations.py)
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest tools/test_settingsfeature_mutations.py -v
+      - name: The admission broker's safety guards bite (fake systemctl, private runtime; tools/test_tld_admit_mutations.py)
+        if: ${{ !cancelled() }}
+        run: python3 -m unittest tools/test_tld_admit_mutations.py -v
       - name: Installer library tests
         if: ${{ !cancelled() }}
         run: dotnet test tools/installs/Installs.Tests/Installs.Tests.csproj --configuration Release --disable-build-servers -p:CopyIsolationFixture=true

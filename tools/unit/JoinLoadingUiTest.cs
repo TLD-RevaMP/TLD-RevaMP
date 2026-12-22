@@ -355,10 +355,10 @@ namespace TLDRevamp
 }
 namespace TLDRevamp.Net
 {
-    static class Session { public static ulong LastJoinSteamId; public static bool Left; public static string EndReason; public static string Persona(Steamworks.CSteamID id) => "Host"; public static void Leave() => Left = true; public static void Show(int n,string a,string b) { } }
+    static class Session { public static ulong LastJoinSteamId; public static bool Left; public static string EndReason; public static JoinError Ended; public static string Persona(Steamworks.CSteamID id) => "Host"; public static void Leave() => Left = true; public static void Show(int n,string a,string b) { } public static void JoinEnded(JoinError e) { Ended = e; EndReason = e.Text; Leave(); } }
     static class MpScreen { public static string PendingQuestion; public static void AskProbe(string answer) { } }
     static class Mp { public static MpClient Client; public static Vector3d LocalGlobal() => default; }
-    class MpClient { public Transport T = new Transport(); public bool ConnectedToHost, WorldLoaded, SpotPlaced, Lost; public int MyId; public string RejectReason, HostName; }
+    class MpClient { public Transport T = new Transport(); public bool ConnectedToHost, WorldLoaded, SpotPlaced, Lost; public int MyId; public string RejectReason, HostName; public JoinError Error; }
     class Transport { public List<int> Connections = new List<int> {1}; public long BytesIn; public Quality Status(int conn) => new Quality {Ping=34}; }
     struct Quality { public int Ping; }
     static class SteamCompat { public static string Route(int conn) => "{\"ok\":true,\"relayed\":true}"; }

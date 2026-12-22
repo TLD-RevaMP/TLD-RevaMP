@@ -8,7 +8,8 @@ namespace TLDInstalls;
 /// (dev), or the checkout's test build with the debug bridge on (test, the copy the test tools run).</summary>
 public sealed class Builder(Store store, Action<string> log)
 {
-    public SteamGame Steam() => TLDInstalls.Steam.FindGame()
+    /// <summary>The game files new copies are made from: Steam's install, or the frozen game of TLD_GAME_SOURCE.</summary>
+    public SteamGame Steam() => TLDInstalls.Steam.GameSource()
         ?? throw new UserError("couldn't find The Long Drive through Steam (set TLD_STEAM to Steam's folder if it is somewhere unusual)");
 
     /// <summary>What a new copy will take on disk, before it is made: (bytes of game files, shared with Steam's?).</summary>
@@ -305,14 +306,17 @@ public sealed class Builder(Store store, Action<string> log)
         return (m.Groups[1].Value, m.Groups[2].Value, m.Groups[3].Value, commit);
     }
 
-    /// <summary>The checkout's build as the test tools deploy it (tools/build.sh): TLDRevamp and the TLDLoader shim built,
-    /// copied into BepInEx/plugins/TLDRevamp, third-party TLDLoader mods into BepInEx/TLDLoaderMods, the bridge on.</summary>
+    /// <summary>The checkout's build as the test tools deploy it (tools/build.sh): TLDRevamp, its developer tools
+    /// (TLDRevamp.Dev: the debug bridge lives there since the dev split) and the TLDLoader shim built, copied into
+    /// BepInEx/plugins/TLDRevamp, third-party TLDLoader mods into BepInEx/TLDLoaderMods, the bridge on.</summary>
     (string, string, string) TestBuild(string game)
     {
         var repo = Repo();
         NeedLib(repo);
         log("Building the checkout's test build (dotnet build)");
-        foreach (var proj in new[] { "TLDRevamp/TLDRevamp.csproj", "TLDLoaderShim/TLDLoaderShim.csproj" })
+        // a test copy without TLDRevamp.Dev.dll has no bridge, and the test guard then waits for a listener in vain
+        bool dev = File.Exists(Path.Combine(repo, "src", "TLDRevamp.Dev", "TLDRevamp.Dev.csproj"));
+        foreach (var proj in new[] { dev ? "TLDRevamp.Dev/TLDRevamp.Dev.csproj" : "TLDRevamp/TLDRevamp.csproj", "TLDLoaderShim/TLDLoaderShim.csproj" })
         {
             var outp = Stream(repo, "dotnet", "build", Path.Combine(repo, "src", proj), "-c", "Release", "-nologo", "-v", "q");
             if (!outp.Any(l => l.Contains("0 Error(s)"))) throw new UserError($"building {proj} failed (output above)");
@@ -329,6 +333,12 @@ public sealed class Builder(Store store, Action<string> log)
         foreach (var f in new[] { Path.Combine(repo, "src", "TLDRevamp", bin, "TLDRevamp.dll"), Path.Combine(repo, "src", "TLDRevamp.Multiplayer", bin, "TLDRevamp.Multiplayer.dll"),
                                   Path.Combine(repo, "src", "TLDLoaderShim", bin, "TLDLoader.dll") })
             if (File.Exists(f)) Files.CopyFile(f, Path.Combine(dst, Path.GetFileName(f)));
+        if (dev)
+        {
+            var tools = Path.Combine(repo, "src", "TLDRevamp.Dev", bin, "TLDRevamp.Dev.dll");
+            if (!File.Exists(tools)) throw new UserError($"the developer tools were built but {tools} is missing");
+            Files.CopyFile(tools, Path.Combine(dst, "TLDRevamp.Dev.dll"));
+        }
         var mods = Path.Combine(repo, "thirdparty", "TLDLoaderMods");
         if (Directory.Exists(mods))
             foreach (var m in Directory.EnumerateFiles(mods, "*.dll"))

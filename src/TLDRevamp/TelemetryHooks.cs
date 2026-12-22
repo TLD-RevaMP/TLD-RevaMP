@@ -67,8 +67,21 @@ namespace TLDRevamp
         [HarmonyPatch(typeof(roadGenScript.roadClass), nameof(roadGenScript.roadClass.Generate)), HarmonyPostfix]
         private static void RoadAfter(roadGenScript.roadClass __instance, roadGenScript _roadgen, bool __state) { if (!__state && __instance.generated && !Fixes.PureRoads.IsShadow(_roadgen)) RoadFinished(); }
         internal static void RoadFinished() { History[Slot()].Roads++; }
+        /// Buildings spawned and the time inside poiGenScript.Spawn (the whole building in one call), since the start;
+        /// the longest single spawn since the session log last took it (SessionLog reads these once a frame / tick).
+        internal static long BuildTicks, BuildMaxTicks;
+        internal static int BuildCount;
+        [HarmonyPatch(typeof(poiGenScript), nameof(poiGenScript.Spawn)), HarmonyPrefix]
+        private static void BuildingBefore(out long __state) { __state = Stopwatch.GetTimestamp(); }
         [HarmonyPatch(typeof(poiGenScript), nameof(poiGenScript.Spawn)), HarmonyPostfix]
-        private static void Building(GameObject __result) { if (__result != null) History[Slot()].Buildings++; }
+        private static void Building(GameObject __result, long __state)
+        {
+            if (__result == null) return;
+            History[Slot()].Buildings++;
+            long ticks = Stopwatch.GetTimestamp() - __state;
+            BuildTicks += ticks; BuildCount++;
+            if (ticks > BuildMaxTicks) BuildMaxTicks = ticks;
+        }
 
         // Count the completion assignment, not dictionary size: chunks can be removed in the same call.
         [HarmonyPatch(typeof(objGenScript.categoryClass), nameof(objGenScript.categoryClass.UpdGen)), HarmonyTranspiler]

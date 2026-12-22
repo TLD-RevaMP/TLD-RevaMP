@@ -12,10 +12,28 @@ The number changes once between public releases, not with every wire change:
 - Two dev builds can't join each other anyway: the join check compares the source commit, and a build with local
   changes needs the identical DLL (`Net/BuildCheck.cs`). So the number protects nobody between dev builds.
 
-The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64. The numbers from 29 to 61 were raised on dev, one per
+The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64; v0.70.0 carries 65. The numbers from 29 to 61 were raised on dev, one per
 change, before this rule.
 
 ## History
+
+## 65
+
+Released in v0.70.0.
+
+- Reject (3) ends with the join-error code and its facts after the reason and the reject code: str code (`MP-VERSION`, ...),
+  varint n, n x (str key, str value). The reason is the whole message for an older joiner; a joiner with the catalog shows
+  the message from its own `JoinErrors`. An older host's Reject (nothing appended) is read back from its text
+  (`JoinErrors.FromLegacy`)
+- Hello ends with the joiner's mods for mod sync, after the TLD Loader list: u8 format (2), varint n (at most 1024),
+  n x (u8 kind: 0 BepInEx plugin, 1 TLD Loader mod, str id, str version, str DLL sha256). RevaMP's own folder is never in it
+- ModsNeeded (81) carries mod sync's list instead of identities and problem lines: u8 format (2), str host, varint n
+  (at most 256), n x (str id, str name, str version, u8 kind, u8 side, str source: `catalog`, `none` or an https mirror
+  list, varint files, files x (str path, str sha256, u64 size)) (`Net/ModSync.cs`): every mod the host runs, all of
+  which must match (`ModSync.StrictPlugins`, on; off, for tests, only the multiplayer API's mods and TLD Loader mods per
+  LoaderModsMustMatch count, and only those and the catalog's plugins are sent). The joiner's prompt downloads only
+  from the stated sources, never from the host; a file with no source is named (path, version, size, hash) for the
+  joiner to get from the host
 
 ## 64
 

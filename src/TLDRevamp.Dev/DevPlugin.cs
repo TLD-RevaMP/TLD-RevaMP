@@ -58,10 +58,6 @@ namespace TLDRevamp
             DevHooks.BridgeStopped = () => _bridge?.Stop();
             DevHooks.TestToolsActive = () => BridgeEnabled;
 
-            ShowWipMark = Config.Bind("Branding", "ShowWipMark", true,
-                "Draw the TLD RevaMP <version> · WIP mark in the bottom-right corner. It is also configurable under Settings → Revamp → Branding.");
-            Plugin.Instance.Overlay.ShowWip = ShowWipMark.Value;
-            ShowWipMark.SettingChanged += (_, __) => { if (Plugin.Instance.Overlay != null) Plugin.Instance.Overlay.ShowWip = ShowWipMark.Value; };
             KeyItemTraffic = Config.Bind("Keys", "ItemTraffic", new BepInEx.Configuration.KeyboardShortcut(KeyCode.Insert),
                 "Shows or hides each object's network traffic (an arrow and a rate over it; also Settings → Revamp → Debugging).");
             KeyDebugLayout = Config.Bind("Keys", "DebugLayout", new BepInEx.Configuration.KeyboardShortcut(KeyCode.RightShift),
@@ -158,7 +154,7 @@ namespace TLDRevamp
             DevHooks.SessionStopped += Net.PlayerBots.Reset; DevHooks.BotsTick += Net.PlayerBots.Tick;
             DevHooks.Packet += Net.ItemTraffic.Packet; DevHooks.TrafficReset += Net.ItemTraffic.Reset;
             DevHooks.TpaObject += ObjectPanelEvents.TpaObject;
-            DevHooks.PlayerEditionApplied += () => { Fixes.LoadWatch.Enabled = false; Net.EntityItemWatch.ItemWatch = false; Net.EntityHealthWatch.HealthWatch = false; Net.EntityHealthWatch.AutoMarks = false; Net.EntityPartWatch.PartWatch = false; Net.EntityPartWatch.PartWatchMarks = false; };
+            DevHooks.PlayerEditionApplied += () => { Fixes.LoadWatch.Enabled = false; Fixes.LoadAudit.Enabled = false; Net.EntityItemWatch.ItemWatch = false; Net.EntityHealthWatch.HealthWatch = false; Net.EntityHealthWatch.AutoMarks = false; Net.EntityPartWatch.PartWatch = false; Net.EntityPartWatch.PartWatchMarks = false; };
             ReproRecorder.SimulationSnapshot = () => NetworkConditions.ReproRow(NetworkConditions.Current);
             Net.MpServer.DiagnosticMessage += (server, from, type, reader) => Net.ServerPanels.For(server).PanelMessage(from, type, reader);
             Net.MpServer.DiagnosticPeerLeft += (server, player) => Net.ServerPanels.For(server).PeerLeft(player);
@@ -192,7 +188,8 @@ namespace TLDRevamp
     public sealed class DevRunner : MonoBehaviour
     {
         private int _debugViewRevision = int.MinValue;
-        private readonly float[] _faultLogAt = new float[4];
+        private readonly float[] _faultLogAt = new float[5];
+        private long _runnerUpdates = -1; private float _runnerStillSince; private bool _standInLogged;
         private void Run(int slot, Action action)
         {
             try { action(); }
@@ -206,11 +203,36 @@ namespace TLDRevamp
         }
         private void Update()
         {
+            Run(4, BridgeStandIn);
             Run(0, () => { MpLab.Tick(); Net.NetLab.Tick(); });
             Run(1, () => { Net.VehicleLab.Tick(); Net.StreamLab.Tick(); WorldGenLab.AllocTick(); RenderLab.Tick(); });
             Run(2, () => { DebugV2.Tick(); ItemHealth.Tick(); });
             Run(3, Keys);
         }
+        /// The bridge is pumped by the Runner's Update. Frames running while the Runner doesn't tick (disabled, or its
+        /// object gone) left every command unanswered: after half a second of that, this runner pumps instead.
+        private static Runner _paused; private static float _pauseEnds;
+        /// Test (bridge `runnerpause N`): the Runner disabled for N seconds (at most 30), enabled again by this runner.
+        internal static string PauseRunner(float seconds)
+        {
+            var runners = Resources.FindObjectsOfTypeAll<Runner>();
+            if (runners.Length == 0) return "{\"error\":\"no Runner\"}";
+            _paused = runners[0]; _pauseEnds = Time.realtimeSinceStartup + Mathf.Clamp(seconds, 0f, 30f);
+            _paused.enabled = false;
+            return "{\"paused\":true,\"seconds\":" + Mathf.Clamp(seconds, 0f, 30f).ToString(System.Globalization.CultureInfo.InvariantCulture) + "}";
+        }
+
+        private void BridgeStandIn()
+        {
+            float now = Time.realtimeSinceStartup;
+            if (_paused != null && now >= _pauseEnds) { _paused.enabled = true; _paused = null; }
+            if (Runner.Updates != _runnerUpdates) { _runnerUpdates = Runner.Updates; _runnerStillSince = now; return; }
+            if (now - _runnerStillSince < 0.5f) return;
+            if (!_standInLogged) { _standInLogged = true; Plugin.Log.LogWarning("Runner not ticking: the developer runner answers the bridge (logged once)"); }
+            BridgeTiming.StandInPumps++;
+            DevHooks.BridgePump?.Invoke();
+        }
+
         private void Keys()
         {
             var p = Plugin.Instance;

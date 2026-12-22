@@ -9,6 +9,9 @@
     <Reference Include="../../lib/BepInEx.dll" Private="false" />
     <Compile Include="../TLDRevamp/Net/ModActivation.cs" Link="ModActivation.cs" />
     <Compile Include="../TLDRevamp/Net/ModFiles.cs" Link="ModFiles.cs" />
+    <Compile Include="../TLDRevamp/Updater/UpdateSwap.cs" Link="UpdateSwap.cs" />
+    <Compile Include="../TLDRevamp/Net/ModSets.cs" Link="ModSets.cs" />
+    <Compile Include="../TLDRevamp/Updater/UpdateManifest.cs" Link="UpdateManifest.cs" />
   </ItemGroup>
   <!-- The preloader builds where lib/ has no Mono.Cecil (older TLD Copies source caches):
        it compiles against the same 0.10.4 from NuGet. The local copy is preferred when it exists,

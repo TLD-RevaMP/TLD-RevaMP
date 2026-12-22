@@ -33,6 +33,13 @@ namespace TLDRevamp.Net
         {
             [DataMember(Name = "format")] public int Format;
             [DataMember(Name = "mods")] public List<Mod> Mods;
+            /// optional: an https folder holding every catalog picture by its sha256 (tldrevamp.com), asked once when a
+            /// picture can't be had from its own address; the hash check means it can serve nothing else
+            [DataMember(Name = "imageMirror")] public string ImageMirror;
+            /// optional: the folder the mods' relative picture paths are read against (ending in /): an https address, or
+            /// a path relative to the catalog's own address. Without it they are read against the catalog's address. The
+            /// one place that says where the pictures are kept (ImageRoot).
+            [DataMember(Name = "imageBase")] public string ImageBase;
         }
         [DataContract] public sealed class Mod
         {
@@ -44,8 +51,25 @@ namespace TLDRevamp.Net
             [DataMember(Name = "versions")] public List<Release> Versions;
             /// optional: short words the Mods list shows and searches (the launcher shows them too)
             [DataMember(Name = "tags")] public List<string> Tags;
-            /// optional: an https picture (PNG or JPEG, at most 256 KB) the Mods list and the launcher show for the mod
+            /// optional: an https picture (PNG or JPEG, at most 256 KB) the Mods list and the launcher show for the mod, or a
+            /// path relative to the catalog's own address
             [DataMember(Name = "icon")] public string Icon;
+            /// optional (mod sync): "bepinex" (the default) or "loader" (a TLD Loader mod, BepInEx/TLDLoaderMods)
+            [DataMember(Name = "kind")] public string Kind;
+            /// optional (mod sync): "both" (the default), "client" or "server"; any other value reads as "both"
+            [DataMember(Name = "side")] public string Side;
+            /// optional, together: the icon's hash and size; with them it is checked and kept by its hash (ModImages)
+            [DataMember(Name = "iconSha256")] public string IconHash;
+            [DataMember(Name = "iconSize")] public long IconSize;
+            /// optional: pictures of the mod in the game, shown on its card in the Mods list (at most MaxScreenshots)
+            [DataMember(Name = "screenshots")] public List<Screenshot> Screenshots;
+        }
+        [DataContract] public sealed class Screenshot
+        {
+            [DataMember(Name = "url")] public string Url;
+            [DataMember(Name = "sha256")] public string Hash;
+            [DataMember(Name = "size")] public long Size;
+            [DataMember(Name = "caption")] public string Caption;
         }
         [DataContract] public sealed class Release
         {
@@ -55,6 +79,63 @@ namespace TLDRevamp.Net
             [DataMember(Name = "sha256")] public string Hash;
             [DataMember(Name = "size")] public long Size;
             [DataMember(Name = "revamp")] public string Revamp;
+            /// optional (mod sync): every file of the release, paths as in the zip (BepInEx/plugins/... or
+            /// BepInEx/TLDLoaderMods/...). Absent: the release is the one DLL named by "file". Old games ignore this field,
+            /// so a release with files also sets "revamp" to the first version that installs them.
+            [DataMember(Name = "files")] public List<CatalogFile> Files;
+            /// Not from the catalog: a newer GitHub release of the mod nobody has checked (ModUnverified). Never read
+            /// from a catalog file.
+            [IgnoreDataMember] public bool Unverified;
+        }
+        [DataContract] public sealed class CatalogFile
+        {
+            [DataMember(Name = "path")] public string Path;
+            [DataMember(Name = "sha256")] public string Hash;
+            [DataMember(Name = "size")] public long Size;
+        }
+
+        public const int MaxReleaseFiles = 64;
+        public const long MaxReleaseBytes = 64L << 20;
+        /// What a release's files may be: code, Unity asset bundles, pictures, sound, video and plain text. Never
+        /// programs, scripts, native libraries or shortcuts.
+        internal static readonly string[] FileTypes = { ".dll", ".bundle", ".assets", ".png", ".jpg", ".jpeg", ".ogg", ".wav", ".webm", ".json", ".txt", ".cfg" };
+        internal static readonly string[] FileRoots = { "BepInEx/plugins/", "BepInEx/TLDLoaderMods/" };
+
+        public static bool Sha256Hex(string s) => s != null && Regex.IsMatch(s, @"\A[0-9a-f]{64}\z");
+
+        /// Why a path can't be one of a mod's files, or null. The path is relative to where it is installed (a plugin
+        /// folder or TLDLoaderMods); root: also require one of FileRoots in front (a catalog release's zip path).
+        public static string FilePathProblem(string path, bool root = false)
+        {
+            if (string.IsNullOrEmpty(path) || path.Length > 200) return "Invalid file path.";
+            if (root)
+            {
+                string r = Array.Find(FileRoots, x => path.StartsWith(x, StringComparison.Ordinal));
+                if (r == null || path.Length == r.Length) return "Files must be under BepInEx/plugins or BepInEx/TLDLoaderMods.";
+                path = path.Substring(r.Length);
+            }
+            if (!SafeEntry(path) || path.EndsWith("/", StringComparison.Ordinal)) return "Unsafe file path.";
+            string ext = System.IO.Path.GetExtension(path).ToLowerInvariant();
+            return Array.IndexOf(FileTypes, ext) < 0 ? "File type " + (ext.Length > 0 ? ext : "(none)") + " is not allowed." : null;
+        }
+
+        /// Why a release's file list is refused, or null (none listed is fine).
+        public static string FilesProblem(List<CatalogFile> files)
+        {
+            if (files == null || files.Count == 0) return null;
+            if (files.Count > MaxReleaseFiles) return "Too many files.";
+            long total = 0; var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var f in files)
+            {
+                if (f == null) return "Invalid file entry.";
+                string p = FilePathProblem(f.Path, root: true);
+                if (p != null) return p;
+                if (!seen.Add(f.Path)) return "Duplicate file path.";
+                if (!Sha256Hex((f.Hash ?? "").ToLowerInvariant())) return "Invalid file hash.";
+                if (f.Size <= 0 || f.Size > MaxReleaseBytes - total) return "Files exceed the size limit.";
+                total += f.Size;
+            }
+            return null;
         }
 
         public static bool ReleaseUrl(string url)
@@ -66,11 +147,71 @@ namespace TLDRevamp.Net
             return SafeEntry(Uri.UnescapeDataString(url.Substring("https://github.com/".Length)));
         }
 
+        /// How far the current catalog can be trusted (mod sync labels mods "Official" only from an Https catalog read from
+        /// DefaultUrl). Set together with Current, and None whenever there is no catalog.
+        ///   None: no catalog. Local: read from a file address (tests). Https: fetched over https:// with redirects off
+        ///   and Unity's default certificate check.
+        internal enum CatalogTrust { None, Local, Https }
+        internal static CatalogTrust Trust;
+
+        /// The trust of a catalog read from <paramref name="url"/>.
+        internal static CatalogTrust TrustOf(string url)
+        {
+            if (url != null && url.StartsWith("https://", StringComparison.Ordinal)) return CatalogTrust.Https;
+            if (url != null && Uri.TryCreate(url, UriKind.Absolute, out var u) && u.IsFile) return CatalogTrust.Local;
+            return CatalogTrust.None;
+        }
+
         public static bool SourceUrl(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) &&
             u.Scheme == "https" && u.UserInfo.Length == 0;
 
-        public static Catalog Parse(byte[] data)
+        /// The pictures' limits: an icon (as it always was), a screenshot, and how many screenshots a mod may have.
+        public const int MaxIconBytes = 256 * 1024, MaxScreenshotBytes = 1024 * 1024, MaxScreenshots = 6, MaxCaption = 80;
+        /// Largest side and pixel count of a screenshot (2560x1440); an icon is at most MaxIconSide either way.
+        public const int MaxScreenshotSide = 2560, MaxScreenshotPixels = 2560 * 1440, MaxIconSide = 2048, MinPictureSide = 8;
+
+        /// A picture's address as the catalog gives it, made absolute: an https address, or a path relative to the
+        /// catalog's own address (https, or a file URI for a local test catalog). Nothing that could carry an id or a
+        /// token: no query, fragment or user info. Null when it is none of these.
+        public static string ImageUrl(string url, string catalog)
         {
+            if (string.IsNullOrEmpty(url) || url.IndexOfAny(new[] { '?', '#', '\\' }) >= 0 || url.Length > 400) return null;
+            if (Uri.TryCreate(url, UriKind.Absolute, out var abs))
+                return abs.Scheme == "https" && abs.UserInfo.Length == 0 && abs.Host.Length > 0 && abs.IsDefaultPort ? abs.AbsoluteUri : null;
+            if (catalog == null || !SafeEntry(url) || !Uri.TryCreate(catalog, UriKind.Absolute, out var root) ||
+                root.Scheme != "https" && !root.IsFile) return null;
+            if (!Uri.TryCreate(root, url, out var full) || full.Scheme != root.Scheme || full.Query.Length != 0) return null;
+            return full.AbsoluteUri;
+        }
+
+        /// A sha256 as 64 lower-case hex digits, or null.
+        public static string HashOf(string hash)
+        {
+            string h = (hash ?? "").Trim().ToLowerInvariant();
+            return Regex.IsMatch(h, @"\A[0-9a-f]{64}\z") ? h : null;
+        }
+
+        /// The folder relative picture paths are read against: the catalog's imageBase made absolute (ImageUrl, so https
+        /// or a path from the catalog's own address, and it must end in /), else the catalog's own address; null for none.
+        public static string ImageRoot(string imageBase, string catalog)
+        {
+            if (string.IsNullOrEmpty(imageBase)) return catalog;
+            string root = imageBase.EndsWith("/", StringComparison.Ordinal) ? ImageUrl(imageBase, catalog) : null;
+            return root != null && root.EndsWith("/", StringComparison.Ordinal) ? root : null;
+        }
+
+        /// The mirror's address for a picture by its hash, or null without a (valid) mirror.
+        public static string MirrorUrl(string mirror, string hash) =>
+            mirror != null && HashOf(hash) != null ? mirror + HashOf(hash) : null;
+
+        /// releaseUrl: which download addresses a release may have (default: GitHub release assets, ReleaseUrl); a
+        /// third-party mirror list is read with mod sync's own address check instead (ModSync.ParseMirror).
+        public static Catalog Parse(byte[] data, Func<string, bool> releaseUrl = null) => Parse(data, null, releaseUrl);
+
+        /// <paramref name="address"/>: where the catalog came from; pictures' relative paths are read against it.
+        public static Catalog Parse(byte[] data, string address, Func<string, bool> releaseUrl = null)
+        {
+            releaseUrl = releaseUrl ?? ReleaseUrl;
             if (data == null || data.Length == 0 || data.Length > MaxCatalogBytes) throw new InvalidDataException("Catalog size limit exceeded or empty catalog.");
             Catalog c;
             using (var s = new MemoryStream(data, false))
@@ -78,11 +219,30 @@ namespace TLDRevamp.Net
             if (c == null || c.Format != 1 || c.Mods == null) throw new InvalidDataException("Unsupported mod catalog format (expected 1).");
             var ids = new HashSet<string>(StringComparer.Ordinal);
             c.Mods.RemoveAll(m => m == null || string.IsNullOrEmpty(m.Id) || !ids.Add(m.Id) || m.Versions == null);
+            // pictures' relative paths: against imageBase when the catalog gives one, else against the catalog itself
+            string pictures = ImageRoot(c.ImageBase, address);
+            c.ImageBase = string.IsNullOrEmpty(c.ImageBase) ? null : pictures;
             foreach (var m in c.Mods)
             {
-                m.Versions.RemoveAll(v => v == null || !ReleaseUrl(v.Url));
+                m.Versions.RemoveAll(v => v == null || !releaseUrl(v.Url) || FilesProblem(v.Files) != null);
+                foreach (var v in m.Versions)
+                    if (v.Files != null) foreach (var f in v.Files) f.Hash = f.Hash.ToLowerInvariant();
                 if (!SourceUrl(m.Source)) m.Source = null;
-                if (!SourceUrl(m.Icon)) m.Icon = null;
+                m.Icon = ImageUrl(m.Icon, pictures);
+                m.IconHash = m.Icon != null && m.IconSize > 0 && m.IconSize <= MaxIconBytes ? HashOf(m.IconHash) : null;
+                if (m.IconHash == null) m.IconSize = 0;
+                // screenshots: each with a good address, hash and size, a short caption, at most MaxScreenshots, none twice
+                var shots = new List<Screenshot>();
+                foreach (var p in m.Screenshots ?? new List<Screenshot>())
+                {
+                    if (p == null || shots.Count >= MaxScreenshots) continue;
+                    p.Url = ImageUrl(p.Url, pictures); p.Hash = HashOf(p.Hash);
+                    if (p.Url == null || p.Hash == null || p.Size <= 0 || p.Size > MaxScreenshotBytes || shots.Exists(x => x.Hash == p.Hash)) continue;
+                    string caption = Regex.Replace(p.Caption ?? "", @"\s+", " ").Trim();
+                    p.Caption = caption.Length > MaxCaption ? caption.Substring(0, MaxCaption) : caption;
+                    shots.Add(p);
+                }
+                m.Screenshots = shots;
                 // tags: at most six short words, none empty, each once
                 var tags = new List<string>();
                 foreach (var t in m.Tags ?? new List<string>())
@@ -93,6 +253,9 @@ namespace TLDRevamp.Net
                 m.Tags = tags;
             }
             c.Mods.RemoveAll(m => m.Versions.Count == 0);
+            // the mirror: an https folder (ending in /) with nothing that could carry an id
+            string mirror = c.ImageMirror;
+            c.ImageMirror = mirror != null && mirror.EndsWith("/", StringComparison.Ordinal) && ImageUrl(mirror, null) == mirror ? mirror : null;
             return c;
         }
 
@@ -106,6 +269,9 @@ namespace TLDRevamp.Net
             if (!string.IsNullOrEmpty(v.File) && (!SafeEntry(v.File) || !v.File.EndsWith(".dll", StringComparison.OrdinalIgnoreCase))) return "Invalid DLL path in archive.";
             string hash = (v.Hash ?? "").ToLowerInvariant();
             if (!Regex.IsMatch(hash, @"\A[0-9a-f]{64}\z")) return "Invalid catalog hash.";
+            // a release of several files installs through mod sync's content store (not built yet); this one-DLL
+            // install would leave its other files out
+            if (v.Files != null && v.Files.Count > 0) return "Needs a newer RevaMP.";
             if (revamp != null && !string.IsNullOrEmpty(v.Revamp) && Version.TryParse(v.Revamp, out var need) &&
                 Version.TryParse(revamp, out var have) && need > have) return "Needs RevaMP " + v.Revamp + ".";
             return null;

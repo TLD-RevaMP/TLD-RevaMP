@@ -785,12 +785,13 @@ public struct Vector3d
 namespace UnityEngine
 {
     public partial class GameObject : TestComponent { public string name; public void SetActive(bool active) { } }
-    public class Rigidbody { public bool isKinematic; public bool detectCollisions = true; public Vector3 velocity, angularVelocity; public Vector3 GetPointVelocity(Vector3 p) => velocity; }
+    public enum RigidbodyInterpolation { None, Interpolate, Extrapolate }
+    public class Rigidbody { public bool isKinematic; public bool detectCollisions = true; public Vector3 velocity, angularVelocity, position; public Quaternion rotation = Quaternion.identity; public RigidbodyInterpolation interpolation; public Vector3 GetPointVelocity(Vector3 p) => velocity; }
     public partial class Transform : TestComponent
     {
         public string name = ""; // Unity limb names are non-null; the wire hashes their ordered names.
         public Transform parent;
-        public Vector3 position; public Quaternion rotation = Quaternion.identity; public GameObject gameObject;
+        public Vector3 position; public Quaternion rotation = Quaternion.identity; public GameObject gameObject; public Vector3 lossyScale = new Vector3(1, 1, 1);
         public Transform root => parent != null ? parent.root : this; public Vector3 forward => rotation * new Vector3(0, 0, 1);
         public Vector3 TransformPoint(Vector3 local) => position + rotation * local;
         public Vector3 InverseTransformPoint(Vector3 world) => Quaternion.Inverse(rotation) * (world - position);

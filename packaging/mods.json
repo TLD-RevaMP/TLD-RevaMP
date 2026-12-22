@@ -1,5 +1,6 @@
 {
   "format": 1,
+  "imageBase": "mod-images/",
   "mods": [
     {
       "id": "tldrevamp.headunit",
@@ -8,6 +9,14 @@
       "description": "Car head units: radio and media player in the dash.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HeadUnit",
       "versions": [
+        {
+          "version": "0.5.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.0/HeadUnit-0.5.0.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "6437e312ff11c4c4dd3487cb7d4373341ac02af3877b876604d53f1aee44cfea",
+          "size": 88742
+        },
         {
           "version": "0.4.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.4.0/HeadUnit-0.4.0.zip",
@@ -30,6 +39,29 @@
           "size": 59941,
           "revamp": "0.68.0"
         }
+      ],
+      "icon": "tldrevamp.headunit/icon.png",
+      "iconSha256": "6faa39c9e5316ebf84e6ff2f2c4f01f1d5b03433c20bcaf2588f8a1e2e3ab40f",
+      "iconSize": 68875,
+      "screenshots": [
+        {
+          "url": "tldrevamp.headunit/1.jpg",
+          "sha256": "f7a8eebec1a871a0339d3feefbe62d6757e736dbfb78ba297cd3fadef5a9c1f6",
+          "size": 183043,
+          "caption": "The radio, tuned to a station"
+        },
+        {
+          "url": "tldrevamp.headunit/2.jpg",
+          "sha256": "0a9a5cf267f15f674003a749daaca6c69230882fbae13c664aa5233fdd83edee",
+          "size": 283984,
+          "caption": "In the dash of a Car01"
+        },
+        {
+          "url": "tldrevamp.headunit/3.jpg",
+          "sha256": "1b69407e40500aac150287add8bfcad0c973100cec2f1fb9869b07a59fb2726d",
+          "size": 168662,
+          "caption": "Navigation"
+        }
       ]
     },
     {
@@ -39,6 +71,22 @@
       "description": "A car trailer for hauling vehicles.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarTrailer",
       "versions": [
+        {
+          "version": "0.2.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.2.0/CarTrailer-0.2.0.zip",
+          "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
+          "sha256": "a7d2bcfcadf8e339dc1b6fcae8ca20f3be201ea560f8d382e81d6a35de34e379",
+          "size": 55261
+        },
+        {
+          "version": "0.1.3",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.1.3/CarTrailer-0.1.3.zip",
+          "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
+          "sha256": "44b7632f4a4beaa7b944e8d815632c0567e00efbb75f15a44f9eb992d52aa003",
+          "size": 23974,
+          "revamp": "0.69.5"
+        },
         {
           "version": "0.1.2",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.1.2/CarTrailer-0.1.2.zip",
@@ -52,6 +100,35 @@
           "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
           "sha256": "8f0b03e2e8dec41fb665aebd4e0d6e905cb549edd5c6054fbd537a9efccada75",
           "size": 12304
+        }
+      ],
+      "icon": "tldrevamp.cartrailer/icon.png",
+      "iconSha256": "11de733aae6c7daa69609ea9a8ae88862d82599411453e9f2257cc2612dd7f6c",
+      "iconSize": 82602,
+      "screenshots": [
+        {
+          "url": "tldrevamp.cartrailer/1.jpg",
+          "sha256": "649451de8a62a2c7f641e802c4d6bc8388a2eb5e566206f4ad6308e93441da39",
+          "size": 225374,
+          "caption": "A car on the trailer, towed by another"
+        },
+        {
+          "url": "tldrevamp.cartrailer/2.jpg",
+          "sha256": "2b9609423a62f8b3b495f9f24abee888058328b6225a913c4ef244982164d21e",
+          "size": 210562,
+          "caption": "Hitched to a Car01"
+        },
+        {
+          "url": "tldrevamp.cartrailer/3.jpg",
+          "sha256": "5b5c8cff6097ab42cb6beab83f8aff927fc375d8bc1026f861a0f3a601ea14e1",
+          "size": 207046,
+          "caption": "Side on"
+        },
+        {
+          "url": "tldrevamp.cartrailer/4.jpg",
+          "sha256": "2cc3b942ea03418eeefbf2c8f053a3ade3305cca2a21c89c49df3e95ad3234a3",
+          "size": 265521,
+          "caption": "From above: a whole car on the deck"
         }
       ]
     },
@@ -79,6 +156,14 @@
       "description": "Mount any held item anywhere: on a car, the ground, a building or another item, where you hold it or with a placement preview.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/MountAnything",
       "versions": [
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.4.0/MountAnything-0.4.0.zip",
+          "file": "BepInEx/plugins/MountAnything/MountAnything.dll",
+          "sha256": "c5e05b15f1ddc48c57581bb81a830a232a24077f6b4498ac85ec0c0e442ae316",
+          "size": 69101,
+          "revamp": "0.69.3"
+        },
         {
           "version": "0.3.1",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/mountanything-v0.3.1/MountAnything-0.3.1.zip",
@@ -199,6 +284,23 @@
           "size": 11247,
           "revamp": "0.69.1"
         }
+      ],
+      "icon": "tldrevamp.worldmap/icon.png",
+      "iconSha256": "2804785d91172355e31af416b4a333d8298df9f0729fc9c30d83508582481591",
+      "iconSize": 55948,
+      "screenshots": [
+        {
+          "url": "tldrevamp.worldmap/1.jpg",
+          "sha256": "1008f31216198a21b414dcff46091c0a73ebedd1b75b01350e2374964dd353c7",
+          "size": 123293,
+          "caption": "The route you drove, on the field map"
+        },
+        {
+          "url": "tldrevamp.worldmap/2.jpg",
+          "sha256": "423e898be8d65076b892c011f8406aa509261ad06d95bb7f48e8caa589e5ebdd",
+          "size": 122246,
+          "caption": "Zoom out to see more of it"
+        }
       ]
     },
     {
@@ -223,15 +325,76 @@
           "size": 5144,
           "revamp": "0.69.1"
         }
+      ],
+      "icon": "tldrevamp.trailerhitches/icon.png",
+      "iconSha256": "a919fc15aba9b5ad2061def50a1665f804fca6a79b6422ad97dd404873d5b0d4",
+      "iconSize": 65347,
+      "screenshots": [
+        {
+          "url": "tldrevamp.trailerhitches/1.jpg",
+          "sha256": "e2dbab44e49009d9026ec603711fab3486e29cea4e1cc3a904abf02974a8acca",
+          "size": 225224,
+          "caption": "The van tows the game's trailer"
+        },
+        {
+          "url": "tldrevamp.trailerhitches/2.jpg",
+          "sha256": "f76d2e1ffdaa6a5dbf002b5394cb1ad4fb7c0eabed0f2bf5ddca6a5e690588bd",
+          "size": 176076,
+          "caption": "The receiver hitch where the van had none"
+        },
+        {
+          "url": "tldrevamp.trailerhitches/3.jpg",
+          "sha256": "da2ca2b1dd4fbcbbf588e811d3527e6a9d357f7460cb60c90cf9641ea65f43bb",
+          "size": 217117,
+          "caption": "The pickup with a trailer"
+        },
+        {
+          "url": "tldrevamp.trailerhitches/4.jpg",
+          "sha256": "d39a8090da8bbc02ab35601384a7ab25f7db4b66f124ad09f70e9fa3b77e915d",
+          "size": 181294,
+          "caption": "The pickup's hitch"
+        }
       ]
     },
     {
       "id": "tldrevamp.tvbrowser",
       "name": "TV Browser",
       "author": "Normal99",
-      "description": "A web browser on the in-game TV, used with the keyboard and mouse; everyone in a session sees the same page.",
+      "description": "A web browser on the in-game TV, used with the keyboard and mouse; everyone in a session sees the same page. A page's sound plays from the TV, each TV with its own volume.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TvBrowser",
       "versions": [
+        {
+          "version": "0.5.1",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.5.1/TvBrowser-0.5.1.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "2ca072bdb529dcba61b53fcff9ad119284024102e0fdfc33c058ccf9f09077cc",
+          "size": 885542,
+          "revamp": "0.69.5"
+        },
+        {
+          "version": "0.5.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.5.0/TvBrowser-0.5.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "a0b84a887f1470c3fb86c08735f0945e9c27cfe8a46f6265c6bdfc1fe1f32418",
+          "size": 885375,
+          "revamp": "0.69.5"
+        },
+        {
+          "version": "0.4.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.4.0/TvBrowser-0.4.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "ea233120a27bb1d94de0165dcf7c373cbdc05291d33001f8e3199cf4f7c74a0e",
+          "size": 883961,
+          "revamp": "0.69.5"
+        },
+        {
+          "version": "0.3.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.3.0/TvBrowser-0.3.0.zip",
+          "file": "BepInEx/plugins/TvBrowser/TvBrowser.dll",
+          "sha256": "ab0bcdc4c464c008cb4aa5e2144e3e0358f6c4002232db48002b380d8815ad92",
+          "size": 873358,
+          "revamp": "0.69.5"
+        },
         {
           "version": "0.2.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/tvbrowser-v0.2.0/TvBrowser-0.2.0.zip",
@@ -248,13 +411,36 @@
           "size": 42412,
           "revamp": "0.69.2"
         }
+      ],
+      "icon": "tldrevamp.tvbrowser/icon.png",
+      "iconSha256": "5a777b4ac9e50e567937b1fa74b8b7b57cd838993ea7d2c9894b95bd4d3e6646",
+      "iconSize": 92263,
+      "screenshots": [
+        {
+          "url": "tldrevamp.tvbrowser/1.jpg",
+          "sha256": "47468210624802bc86d2b7361cef508c47797ef01830560444a5f63de5b71e26",
+          "size": 249972,
+          "caption": "A web page on the game's TV"
+        },
+        {
+          "url": "tldrevamp.tvbrowser/2.jpg",
+          "sha256": "e6703c4e753d05a134c3475fe5f27c19672b74fbfd0eb6e3add285bc5629413f",
+          "size": 245900,
+          "caption": "The TV by the road"
+        },
+        {
+          "url": "tldrevamp.tvbrowser/3.jpg",
+          "sha256": "d6fc1ccf4fca3c444c5948bc13397cd11aaed14ef848ff398751e4be1f1834e0",
+          "size": 243633,
+          "caption": "The start page: keys and links"
+        }
       ]
     },
     {
       "id": "tldrevamp.roadend",
       "name": "Road End",
       "author": "Normal99",
-      "description": "Picked on the new-game screen: the main road ends after 5000 km of it, at the game's roadside grave, with a note. The land and side roads go on.",
+      "description": "Ends the main road after 5,000 km. The land and side roads go on.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadEnd",
       "versions": [
         {
@@ -271,6 +457,17 @@
           "sha256": "49ad760a4a7219cc3b06a4d578a86c66826d6016ffe1dd400ec20a879eabf621",
           "size": 19500
         }
+      ],
+      "icon": "tldrevamp.roadend/icon.png",
+      "iconSha256": "2b1634eabdf0208d0e7e3beb9ef10aaeb6694360edfd8c6e262bbac0a4420f50",
+      "iconSize": 81303,
+      "screenshots": [
+        {
+          "url": "tldrevamp.roadend/1.jpg",
+          "sha256": "599da20001f4d68b79ed0a65fd0088a021c0fb60eb909c34aeaa223882c397ee",
+          "size": 192999,
+          "caption": "Where the main road ends"
+        }
       ]
     },
     {
@@ -286,6 +483,242 @@
           "file": "BepInEx/plugins/RayTrace/RayTrace.dll",
           "sha256": "82750d95cc44b0ae9befdd8a12cc640b07b79e2d1d71a4c3dfaf6dde3cf48831",
           "size": 130576
+        }
+      ]
+    },
+    {
+      "id": "anonymoustld.careditor",
+      "name": "Car Editor",
+      "author": "YujiroX2",
+      "description": "Change a car from one panel (F7): wheel positions, what each axle does, added turning, dead or powered axles with real hubs, the engine's torque, revs, fuel, heat and starting, gearing, steering and brakes. Saved with the world and shared in multiplayer.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarEditor",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/careditor-v0.1.0/CarEditor-0.1.0.zip",
+          "file": "BepInEx/plugins/CarEditor/CarEditor.dll",
+          "sha256": "ede32eba7a32ff718211affbfb319628bad4ae7fe6aaaa902fdd8350e809d686",
+          "size": 68535,
+          "revamp": "0.69.5"
+        }
+      ]
+    },
+    {
+      "id": "keijqk.morestrength",
+      "name": "More Strength",
+      "author": "Kei-JQK",
+      "description": "Carry heavier items (up to 500 kg instead of 85), push vehicles harder and throw things further (a charged throw goes twice as fast). Each value can be changed in the mod's settings.",
+      "source": "https://github.com/Kei-JQK/MoreStrength",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/Kei-JQK/MoreStrength/releases/download/v0.2.0/MoreStrength-0.2.0.zip",
+          "file": "BepInEx/plugins/MoreStrength/MoreStrength.dll",
+          "sha256": "6f41106b5f1165ebf576c74d5808e849ba1960fa20b768b8c7ba28ac6bda98db",
+          "size": 25347
+        },
+        {
+          "version": "0.1.0",
+          "url": "https://github.com/Kei-JQK/MoreStrength/releases/download/v0.1.0/MoreStrength-0.1.0.zip",
+          "file": "BepInEx/plugins/MoreStrength/MoreStrength.dll",
+          "sha256": "70d0c79072db0e2e7c58cc9c3a76e7d4a47278a74c3e0a4df47a843a2cc9fda4",
+          "size": 22692
+        }
+      ]
+    },
+    {
+      "id": "keijqk.streetlightcolor",
+      "name": "Streetlight Color",
+      "author": "Kei-JQK",
+      "description": "Pick the colour of every street lamp with three 0-255 RGB sliders and a live preview in its settings: the light on the road and the bulb's glow both follow it. The default is the game's own warm white.",
+      "source": "https://github.com/Kei-JQK/StreetlightColor",
+      "versions": [
+        {
+          "version": "0.3.1",
+          "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.3.1/StreetlightColor-0.3.1.zip",
+          "file": "BepInEx/plugins/StreetlightColor/StreetlightColor.dll",
+          "sha256": "21adf75a0fe285d51ebb0e2120c154655a20014a6a5b03c19b8302f2d9399bf7",
+          "size": 17267
+        },
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.2.0/StreetlightColor-0.2.0.zip",
+          "file": "BepInEx/plugins/StreetlightColor/StreetlightColor.dll",
+          "sha256": "eea32cadf3f363ebb75c09f17df05af1d2855240df7e05767a544eb81a1187d2",
+          "size": 14112
+        },
+        {
+          "version": "0.1.1",
+          "url": "https://github.com/Kei-JQK/StreetlightColor/releases/download/StreetlightColor-v0.1.1/StreetlightColor-0.1.1.zip",
+          "file": "BepInEx/plugins/StreetlightColor/StreetlightColor.dll",
+          "sha256": "3640c2335e3284f12817ae91c3fd7738ee84612e7d854e23587803cff4247e7a",
+          "size": 8824
+        }
+      ]
+    },
+    {
+      "id": "keijqk.infodisplay",
+      "name": "Info Display",
+      "author": "Kei-JQK",
+      "description": "A small on-screen overlay: the day you are on, the distance driven, your deaths, and the Munkas and rabbits killed, kept per world. Its settings card sets the position (six presets or drag), colour, size and each row.",
+      "source": "https://github.com/Kei-JQK/InfoDisplay",
+      "versions": [
+        {
+          "version": "0.1.1",
+          "revamp": "0.69.5",
+          "url": "https://github.com/Kei-JQK/InfoDisplay/releases/download/InfoDisplay-v0.1.1/InfoDisplay-0.1.1.zip",
+          "file": "BepInEx/plugins/InfoDisplay/InfoDisplay.dll",
+          "sha256": "c8cf54efbec84b2ad3648b0fbe4ed9512315f39419f5005435e49534df81ce7c",
+          "size": 38466
+        }
+      ]
+    },
+    {
+      "id": "anonymoustld.lamborghinifixes",
+      "name": "Car 11 Fix",
+      "author": "YujiroX2 and Normal99",
+      "description": "Finishes the beta's unfinished Car 11, the wedge-shaped mid-engine supercar: it turns up in the world like any car, with collision that follows its shape, storage and a frunk, a front lid and gauges that come off, doors with working glass, and multiplayer.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Car11Fix",
+      "versions": [
+        {
+          "version": "0.3.0",
+          "revamp": "0.69.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/car11fix-v0.3.0/Car11Fix-0.3.0.zip",
+          "file": "BepInEx/plugins/Car11Fix/Car11Fix.dll",
+          "sha256": "0675432c621289a932bab37bfbce9780a575dad20bad4923605fbf28c6aab952",
+          "size": 59411
+        }
+      ],
+      "icon": "anonymoustld.lamborghinifixes/icon.png",
+      "iconSha256": "23a9230058987c987d3bd9789dbc5c707976f4bb79cf1eec6a6e118a8515a3bd",
+      "iconSize": 78555,
+      "screenshots": [
+        {
+          "url": "anonymoustld.lamborghinifixes/1.jpg",
+          "sha256": "268248fc984d5898bed1614177615072180179978fc7356cb38644dd8e223cca",
+          "size": 196143,
+          "caption": "The front lid opens, and comes off: the frunk under it holds cargo"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.roadkill",
+      "name": "Roadkill",
+      "author": "Normal99",
+      "description": "Blood when a car runs something over: on the car where it hit, on the body and as a stain on the road. Washable, saved with the world, and shared in multiplayer (the body's own blood stays on the machine that hit it).",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Roadkill",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadkill-v0.2.0/Roadkill-0.2.0.zip",
+          "file": "BepInEx/plugins/Roadkill/Roadkill.dll",
+          "sha256": "b6ae26e5f33247aaf562f706d79c182378b9da2d4acdf0dcd6efba6365fd98c5",
+          "size": 29042,
+          "revamp": "0.69.5"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.homebrewradio",
+      "name": "Homebrew Radio",
+      "author": "Normal99",
+      "description": "Your own radio stations: folders of your music and internet radio streams, each on its own FM or AM frequency, on every radio in the game. A station browser, an optional converter for more formats, and multiplayer (streams for everyone; music for those with the same songs).",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HomebrewRadio",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/homebrewradio-v0.1.0/HomebrewRadio-0.1.0.zip",
+          "file": "BepInEx/plugins/HomebrewRadio/HomebrewRadio.dll",
+          "sha256": "5925e913a572e1e6f742da7fba524316b4f61e763bff1ff9d4155dbf2ed2d18d",
+          "size": 118941
+        }
+      ],
+      "icon": "tldrevamp.homebrewradio/icon.png",
+      "iconSha256": "d73d0863bd7cbe4095c94efd197568d55636decaf58d0e8c8f5b1a54e488d73c",
+      "iconSize": 63215,
+      "screenshots": [
+        {
+          "url": "tldrevamp.homebrewradio/1.jpg",
+          "sha256": "437ec84bd2f3514d892932007db7dc4397795b476ee3da52cde8d3373c64c027",
+          "size": 228098,
+          "caption": "A car radio tuned to a music folder: the station and the song on the tuning knob"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/2.jpg",
+          "sha256": "286d8e00e41ef677765d3b87a19646537e781ca0675b4d60a7ce9d4b25fda9b0",
+          "size": 218677,
+          "caption": "An internet station, with the song it plays"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/3.jpg",
+          "sha256": "f01b6cc75604d9e0cdef34ac056ae49a869d4c46981fa741bba84f0e422f53b3",
+          "size": 76278,
+          "caption": "On the Head Unit's dial, with what plays"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/4.jpg",
+          "sha256": "fe09b10b34576420d7ec91d2efb61d3c12827772270bfed45391038d3e9a02c4",
+          "size": 179454,
+          "caption": "Find stations: search a public directory and add one"
+        },
+        {
+          "url": "tldrevamp.homebrewradio/5.jpg",
+          "sha256": "ba5fcc262714aeab469e6fb954d45cf71ebefa06890577ddefe71fc303e2a744",
+          "size": 78942,
+          "caption": "Each station's band, frequency, order and volume in the mod's settings"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.roadsigns",
+      "name": "Road Signs",
+      "author": "Normal99",
+      "description": "Big green signs on the main road before every intersection: where each side road goes, how far, and the best shortcut. Signs on the side roads show what lies along them and the way back to Route 1.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadSigns",
+      "versions": [
+        {
+          "version": "0.2.0",
+          "revamp": "0.70.0",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadsigns-v0.2.0/RoadSigns-0.2.0.zip",
+          "file": "BepInEx/plugins/RoadSigns/RoadSigns.dll",
+          "sha256": "b35775f88e5029e4bf3328759fc377a1f9aa6e76be8cfc3f086859edb77e8790",
+          "size": 53961
+        }
+      ],
+      "icon": "tldrevamp.roadsigns/icon.png",
+      "iconSha256": "cd059697b5672d2782bee0fd6086374fe450ac105fd6ebdf84dec041e22c6b1b",
+      "iconSize": 34548,
+      "screenshots": [
+        {
+          "url": "tldrevamp.roadsigns/1.jpg",
+          "sha256": "682a5205abc75eebb0eed4e02055233140ce7099d331f014a2f759566a769e3e",
+          "size": 100852,
+          "caption": "Before every intersection: where each road goes, the best shortcut on yellow"
+        },
+        {
+          "url": "tldrevamp.roadsigns/2.jpg",
+          "sha256": "26cd14f089ae20686ac33d73093da05ce07513ee363adf252f50d51a66162a0e",
+          "size": 38418,
+          "caption": "At night a car's headlights bring them up"
+        },
+        {
+          "url": "tldrevamp.roadsigns/3.jpg",
+          "sha256": "f340ac25aaead274f504bf9a10aa05df5ceac818217d821bc6f5014caa44248f",
+          "size": 84553,
+          "caption": "A shortcut back to the main road: its length and what it saves"
+        },
+        {
+          "url": "tldrevamp.roadsigns/4.jpg",
+          "sha256": "07ca1bb9f4f89432c04cac1f0575ab0905acfb96aaa504ff0cabaa9556918f40",
+          "size": 89504,
+          "caption": "What lies along the road, and how far the next junction is"
+        },
+        {
+          "url": "tldrevamp.roadsigns/5.jpg",
+          "sha256": "27572bfae28751f958960b208b380f415beb03f09fac4133ff893525ee57a7a0",
+          "size": 110945,
+          "caption": "The same route numbers on the Head Unit's map"
         }
       ]
     }

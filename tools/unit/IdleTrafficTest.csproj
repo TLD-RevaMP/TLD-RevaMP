@@ -39,6 +39,7 @@
     <Compile Include="../../src/TLDRevamp/Net/PhysLockPose.cs" />
     <Compile Include="../../src/TLDRevamp/Net/Entities.LockPose.cs" />
     <Compile Include="../../src/TLDRevamp/Net/Entities.Carried.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/OwnerPose.cs" />
     <Compile Include="../../src/TLDRevamp/Net/BandwidthRules.cs" />
     <Compile Include="../../src/TLDRevamp/Net/CompactPoseCodec.cs" />
     <Compile Include="../../src/TLDRevamp/Net/Entities.VisibleState.cs" />

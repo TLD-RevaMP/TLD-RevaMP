@@ -33,9 +33,9 @@ $ProgressPreference = "SilentlyContinue"   # PowerShell 5's download progress ba
 
 # ---- Pinned downloads. tools/pin-installer.sh rewrites this block for each release; check the hashes against the
 # ---- release page (GitHub shows each file's sha256) or against Get-FileHash of a zip you downloaded yourself.
-$REVAMP_VERSION = "0.69.4"
-$REVAMP_URL = "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.69.4/TLD-RevaMP-0.69.4.zip"
-$REVAMP_SHA256 = "e6f15efed9d33e6f924a8e58efc9daf126c5d2725bb77a75c80a1365a03c3550"
+$REVAMP_VERSION = "0.69.5"
+$REVAMP_URL = "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.69.5/TLD-RevaMP-0.69.5.zip"
+$REVAMP_SHA256 = "2752eaa19b5c558993e692e2d9091cf05e93d74b10a9eca09d1ab067635440bd"
 $BEPINEX_URL = "https://github.com/BepInEx/BepInEx/releases/download/v5.4.23.5/BepInEx_win_x64_5.4.23.5.zip"
 $BEPINEX_SHA256 = "82f9878551030f54657792c0740d9d51a09500eeae1fba21106b0c441e6732c4"
 # ---- end of pinned downloads

@@ -339,7 +339,8 @@ public sealed class SourceBuild
         "UnityEngine.AudioModule", "UnityEngine.AnimationModule", "UnityEngine.AssetBundleModule", "UnityEngine.ImageConversionModule", "UnityEngine.IMGUIModule",
         "UnityEngine.InputLegacyModule", "UnityEngine.JSONSerializeModule", "UnityEngine.ParticleSystemModule", "UnityEngine.PhysicsModule",
         "UnityEngine.ScreenCaptureModule", "UnityEngine.TerrainModule", "UnityEngine.TextRenderingModule", "UnityEngine.UI", "UnityEngine.UIModule",
-        "UnityEngine.VehiclesModule", "UnityEngine.VideoModule", "UnityEngine.UnityWebRequestModule" };
+        "UnityEngine.VehiclesModule", "UnityEngine.VideoModule", "UnityEngine.UnityWebRequestModule",
+        "UnityEngine.UnityWebRequestTextureModule" };
 
     /// <summary>The OpenXR/VR support the game ships (issue #41), as tools/libs.sh copies it: only when present, since older
     /// supported game copies may not have every one. Commits with the VR code don't build without them.</summary>

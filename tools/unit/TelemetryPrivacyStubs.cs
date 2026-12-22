@@ -33,6 +33,9 @@ namespace UnityEngine
         internal static float realtimeSinceStartup => (float)realtimeSinceStartupAsDouble;
         internal static float timeScale => 1;
         internal static float unscaledDeltaTime => .016f;
+        internal static int frameCount;
+        internal static double fixedTimeAsDouble;
+        internal static float fixedDeltaTime = .02f;
     }
     struct Vector3
     {
@@ -73,7 +76,7 @@ namespace UnityEngine
     enum LogType { Warning, Error, Exception, Assert }
     static class Application
     {
-        internal static bool isFocused => true;
+        internal static bool isFocused = true;
         internal static int targetFrameRate => 60;
         internal static string unityVersion => "2021.3";
         internal static event Action<string, string, LogType> logMessageReceivedThreaded;
@@ -194,6 +197,8 @@ namespace TLDRevamp
         internal struct Events { internal int Flags, Terrain, Roads, Scenery, Buildings, Instantiated, Destroyed, Activated, Bodies, BodiesDropped, Moved; }
         internal static int SpawnMethods, SpawnSkipped;
         internal static bool Saving;
+        internal static long BuildTicks, BuildMaxTicks;
+        internal static int BuildCount;
         internal static Events Previous => default;
         internal static Events TakeWork() => default;
         internal static void DrainSaves() { }

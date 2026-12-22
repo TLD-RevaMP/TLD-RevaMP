@@ -1,0 +1,33 @@
+{
+ "format": 1,
+ "seq": 1,
+ "issued": "2026-12-22T07:37:17+01:00",
+ "release": {
+  "version": "0.70.0",
+  "protocol": 65,
+  "savesChanged": false,
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.0/TLD-RevaMP-0.70.0.zip",
+  "size": 2129128,
+  "sha256": "f92ec5dab8493d9577d208dc8c5d4afbcda2747db07c6ffab6cb078cd2d96de0",
+  "files": [
+   {
+    "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
+    "sha256": "89a71222bf05cd9388874c6c2a72c7ea15964c4ee02932b9f3f52f0232141b18"
+   },
+   {
+    "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
+    "sha256": "5291071d5c4b73bb5df6933e0801f9501cb0b4bd5eb684f1629a16e1c2783cee"
+   },
+   {
+    "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
+    "sha256": "8efe1eb44af8dcf06dfa062a758a7737a5f059b828e0102e68d2e1edd294cbea"
+   },
+   {
+    "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
+    "sha256": "b374133025a69601b6407aaf50b3c6ad669b4eb281b9d676e1abf12bbe3dd09f"
+   }
+  ],
+  "notes": "RevaMP now updates itself (it always asks first), a friend's mods can follow you into their game, and a failed join tells you why. Four new and updated mods come with it. Everyone in a session needs 0.70.0."
+ },
+ "withdrawn": []
+}

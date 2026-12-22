@@ -9,7 +9,7 @@ namespace TLDRevamp
     /// Stored in the mod's own file (BepInEx/config/tldrevamp-settings.txt), never in the game's settings.
     public static class RevampSettings
     {
-        public enum Kind { Header, Toggle, Choice, Button }
+        public enum Kind { Header, Toggle, Choice, Button, Text }
 
         public sealed class Entry
         {
@@ -23,6 +23,9 @@ namespace TLDRevamp
             public int Default;               // Toggle: 0/1, Choice: index
             public Func<int> Get;
             public Action<int> Set;
+            public Func<string> GetText;      // Text: a typed value (the mod catalog address)
+            public Action<string> SetText;
+            public string DefaultText;
         }
 
         public static readonly List<Entry> Entries = new List<Entry>();
@@ -55,9 +58,12 @@ namespace TLDRevamp
                 "\nEvery 3rd frame: faster, but the mirror image gets visibly choppy.",
                 () => !MirrorThrottle.Enabled ? 0 : Math.Min(2, Math.Max(1, MirrorThrottle.EveryN - 1)),
                 v => { MirrorThrottle.Enabled = v > 0; if (v > 0) MirrorThrottle.EveryN = v + 1; });
-            Toggle("mirrorShadows", "Shadows in mirrors", 1,
-                "Mirror images include sun shadows, which the game computes again for each mirror." +
-                "\n\nOff: flatter mirror image, a few percent faster while mirrors are visible.",
+            // (default off since 2026-12-15; the key is new because saved settings hold every row, the old default
+            // included: "mirrorShadows" lines are dropped on load)
+            Toggle(MirrorShadowsKey, "Shadows in mirrors", 0,
+                "The game works out the sun's shadows again for each car mirror, with everything around drawn into them once more." +
+                "\n\nOff: about +15% FPS in a car where there is much around (forests, towns); the mirror image looks the same almost everywhere." +
+                "\nOn (original): shadows also show in the mirror image.",
                 () => MirrorThrottle.NoShadows ? 0 : 1, v => MirrorThrottle.NoShadows = v == 0);
             Choice("tinyParts", "Hide tiny distant parts", new[] { "Off (original)", "Smaller than 2 px", "Smaller than 4 px", "Smaller than 6 px" }, 2,
                 "Cars and items are built from hundreds of small parts (bolts, gauges, interior pieces), each drawn separately. " +
@@ -109,6 +115,13 @@ namespace TLDRevamp
                 "like TAA but follows every pixel with depth and motion, so edges and thin lines come out smoother than 8x MSAA " +
                 "without TAA's shimmer, for about +0.3 ms. The MSAA row is not used with it.",
                 () => AntiAliasingChoice.Filter, AntiAliasingChoice.SetFilter);
+            Toggle("smoothMotion", "Smooth motion", 0,
+                "The game moves you and the car you sit in only 50 times a second (its physics steps), whatever your FPS: " +
+                "in between, the picture holds still and then jumps, which looks blurred or doubled while you move.\n\n" +
+                "On: you and your car are drawn in between the steps, so the view moves every frame. They are drawn up to " +
+                "1/50 s behind where physics has them; looking at and using things in the car still works as you see it." +
+                "\n\nOff: as in the original.",
+                () => SmoothMotion.Enabled ? 1 : 0, v => SmoothMotion.Enabled = v == 1);
             Header("Performance fixes",
                 "These make the game do the same work faster or skip work that changes nothing. The world, the physics and " +
                 "what you see stay exactly the same. Only switch one off if you suspect it causes a problem.");
@@ -278,6 +291,11 @@ namespace TLDRevamp
                 "A banner shows while it records. Ctrl+Insert (or /bug note in chat) takes a bug report: a local bundle with the report, these actions and the world save the session started from. " +
                 "No chat text, command arguments or player identities are recorded; the bundle never leaves your computer unless you send it. Off: reports have no actions.",
                 () => ReproRecorder.Auto ? 1 : 0, v => ReproRecorder.SetAuto(v == 1));
+            // the BepInEx config's own (tldrevamp.core.cfg): shown here so every RevaMP setting is in this tab, not only on
+            // a card in the Mods list (Volkan 2026-12-14)
+            ConfigToggle("gameMultiplayerButton", "Game's own multiplayer lobby", 0, () => Plugin.GameMultiplayerButton,
+                "The game's own Multiplayer button (and its T key) opens the game's built-in multiplayer lobby instead of " +
+                "RevaMP's multiplayer screen. F11 still opens RevaMP's.\n\nOff (recommended): the button opens RevaMP's multiplayer screen.");
             Header("VR",
                 "How VR plays with the headset on. None of this changes anything in flat play, and your own game " +
                 "settings (head bob, motion blur) stay saved as they are.");
@@ -354,7 +372,8 @@ namespace TLDRevamp
                 () => Cinematic.CinematicCamera.ShowStatus ? 1 : 0,
                 v => Cinematic.CinematicCamera.ShowStatus = v == 1);
             Entries.Add(new Entry { Key = "replayRecording", Label = "Record a replay", Kind = Kind.Toggle, RuntimeOnly = true,
-                Help = "Records what happens around you so you can watch it again with the filming camera, like a replay mod. " +
+                Help = "Load a world first: in the main menu this stays off.\n\n" +
+                    "Records what happens around you so you can watch it again with the filming camera, like a replay mod. " +
                     "Every player's body and every car, part and item within about 250 m are recorded 20 times a second. " +
                     "Works in single player and multiplayer, and nothing is sent to the other players.\n\n" +
                     "Also Ctrl+F9 (Keys → ReplayRecord in tldrevamp.core.cfg). Stop to save: recordings go to " +
@@ -363,7 +382,7 @@ namespace TLDRevamp
                 Get = () => Replay.ReplayRecorder.Recording ? 1 : 0,
                 Set = v => { if (v == 1) Replay.ReplayRecorder.Start(); else Replay.ReplayRecorder.Stop(); } });
             Entries.Add(new Entry { Key = "replayPlaying", Label = "Watch the latest replay", Kind = Kind.Toggle, RuntimeOnly = true,
-                Help = "Plays the replay you just recorded, or the newest one saved (also Ctrl+F10). Your character and the world " +
+                Help = "Load a world first: in the main menu this stays off.\n\nPlays the replay you just recorded, or the newest one saved (also Ctrl+F10). Your character and the world " +
                     "stay where they are: the recorded things are drawn in their place until you leave.\n\n" +
                     "Space play/pause · ← → jump 5 s · ↑ ↓ speed (0.1× to 4×) · 1 free camera · 2 orbit · 3 through the " +
                     "player's eyes · 4 follow · Tab next player · hold Alt and click the timeline to scrub · H hides the " +
@@ -374,6 +393,14 @@ namespace TLDRevamp
                 "A small banner in the top-right corner while a replay is recording. Turn it off for clean footage.",
                 () => Replay.ReplayRecorder.ShowBanner ? 1 : 0,
                 v => Replay.ReplayRecorder.ShowBanner = v == 1);
+            Toggle("showWipMark", "Show the TLD RevaMP mark", 1,
+                "A small \"TLD RevaMP <version> · WIP\" label in the bottom-right corner. It is in every screenshot and recording, so " +
+                "whoever watches knows the game runs TLD RevaMP, which version, and that it is a work in progress.",
+                () => Plugin.WipMarkEnabled ? 1 : 0,
+                v => Plugin.SetWipMark(v == 1));
+            // one stored copy: the BepInEx config (Branding.ShowWipMark). Saved here too, loading it put an old 1 over
+            // a ShowWipMark=false set in the config file at every start (scan).
+            Entries[Entries.Count - 1].RuntimeOnly = true;
             Header("Mods",
                 "The Mods button on the main menu and in the pause menu opens RevaMP's mod list.");
             Toggle("modUpdateCheck", "Check for mod updates at start", 1,
@@ -382,6 +409,38 @@ namespace TLDRevamp
                 "the next start. Mods installed by hand are named too, for you to update.\n\nOff: the catalog is fetched only " +
                 "when you open Mods or press Refresh.",
                 () => Net.ModCatalog.CheckAtStart ? 1 : 0, v => Net.ModCatalog.CheckAtStart = v == 1);
+            ConfigToggle("modShowUnverified", "Show unverified mod versions", 0, () => Net.ModCatalog.ShowUnverified,
+                "Also list a mod's newer GitHub releases that the RevaMP mod list hasn't checked yet, in its Versions list. They come " +
+                "only from the repository the mod list already takes that mod from; nobody has checked them. The Unverified " +
+                "switch on a mod's Versions card is the same setting.");
+            ConfigToggle("loaderCompat", "Run TLD Loader mods", 1, () => Plugin.LoaderCompat,
+                "Mods made for TLD Loader (in BepInEx/TLDLoaderMods) get the save ids, attach code and item database they expect " +
+                "from the public game, answered from the beta's own. Off: those calls fail as they would without RevaMP." +
+                "\n\nTakes effect at the next start.");
+            ConfigToggle("loaderRetarget", "Update TLD Loader mods to the beta", 1, () => Plugin.LoaderRetarget,
+                "Point TLD Loader mods' names for the public game's fields and methods at the beta's own. Off: they load " +
+                "unchanged, and many fail on the beta.\n\nTakes effect at the next start.");
+            ConfigToggle("loaderMustMatch", "Players need the same TLD Loader mods", 1, () => Plugin.LoaderMustMatch,
+                "When you host: refuse players whose TLD Loader mods differ from yours (mod, version or file). Items those mods " +
+                "add reach other players as game items only when everyone has the same mods. Off: they join anyway, and what " +
+                "those mods add may be missing or wrong for them.", v => ModHost.MustMatch = v);
+            Entries.Add(new Entry { Key = "modCatalogUrl", Label = "Mod catalog address", Kind = Kind.Text, RuntimeOnly = true,
+                DefaultText = Net.ModCatalog.DefaultUrl,
+                Help = "Where the Mods list reads which mods exist and where to download them: an https:// address, or a file:// " +
+                    "one for testing a catalog of your own. Used the next time the list is fetched (opening Mods or Refresh). " +
+                    "Downloads must still match the catalog's file hashes, and a host never sends mod files.\n\nEmpty, or Reset: " +
+                    "RevaMP's own catalog on GitHub.",
+                GetText = () => Net.ModCatalog.Url != null ? Net.ModCatalog.Url.Value : Net.ModCatalog.DefaultUrl,
+                SetText = text => { if (Net.ModCatalog.Url != null) Net.ModCatalog.Url.Value = CatalogAddressTyped(text); } });
+            Entries.Add(new Entry { Key = "modMirrorUrl", Label = "Mod mirror (when you host)", Kind = Kind.Text, RuntimeOnly = true,
+                DefaultText = "",
+                Help = "Mods you run that RevaMP's catalog doesn't have can be downloaded by players who join you from your own " +
+                    "mod list: an https:// address of a list in the mod catalog's format, on a site you control. Joiners see its " +
+                    "site name and that the mods are Third party, someone else's code. Every file must match your own exactly.\n\n" +
+                    "Empty (the default): no mirror; joiners are told the names of such files to get from you.",
+                GetText = () => Net.ModSyncHost.MirrorUrl != null ? Net.ModSyncHost.MirrorUrl.Value : "",
+                SetText = text => { if (Net.ModSyncHost.MirrorUrl != null) Net.ModSyncHost.MirrorUrl.Value = (text ?? "").Trim(); } });
+            Updater.UpdateCheck.SettingsRows();   // Updates: the check at start and Check now
             Header("Debugging", "Performance measurements and player bug reports.");
             Toggle("overlay", "Performance overlay", 1,
                 "The small FPS graph in the top left corner (also Page Up).",
@@ -411,6 +470,30 @@ namespace TLDRevamp
                 () => Net.Reports.AskPlayers ? 1 : 0, v => Net.Reports.AskPlayers = v == 1);
         }
 
+        /// A switch whose value is the BepInEx config's (tldrevamp.core.cfg), saved there at once; not in this tab's own
+        /// file. `entry` is read when the row is used: the config is bound after these rows are made.
+        internal static void ConfigToggle(string key, string label, int def, Func<BepInEx.Configuration.ConfigEntry<bool>> entry, string help, Action<bool> also = null)
+        {
+            Entries.Add(new Entry
+            {
+                Key = key, Label = label, Help = help, Kind = Kind.Toggle, RuntimeOnly = true,
+                Default = def,   // the config's own default (tests compare them)
+                Get = () => entry() != null && entry().Value ? 1 : 0,
+                Set = v => { var e = entry(); if (e == null) return; e.Value = v == 1; also?.Invoke(v == 1); }
+            });
+        }
+
+        /// What a typed catalog address becomes: empty = RevaMP's own; only https:// and file: addresses are taken
+        /// (anything else keeps the one there was).
+        internal static string CatalogAddressTyped(string text)
+        {
+            text = (text ?? "").Trim();
+            if (text.Length == 0) return Net.ModCatalog.DefaultUrl;
+            if (text.StartsWith("https://", StringComparison.OrdinalIgnoreCase) || text.StartsWith("file:", StringComparison.OrdinalIgnoreCase)) return text;
+            Plugin.Log.LogWarning("Mod catalog address not taken (it must start with https:// or file:): " + text);
+            return Net.ModCatalog.Url != null ? Net.ModCatalog.Url.Value : Net.ModCatalog.DefaultUrl;
+        }
+
         internal static void Header(string label, string help) =>
             Entries.Add(new Entry { Key = null, Label = label, Help = help, Kind = Kind.Header });
 
@@ -423,6 +506,8 @@ namespace TLDRevamp
         /// Anti-aliasing: MSAA and a filter, two choices that combine (2026-11-18). Before, one list under "antialiasing"
         /// (every value is written, so 0 = the old default for players who never picked one); test builds of 2026-11-18
         /// wrote "antialiasingMethod". A pick there is carried over once (AntiAliasingChoice.FromOldMode).
+        /// "Shadows in mirrors". Until 2026-12-15 the row was "mirrorShadows" with shadows on by default.
+        internal const string MirrorShadowsKey = "mirrorSunShadows", OldMirrorShadowsKey = "mirrorShadows";
         internal const string AaMsaaKey = "aaMsaa", AaFilterKey = "aaFilter", OldAntiAliasingKey = "antialiasing", TestAntiAliasingKey = "antialiasingMethod";
 
         /// The terrain picked on the new-game screen for the next new game (TerrainNewGameUi).
@@ -462,7 +547,7 @@ namespace TLDRevamp
                         AntiAliasingChoice.FromOldMode(picked, test, out int msaa, out int filter))
                     { SetChoice(AaMsaaKey, msaa); SetChoice(AaFilterKey, filter); }
                 }
-                Unclaimed.Remove(OldAntiAliasingKey); Unclaimed.Remove(TestAntiAliasingKey);
+                Unclaimed.Remove(OldAntiAliasingKey); Unclaimed.Remove(TestAntiAliasingKey); Unclaimed.Remove(OldMirrorShadowsKey);
                 TextValues.Clear(); IntegerValues.Clear();
                 Loaded?.Invoke(saved);
                 // The host password is not a persisted value: the old plaintext line is removed by the migration
@@ -506,7 +591,11 @@ namespace TLDRevamp
         /// reset and lost every other Revamp setting (2026-12-01).
         public static void ResetToDefaults(IEnumerable<Entry> only)
         {
-            foreach (var e in only) if (e.Key != null && e.Set != null) e.Set(e.Default);
+            foreach (var e in only)
+            {
+                if (e.Key != null && e.Set != null) e.Set(e.Default);
+                if (e.Key != null && e.SetText != null) e.SetText(e.DefaultText);
+            }
             Save();
         }
     }

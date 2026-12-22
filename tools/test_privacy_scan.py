@@ -21,6 +21,11 @@ class SystemdUnitNameTests(unittest.TestCase):
             with self.subTest(unit=unit):
                 self.assertFalse(self.caught(unit))
 
+    def test_a_release_key_file_is_caught(self):
+        # the header of a release key file, built from pieces so this file isn't a finding itself
+        self.assertTrue(self.caught("revamp-update-" + "key 1"))
+        self.assertFalse(self.caught('MAGIC = "revamp-update-' + 'key 1"'))
+
     def test_real_addresses_are_still_caught(self):
         # The placeholders are built from pieces: a literal address in this file would itself be a finding
         # (the privacy scan walks every tracked file, this one included).
@@ -49,6 +54,18 @@ class BarePngTests(unittest.TestCase):
         self.assertFalse(self.check(sig + self.chunk(b"IHDR", b"x" * 13) + self.chunk(b"tEXt", b"Author\0someone")
                                     + self.chunk(b"IDAT", b"y") + self.chunk(b"IEND")))
         self.assertFalse(self.check(b"GIF89a" + b"\0" * 20))
+
+    def test_catalog_pictures_pass_only_bare_and_only_in_their_folder(self):
+        jpeg = b"\xff\xd8\xff\xdb\x00\x04\x00\x00\xff\xc0\x00\x0b\x08\x00\x10\x00\x10\x01\x01\x11\x00\xff\xda\x00\x02\x00\xff\xd9"
+        exif = b"\xff\xd8\xff\xe1\x00\x08Exif\x00\x00" + jpeg[2:]
+        for name, data, ok in (("a", jpeg, True), ("b", exif, False), ("c", b"junk", False)):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as d:
+                p = Path(d) / "1.jpg"; p.write_bytes(data)
+                self.assertEqual(ps.bare_jpeg(p), ok)
+        for rel, ok in (("packaging/mod-images/tldrevamp.headunit/1.jpg", True), ("packaging/mod-images/tldrevamp.headunit/icon.png", True),
+                        ("packaging/mod-images/tldrevamp.headunit/7.jpg", False), ("packaging/mod-images/x/../../evil.jpg", False),
+                        ("packaging/other/1.jpg", False), ("packaging/mod-images/a/b/1.jpg", False)):
+            self.assertEqual(bool(ps.MOD_PICTURE.match(rel)), ok, rel)
 
     def test_the_tracked_atlas_is_bare(self):
         for rel in ps.IMAGES:
@@ -142,6 +159,59 @@ class CaptureScanTests(unittest.TestCase):
                 self.assertEqual(bool(found), private)
             with zipfile.ZipFile(path, "w") as archive: archive.writestr("stats.json", "{}")
             self.assertTrue(ps.scan_capture([path])[1])
+
+
+class LocalDenyTests(unittest.TestCase):
+    """Names that must not be published, from a deny file outside git: one regex per line, case-insensitive."""
+
+    def deny_file(self, text):
+        d = tempfile.mkdtemp()
+        p = Path(d) / "deny"
+        p.write_text(text, encoding="utf-8")
+        return p
+
+    def test_patterns_comments_and_case(self):
+        p = self.deny_file("# machines\n\nbox-one\nsecond-box\\b\n")
+        found = ps.scan_text("tools/x.py", "ok\nssh tester@BOX-ONE\nsecond-boxes are fine\n", deny=ps.local_deny(p))
+        self.assertEqual([(line, what, hit) for _, line, what, hit in found], [(2, ps.DENIED, "BOX-ONE")])
+
+    def test_no_file_means_no_patterns(self):
+        self.assertEqual(ps.local_deny(Path(tempfile.mkdtemp()) / "missing"), [])
+
+    def test_bad_pattern_is_skipped_without_printing_it(self):
+        import contextlib, io
+        p = self.deny_file("box-one(\nsecond-box\n")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err):
+            patterns = ps.local_deny(p)
+        self.assertEqual(len(patterns), 1)
+        self.assertIn("line 1", err.getvalue())
+        self.assertNotIn("box-one", err.getvalue())
+
+    def test_which_file_is_read(self):
+        import os
+        saved = {k: os.environ.get(k) for k in ("TLD_PRIVACY_DENY", "TLD_PUBLISH_DENY")}
+        try:
+            os.environ["TLD_PUBLISH_DENY"] = "/publish-list"
+            os.environ.pop("TLD_PRIVACY_DENY", None)
+            self.assertEqual(ps.local_deny_path(), Path("/publish-list"))
+            os.environ["TLD_PRIVACY_DENY"] = "/privacy-list"
+            self.assertEqual(ps.local_deny_path(), Path("/privacy-list"))
+        finally:
+            for k, v in saved.items():
+                if v is None: os.environ.pop(k, None)
+                else: os.environ[k] = v
+
+    def test_scan_uses_the_given_patterns(self):
+        d = Path(tempfile.mkdtemp())
+        root = ps.ROOT
+        try:
+            ps.ROOT = d
+            (d / "a.md").write_text("built on box-one\n", encoding="utf-8")
+            self.assertEqual([f[2] for f in ps.scan(["a.md"], deny=ps.local_deny(self.deny_file("box-one\n")))], [ps.DENIED])
+            self.assertEqual(ps.scan(["a.md"], deny=[]), [])
+        finally:
+            ps.ROOT = root
 
 
 if __name__ == "__main__": unittest.main()

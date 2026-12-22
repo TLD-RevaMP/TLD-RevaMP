@@ -12,6 +12,7 @@ namespace TLDRevamp
     {
         internal static void Install()
         {
+            PartGrab.Install();
             DebugBridge.Register("mp recsize", arg => EntityCommands.Run("mp recsize", arg));
             DebugBridge.Register("mp copies", arg => EntityCommands.Run("mp copies", arg));
             DebugBridge.Register("mp sitobj", arg => EntityCommands.Run("mp sitobj", arg));
@@ -136,6 +137,7 @@ namespace TLDRevamp
             DebugBridge.Register("uiclick", arg => Run("uiclick", arg));
             DebugBridge.Register("uihover", arg => Run("uihover", arg));
             DebugBridge.Register("uiscroll", arg => Run("uiscroll", arg));
+            DebugBridge.Register("uisweep", arg => Run("uisweep", arg));
             DebugBridge.Register("revampscroll", arg => Run("revampscroll", arg));
             DebugBridge.Register("settingsinst", arg => Run("settingsinst", arg));
             DebugBridge.Register("worldhash", arg => Run("worldhash", arg));
@@ -156,6 +158,9 @@ namespace TLDRevamp
             DebugBridge.Register("camera", arg => Run("camera", arg));
             DebugBridge.Register("drivein", arg => Run("drivein", arg));
             DebugBridge.Register("driveout", arg => Run("driveout", arg));
+            DebugBridge.Register("jolt", arg => Run("jolt", arg));
+            DebugBridge.Register("snow", arg => Run("snow", arg));
+            DebugBridge.Register("modshare", arg => Run("modshare", arg));
             DebugBridge.Register("carsnear", arg => Run("carsnear", arg));
             DebugBridge.Register("roadpoint", arg => Run("roadpoint", arg));
             DebugBridge.Register("brakecar", arg => Run("brakecar", arg));
@@ -182,6 +187,7 @@ namespace TLDRevamp
             DebugBridge.Register("spawnpile", arg => Run("spawnpile", arg));
             DebugBridge.Register("loadwatch", arg => Run("loadwatch", arg));
             DebugBridge.Register("loadtrace", arg => Run("loadtrace", arg));
+            DebugBridge.Register("loadaudit", arg => Run("loadaudit", arg));
             DebugBridge.Register("attachlog", arg => Run("attachlog", arg));
             DebugBridge.Register("modscan", arg => Run("modscan", arg));
             DebugBridge.Register("banner", arg => Run("banner", arg));
@@ -241,6 +247,7 @@ namespace TLDRevamp
                 case "uiclick": return UiLab.Click(arg);
                 case "uihover": return UiLab.Hover(arg);
                 case "uiscroll": return UiLab.Scroll(arg);
+                case "uisweep": return UiSweep.Run(arg);
                 case "revampscroll":
                 {
                     // test: scroll the open Revamp tab (1 top, 0 bottom) — screenshots of its lower sections; "info V" scrolls
@@ -313,6 +320,9 @@ namespace TLDRevamp
                     return DriveLab.GetIn(new Vector3(float.Parse(dv[0], ic), float.Parse(dv[1], ic), float.Parse(dv[2], ic)));
                 }
                 case "driveout": return DriveLab.GetOut();
+                case "jolt": return Diagnostics.JoltLab.Command(arg);   // an item spawned inside the nearest car, the car's launch measured (CarDepenetration)
+                case "snow": return Diagnostics.SnowLab.Command(arg);   // a snowball or snow wall made through the game's own RayStuff (shared snowballs)
+                case "modshare": return Diagnostics.ModShareLab.Command(arg);   // a test mod's objects shared at join (ModSessionGate)
                 case "carsnear": return DriveLab.CarsNear(arg.Length > 0 ? float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture) : 300f);
                 case "roadpoint": return DriveLab.RoadPoint();
                 case "brakecar": return DriveLab.Brake();
@@ -374,6 +384,20 @@ namespace TLDRevamp
                         int.Parse(a[5]), float.Parse(a[6], ci), float.Parse(a[7], ci), int.Parse(a[8]));
                 }
                 case "loadwatch": return Fixes.LoadWatch.Stats();
+                case "loadaudit":
+                {
+                    var la = (arg ?? "").Trim().Split(' ');
+                    var ci = System.Globalization.CultureInfo.InvariantCulture;
+                    if (la[0] == "mounts") return Fixes.LoadAudit.Mounts();
+                    if (la[0] == "nudge") return Fixes.LoadAudit.Nudge(uint.Parse(la[1]), float.Parse(la[2], ci));
+                    if (la[0] == "where") return Fixes.LoadAudit.Where(uint.Parse(la[1]));
+                    if (la[0] == "wheels") return Fixes.LoadAudit.Wheels(uint.Parse(la[1]));
+                    if (la[0] == "wcreset") return Fixes.LoadAudit.WcReset(uint.Parse(la[1]));
+                    if (la[0] == "away") return Fixes.LoadAudit.Away(uint.Parse(la[1]), float.Parse(la[2], ci));
+                    if (la[0] == "spawn") return Fixes.LoadAudit.Spawn(int.Parse(la[1]), float.Parse(la[2], ci), float.Parse(la[3], ci), la.Length > 4 ? float.Parse(la[4], ci) : 0.6f);
+                    if (la[0] == "fill") return Fixes.LoadAudit.Fill(int.Parse(la[1]), int.Parse(la[2]), la.Length > 3 ? float.Parse(la[3], ci) : 15f);
+                    return Fixes.LoadAudit.Stats(la[0] == "all");
+                }
                 case "loadtrace": return "{\"trace\":" + Json.Str(Fixes.LoadWatch.TraceText) + "}";
                 case "attachlog": return Diagnostics.AttachLog.Stats;
                 case "modscan":

@@ -191,10 +191,11 @@ static class SettingsLaneAuditTest
             // detected AND the session must actually be stopped (the restore lives in Mp.Stop).
             bool abnormalDetected = session.Contains("bool rejected = c.RejectReason != null && !c.Lost && c.MyId <= 0;")
                                   && session.Contains("bool kicked = c.RejectCode == Protocol.RejectKicked;")
-                                  && session.Contains("if (!c.Lost && !rejected && !kicked) return;");
+                                  && session.Contains("bool refused = c.Error != null && !c.Ready && !JoinLoading.Visible;")
+                                  && session.Contains("if (!c.Lost && !rejected && !kicked && !refused) return;");
             // the call to Mp.Stop() must be ON the path, not merely somewhere in the file: the
             // statement must follow the detection and precede the "back to the menu" work.
-            int detAt = session.IndexOf("if (!c.Lost && !rejected && !kicked) return;", StringComparison.Ordinal);
+            int detAt = session.IndexOf("if (!c.Lost && !rejected && !kicked && !refused) return;", StringComparison.Ordinal);
             int stopAt = session.IndexOf("Mp.Stop();", detAt < 0 ? 0 : detAt, StringComparison.Ordinal);
             int afterAt = stopAt < 0 ? -1 : session.IndexOf("Show(1, \"\", EndReason);", stopAt, StringComparison.Ordinal);
             bool abnormalStops = detAt >= 0 && stopAt > detAt && afterAt > stopAt;

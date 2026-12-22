@@ -60,6 +60,9 @@ are implemented in `src/TLDRevamp/DebugBridge.cs` (and `Net/Mp.cs` for the `mp �
 
 ## Two machines
 
+While someone measures performance on a machine, `~/QUIET-WINDOW` there stops every other test launch: see
+"Shared test machines: the quiet window" in docs/DEVELOPERS.md.
+
 The multiplayer tests (`playround.py`, `copylock.py`, `anomalywatch.py`, `buglist2m.py`, `twocars.py`, `releasecheck.py`
 and most scripts importing `mplib`) need a second Linux machine with the game. It needs no checkout of this repo: everything runs from here over SSH.
 
@@ -114,6 +117,94 @@ user is always refused). Its game runs in headless gamescope only; nothing of it
   prefix check only looks at the game started from its own game folder.
 - Memory: a test game peaks at about 5 GB and a Steam client takes about 1 GB, and each launch still needs the broker's
   12 GiB MemAvailable, so two games fit on a 32 GB machine only while the desktop's own apps leave room.
+
+### A second Steam client for the same Linux user (no root)
+
+Two games on two different Steam accounts at once, for tests that need Steam's own networking (lobbies, friends,
+`SteamNetworkingSockets` by Steam ID), on one machine and one Linux user. The user runs **two Steam clients**; the second
+lives in a network, `/dev/shm` and mount namespace of its own that [`steamns.sh`](steamns.sh) makes without root
+(`pasta` + `bwrap`, both unprivileged):
+
+- A game reaches its client on 127.0.0.1:57343 and in `/dev/shm/u<uid>-ValveIPCSharedObj-Steam`: one client per
+  network namespace and user id. The namespace has its own loopback, its own `/dev/shm`, user-mode networking to the
+  internet (pasta; DNS through the host's resolver) and forwards in only the bridge ports `TLD_STEAMNS_PORTS` (default
+  27200-27209,27220-27239, ranges and single ports separated by commas: the bridge of a game in it must be one of these).
+- The mount namespace shows the second client's own folders (`TLD_STEAMNS_HOME`: its `.local/share/Steam` and `.steam`,
+  a reflink copy of the first client's files without its login, but with copies of its `compatibilitytools.d` and
+  `steamapps/common/{SteamLinuxRuntime_4,Steamworks Shared}`) at the usual paths. Every tool path is the same for both
+  clients; nothing of the first client changes. After a Proton or runtime update, copy them again.
+- The game's own files (copies, prefixes, saves, Proton, the runtime) are shared: only the Steam client differs.
+  `steamapps` of the second client is empty on purpose: updating the game stays the first client's job.
+
+**Choosing the account.** Set `TLD_STEAM_NS` (this side's games) or `TLD_REMOTE_STEAM_NS` (the second machine's) to the
+namespace's run folder on the target, e.g. `TLD_REMOTE_STEAM_NS='$XDG_RUNTIME_DIR/tld-steam2'`; unset, a game uses the
+user's own client. The guard ships `steamns.sh` with the launch, refuses the game when that namespace is not up or the
+bridge port is not forwarded, runs it headless inside the namespace (still under the admission broker) and reads its
+bridge listener there. So client 1 = unset, client 2 = the variable. `net me` on both games shows two different Steam IDs.
+
+**One-time set-up** (user services; the run folder is `$XDG_RUNTIME_DIR/tld-steam2`):
+
+```ini
+# ~/.config/systemd/user/tld-steam2-ns.service: the namespace (pasta runs in the foreground, its holder process stays)
+[Service]
+Environment=TLD_STEAMNS_PORTS=27200-27209,27220-27239 TLD_STEAMNS_HOME=%h/steam2
+ExecStart=/bin/sh /path/to/steamns.sh hold %t/tld-steam2
+ExecStartPost=/bin/sh /path/to/steamns.sh wait %t/tld-steam2
+Restart=on-failure
+
+# ~/.config/systemd/user/tld-steam2.service: the second Steam client, inside it
+[Unit]
+BindsTo=tld-steam2-ns.service
+After=tld-steam2-ns.service
+[Service]
+ExecStart=/bin/sh /path/to/steamns.sh enter %t/tld-steam2 /usr/bin/steam -silent
+Restart=on-failure
+```
+
+`~/steam2/.local/share/Steam` is `cp -a --reflink` of the first client's Steam folder without `steamapps`, `userdata`,
+`config`, `logs`, `appcache`, `depotcache` and `local.vdf`, plus `compatibilitytools.d` and `steamapps/common/` with
+`SteamLinuxRuntime_4` and `Steamworks Shared` (a launch wrapper that does its own ssh/sudo checks runs them outside and
+enters the namespace for the game itself: `TLD_STEAM_NS_BY_SLR=1`, it gets `TLD_STEAM_NS_RUN` and `TLD_STEAMNS_SCRIPT`). Sign the second account in once, by
+hand (a person types the password and Steam Guard code: never a script): start `tld-steam2` with `DISPLAY` on a desktop
+you can see and without `-silent`; "remember me" keeps it logged in across restarts. `steamns.sh status <run folder>`
+says whether the namespace is up; `steamns.sh enter <run folder> <command>` runs a command inside it (e.g. `ss -ltn`).
+Restarting `tld-steam2-ns` also stops the client (and any game in it): do it only when no game of that client runs.
+
+**A client that drops off Steam's servers** (a reconnect loop after "Logged In Elsewhere", a connection that never comes
+back) takes every Steam-networked test with it, and an address join needs Steam online too. `steamwatch.py` is a
+watchdog for a user timer: it restarts a client's service when that client has been off for 5 minutes **and** no test game
+runs and no quiet window is open (a restart signs out every game of that client), at most once per half hour per client,
+every decision in a log. `tools/steamwatch.py --client <unit> <its Steam folder> [--client ...] [--after 300] [--dry-run]`.
+Without it: `systemctl --user restart <unit>`, only when no game runs, and look for "Logged On" in `logs/connection_log.txt`.
+
+**Both games on one machine, no ssh (`TLD_SECOND_LOCAL=1`).** "The second machine" of the two-player scripts (`mplib`,
+`modsync_twoplayer.py`, `playround.py` and the rest that import it) becomes a second game copy on this machine, described by
+the usual `TLD_REMOTE_*` settings and run with no ssh, tunnel or rsync: every tool run on the second machine runs here with
+that copy's settings as its own. The host is this side's game (`TLD_DIR`, `TLD_TEST_COMPAT`, `TLD_BRIDGE_PORT`, on the first
+Steam client), the joiner the second copy on the second Steam client:
+
+```sh
+# host (first Steam client)                         # joiner (second Steam client, a bridge port the namespace forwards)
+TLD_DESKTOP=none TLD_DIR=$HOME/sessions/a/game      TLD_SECOND_LOCAL=1 TLD_REMOTE_DIR=$HOME/sessions/b/game
+TLD_TEST_COMPAT=$HOME/sessions/a/prefix             TLD_REMOTE_TEST_COMPAT=$HOME/sessions/b/prefix
+TLD_BRIDGE_PORT=27301                               TLD_REMOTE_BRIDGE_PORT=27201 TLD_REMOTE_DESKTOP=none
+                                                    TLD_REMOTE_STEAM_NS=$XDG_RUNTIME_DIR/tld-steam2 TLD_REMOTE_STEAM_NS_BY_SLR=1
+tools/modsync_twoplayer.py --no-build               # any mplib script: the same environment
+```
+
+`TLD_JOIN` stays `steam` (the default): the joiner joins by the host's Steam ID, over Steam's own networking. The scripts that
+open their own ssh connections (`mp2.py`, `crashleave.py`, `videoprobe.py`, `doctor.py`, ...) still need a real second machine.
+`tools/steam2smoke.py` is the shortest proof the whole setup works (it needs none of the above).
+
+**Single-player tests with no Steam at all (`tools/nosteamsmoke.py`).** When the machine's Steam accounts are in use elsewhere
+(somebody plays on them), a test that only needs a world must not wake any account. The game starts and loads a world
+without a Steam client (Steamworks stays "not initialized"; RevaMP and the bridge work, `net me` fails with that message), so
+run it in a third namespace like the second client's (`steamns.sh hold`, its own `TLD_STEAMNS_PORTS`, e.g. 27210-27219, and
+`TLD_STEAMNS_HOME` a Steam folder with **no login files**: no `loginusers.vdf`, `config.vdf`, `ssfn*`, `steam.token`) but
+with NO Steam client service in it: nothing in there can reach or sign in an account. Then
+`TLD_STEAM_NS_BY_SLR=1 tools/nosteamsmoke.py --dir GAME --compat PREFIX --port 27210 --ns '$XDG_RUNTIME_DIR/tld-steam0'`
+loads a world and checks the errors, and any single-player script runs the same way with `TLD_STEAM_NS` / `TLD_STEAM_NS_BY_SLR`.
+It tests nothing that needs Steam (joins, invites, Steam IDs). Use a game copy and prefix of their own.
 
 ## Running many tests
 
@@ -196,9 +287,13 @@ weakened - including if the launch ever falls back to a visible one.
 `tools/installs/` keeps copies of The Long Drive next to Steam's, each with its own saves: the game exactly as Steam
 has it, no BepInEx or mods (**clean**), without gameplay mods (**vanilla**), a TLD RevaMP **release**, a **dev build** of
 the checkout, the **newest dev built here** from an app-owned clone, or the **test** copy the test tools run. Steam's own install is only read; it is never changed. The window
-(TLDCopies) shows a card per copy (what's in it, branch and game build, size, last launch) with Launch/Stop, Update,
-Open folder, Hide and Remove, and a New copy panel. Hide takes a card away without touching the copy (its files, saves and
-settings stay); **Hidden copies** above the cards lists them and shows one again (`tld-installs hide|show NAME`). A copy with RevaMP also has a **Report a bug** box: the text is sent as an
+(TLDCopies) opens at a quarter of the screen (what a corner snap gives) and lists the copies in a bar on the left, under
+**New copy**, with **Settings** (the copies folder, Steam's game and its overlay) and **Log** at its bottom. Drag a copy's
+row to reorder them: the order is kept in the copies folder's `order.txt`, one name per line (copies not in it come
+after, by kind and name). A copy's page shows what's in it, branch and game build, size and last launch, with
+Launch/Stop and a ⋯ menu: Update, Open folder, Launch options, Report a bug, Hide and Remove. Hide takes a copy out of the
+bar without touching it (its files, saves and settings stay); **Hidden** under the list shows one again (`tld-installs
+hide|show NAME`). A copy with RevaMP can also **Report a bug**: the text is sent as an
 issue in the releases' repository (`TLD_REPO`) with the copy's RevaMP version, BepInEx and game build in its body, then
 put on the bug board (`TLD_BUG_PROJECT`, default `Normal99/1`) in To triage. It uses the GitHub sign-in (`gh auth
 login`; the board also needs `gh auth refresh -s project`). Choose the related marks and report zips to keep in one
@@ -225,13 +320,29 @@ tld-installs report NAME "what's broken"                             # choose pr
   download, with the same list as `libs.sh`. The player layout has the bridge off and shows
   `<version>-dev.<short commit>`. Windows also gets CopyIsolation.
   `update NAME` fetches and rebuilds only when the commit changed; `update NAME --ref BRANCH_OR_SHA` switches refs.
-  The card shows the installed commit, title, date and ref, and checks how many newer commits the ref has every two
+  The copy's page shows the installed commit, title, date and ref, and checks how many newer commits the ref has every two
   minutes. **Build** (or `tld-installs build NAME`) fetches and rebuilds immediately. **Update to the newest commit
   before launching** is on by default: launch fetches and builds a changed commit before starting the game. A failed
-  fetch or build prevents that launch; its output is available behind Show log.
-  Source builds isolate build servers, recover failed cache checkouts, and verify the built and installed DLL identity before saving; cards and `list` flag when the installed commit's label differs.
+  fetch or build prevents that launch; its output is on the Log page.
+  Source builds isolate build servers, recover failed cache checkouts, and verify the built and installed DLL identity before saving; copy pages and `list` flag when the installed commit's label differs.
   Launch refuses a second game for the same copy unless `--force` is passed.
-- **Launch options** per copy, written like Steam's (the card's Launch options button, or
+- **Steam overlay** (Windows): Steam only puts its overlay (Shift+Tab) into a game it starts itself; it carries into
+  processes that game starts. Set The Long Drive's launch option in Steam once to
+  `"<folder>\TLDCopies.exe" --steam %command%`: the window's **Set it up** button (or `tld-installs steam on`) does it
+  for you. Steam keeps the option in `userdata\<account>\config\localconfig.vdf` and rewrites that file when it closes,
+  so Steam is closed, that one value is changed (the rest of the file stays byte for byte; a backup is kept as
+  `localconfig.vdf.tldcopies-backup`) and Steam is started again; game arguments already in the option stay after
+  `%command%`, and a launch option that runs another program is left alone. **Turn off** (`tld-installs steam off`)
+  takes TLD Copies out again, keeping the arguments. Both are refused while Steam runs a game. **Copy the launch
+  option** and **Open in Steam** are there for setting it by hand; `tld-installs steam` says whether it is set.
+  Launch then leaves a request in the cache
+  (`steam-launch.json`, valid for two minutes) and asks Steam to start the game; Steam starts `TLDCopies.exe --steam`,
+  which starts the requested copy and stays until it closes, so Steam shows The Long Drive as running and counts the
+  playtime. With no request (Play pressed in Steam) it starts Steam's own game, as before. While Steam already runs
+  The Long Drive, or when Steam doesn't take the request within 90 s, the copy starts directly without the overlay.
+  The Steam side logs to `steam-launch.log` in the cache. `check` always starts directly. Keep `TLDCopies.exe` where the
+  launch option points, or Play in Steam stops working.
+- **Launch options** per copy, written like Steam's (Launch options in the copy's ⋯ menu, or
   `tld-installs options NAME 'PROTON_LOG=1 gamemoderun %command% -screen-fullscreen 0'`), saved in the copy's
   `copy.json`. `NAME=VALUE` words at the start are environment variables (`WINEDLLOVERRIDES`, `PROTON_*`, `DXVK_HUD`, …);
   words before `%command%` wrap the game (Linux only: `gamemoderun`, `mangohud`, around the whole runtime + Proton
@@ -250,9 +361,9 @@ tld-installs report NAME "what's broken"                             # choose pr
   platforms. A dirty build requires an identical full DLL SHA-1; an unknown commit falls back to the DLL hash.
 - **Clean** copies contain only the game's files, without BepInEx, doorstop, CopyIsolation or gameplay mods.
   `update` and `sync` bring their game files up to Steam's without installing any mods.
-- Each card and `list` show the branch and build recorded when the copy was made or synced, for example
+- Each copy's page and `list` show the branch and build recorded when the copy was made or synced, for example
   `beta branch, game build 16539689`. Steam's appmanifest `BetaKey` supplies the branch; missing or empty means
-  `public`. The New copy panel shows Steam's current branch and build: new copies take those files. Changing Steam's
+  `public`. The New copy page shows Steam's current branch and build: new copies take those files. Changing Steam's
   branch leaves an existing copy's label alone until Update or Sync. Older copies show `unknown branch` until synced.
 - Release copies get BepInEx as `installer/install.sh` pins it and the release zip from GitHub, each checked against
   its SHA-256. Dev copies come from `tools/devrelease.py --dry-run`, test copies from `dotnet build` as `build.sh` does
@@ -325,6 +436,25 @@ the tools keep their .NET 10 target. To build a relocated copy of `tools/install
 `-p:CopyIsolationLibDir=/path/to/checkout/lib`. Set `TLD_REPO_DIR` to the checkout when running relocated tests, so
 `BepInExPinMatchesTheInstaller` can read `installer/install.sh`.
 
+
+### Keeping the Unity game
+
+The Long Drive is moving to Godot, and a Steam update would bring the Godot version into Steam's install, which copies
+come from. To keep making Unity copies, freeze the Unity game first and point the tools at it:
+
+```sh
+python3 tools/freezegame.py --to ~/tld-game-unity/beta-16539689          # Steam's install as it is now
+python3 tools/freezegame.py --to ~/tld-game-unity/public-11140890 \
+    --from <Steam>/ubuntu12_32/steamapps/content/app_1017180/depot_1017181 --buildid 11140890 --branch public   # the 2023 build (docs/OLD2023-FROM-STEAM.md)
+```
+
+It copies the game's own files (no BepInEx, no mods, no bridge screenshots) into a folder laid out like a Steam library,
+with an appmanifest giving the build and branch, and writes `FROZEN.txt` with the `Assembly-CSharp.dll` SHA-256. On
+btrfs or XFS the files are reflinks, so the frozen game costs almost no disk until Steam changes its own. Then set
+`TLD_GAME_SOURCE=<that folder>` (tools/local.env or ~/.config/tld-revamp/tools.env): new copies, `update` and `sync`,
+and the test copy's catch-up in `game.py` take their game files from it instead of Steam's install. Proton and the
+runtime still come from Steam's folder. `tld-installs where` and the window say which game files new copies get.
+Delete the setting to follow Steam again. For players, docs/KEEP-UNITY.md.
 ## Offline telemetry comparison
 
 `telemetry_compare.py` runs on Windows or Linux with Python 3.9+ and no dependencies or game installation. Give it
@@ -546,10 +676,17 @@ synthetic headers; tests also create report zips and corrupt inputs in temporary
 - Without the game: `python3 -m unittest tools/test_tools.py` tests the tools' own helpers, and
   `tools/privacy_scan.py` checks the repository for personal paths, LAN addresses, Steam IDs, keys, binaries and
   decompiled game code. CI runs both on every pull request, with every unit project in `tools/unit` (as
-  `tools/unit/run-all.sh` runs them).
+  `tools/unit/run-all.sh` runs them). Names that must not be published but can't be listed in git (your machine,
+  host and user names, other people's names) go in a local deny file the scan also reads: one regular expression per
+  line, case-insensitive, at `$TLD_PRIVACY_DENY`, `$TLD_PUBLISH_DENY` or `~/.config/tld-revamp/publish-deny`.
   The mod browser's parser, URL allowlist, trust/ZIP/size checks and install/update/remove operations also run without
   the game: `dotnet run --project tools/unit/ModCatalogTest.csproj`. It links the production plain C# functions,
-  uses synthetic bytes and temporary folders, and never downloads or loads a mod.
+  uses synthetic bytes and temporary folders, and never downloads or loads a mod. The Mods list's picture cache and checks:
+  `dotnet run --project tools/unit/ModImageCacheTest.csproj`.
+- `tools/modimages.py <mod id> <icon> <screenshot>... [--captions "a|b"] [--base https://.../]`: a mod's pictures for
+  the catalog (icon 256x256 PNG, screenshots fitted to 1920x1080 JPEG under 1 MB, no metadata) and the catalog lines
+  with their hashes and sizes. `--out packaging/mod-images` writes straight into the folder the catalog's `imageBase`
+  names; `tools/validate_manifest.py` then checks every picture against its entry.
 - `tools/tvsound.py [--no-build] [--youtube]`: the TV Browser's sound in one game: a page's tone reaches the TV and the
   TV's source, quieter farther away and gone beyond 20 m, a media file, YouTube, and no sound once the TV is off.
 - `tools/modupdatecheck.py [--no-build]`: the start-up mod update check in one game, against the real catalog on GitHub.

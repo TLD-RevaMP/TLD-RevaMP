@@ -160,8 +160,31 @@ static class CamRt {
     rig5.SetEnabled(false);
     Check("the sky mirror turns off with the rig", skyMirror != null && !skyMirror.enabled);
 
+    // The rendering match (CinematicRendering.Match, through the rig's hook): handed the game camera as the one to
+    // read and the rig's own camera as the one to change, for the gameplay camera and each mirror
+    var calls = new System.Collections.Generic.List<(UnityEngine.Camera game, UnityEngine.Camera rig, bool sky)>();
+    TLDRevamp.Cinematic.CinematicRig.MatchRendering = (g, r, sky) => calls.Add((g, r, sky));
+    var rig6 = new TLDRevamp.Cinematic.CinematicRig();
+    var play6 = new UnityEngine.Camera(); var far6 = new UnityEngine.Camera(); var sky6 = new UnityEngine.Camera();
+    rig6.MirrorStack(play6, far6, sky6);
+    Check("the rendering match reads each game camera and changes only the rig's",
+          calls.Count == 3 && calls.TrueForAll(c => c.rig != play6 && c.rig != far6 && c.rig != sky6)
+          && calls.Exists(c => c.game == play6 && !c.sky) && calls.Exists(c => c.game == far6 && !c.sky) && calls.Exists(c => c.game == sky6 && c.sky));
+    TLDRevamp.Cinematic.CinematicRig.MatchRendering = null;
+    // and its source never writes to the game camera: no assignment to a member of `game`, no component added to it
+    var match = System.IO.File.ReadAllText(System.IO.Path.Combine(Root(), "src/TLDRevamp/Cinematic/CinematicRendering.cs"));
+    var writes = System.Text.RegularExpressions.Regex.Matches(match, @"\bgame\.[A-Za-z_]+\s*=[^=]|\bgame\.(gameObject\.)?AddComponent|\bgame\.gameObject\.SetActive|SetValue\(\s*src\b|\bsrc\.enabled\s*=[^=]");
+    Check("CinematicRendering never writes to the game's camera or its post-processing layer", writes.Count == 0);
+
     Console.WriteLine(fails == 0 ? $"ALL PASS ({checks} checks)" : $"{fails} FAILED of {checks}");
     return fails == 0 ? 0 : 1;
+  }
+
+  static string Root()
+  {
+    var d = new System.IO.DirectoryInfo(AppContext.BaseDirectory);
+    while (d != null && !System.IO.Directory.Exists(System.IO.Path.Combine(d.FullName, "src/TLDRevamp"))) d = d.Parent;
+    return d != null ? d.FullName : System.IO.Directory.GetCurrentDirectory();
   }
 
   static bool rigCamParentIsNull(UnityEngine.Camera cam) =>

@@ -19,6 +19,9 @@ namespace TLDRevamp.Cinematic
 
         internal static readonly CinematicState State = new CinematicState();
         private static readonly CinematicRig Rig = new CinematicRig();
+        static CinematicCamera() { CinematicRig.MatchRendering = CinematicRendering.Match; }
+        /// The rig's cameras, for the diagnostics (bridge `cinema cameras`).
+        internal static Camera[] RigCameras => Rig.Cameras;
 
         /// The player's world position as the camera last saw it, and the world's shift offset as the camera last
         /// saw it. Together they tell the camera whether the world moved under it.

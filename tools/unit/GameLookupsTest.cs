@@ -279,12 +279,43 @@ static class GameLookupsTest
     }
     static bool IsPatchMethod(MethodInfo method) => new[] { "Prefix", "Postfix", "Transpiler", "Finalizer" }.Contains(method.Name)
         || method.GetCustomAttributesData().Any(a => new[] { "HarmonyLib.HarmonyPrefix", "HarmonyLib.HarmonyPostfix", "HarmonyLib.HarmonyTranspiler", "HarmonyLib.HarmonyFinalizer" }.Contains(a.AttributeType.FullName));
+    static string Output(string project) => $"src/{project}/bin/Release/netstandard2.1/{project}.dll";
+    static readonly HashSet<string> BuiltNow = new HashSet<string>();
+
+    /// The plugin as the source is now: built here (Release, the folder the check reads) when its DLL is missing or older
+    /// than any of its sources, before the metadata context opens (it loads the plugins' DLLs as they are then). A fresh checkout had no DLL and failed "build ... first"; a stale one was checked
+    /// silently, so a patch target the source no longer has (or a new one) went unnoticed. An up-to-date build is quick.
+    static bool Built(string project, string path)
+    {
+        var sources = new[] { "src/" + project, "src/TLDRevamp", "src/TLDRevamp.Multiplayer" }.Where(Directory.Exists)
+            .SelectMany(d => Directory.EnumerateFiles(d, "*.*", SearchOption.AllDirectories))
+            .Where(f => (f.EndsWith(".cs", StringComparison.Ordinal) || f.EndsWith(".csproj", StringComparison.Ordinal)) &&
+                !f.Contains("/obj/") && !f.Contains("/bin/") && !f.Contains("\\obj\\") && !f.Contains("\\bin\\"));
+        if (File.Exists(path) && sources.All(f => File.GetLastWriteTimeUtc(f) <= File.GetLastWriteTimeUtc(path))) return true;
+        string dotnet = Environment.GetEnvironmentVariable("DOTNET_HOST_PATH");
+        if (string.IsNullOrEmpty(dotnet) || !File.Exists(dotnet)) dotnet = "dotnet";
+        Console.WriteLine("Building " + project + " (Release) for the offline patch check");
+        var start = new System.Diagnostics.ProcessStartInfo(dotnet, $"build src/{project}/{project}.csproj -c Release --nologo -v q")
+        { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        try
+        {
+            using var build = System.Diagnostics.Process.Start(start);
+            var stdout = build.StandardOutput.ReadToEndAsync(); var stderr = build.StandardError.ReadToEndAsync();
+            build.WaitForExit();
+            if (build.ExitCode == 0 && File.Exists(path)) return true;
+            var errors = (stdout.Result + stderr.Result).Split('\n').Where(l => l.Contains(" error ")).Distinct().Take(5);
+            Fail("build " + project + " for the offline patch check failed: " + string.Join(" | ", errors));
+        }
+        catch (Exception e) { Fail("build " + project + " for the offline patch check could not run (" + dotnet + "): " + e.Message); }
+        return false;
+    }
+
     static void Patches()
     {
         foreach (string project in new[] { "TLDRevamp", "TLDRevamp.Dev" })
         {
-            string path = $"src/{project}/bin/Release/netstandard2.1/{project}.dll";
-            if (!File.Exists(path)) { Fail("build " + project + " before the offline patch check"); continue; }
+            string path = Output(project);
+            if (!BuiltNow.Contains(project)) continue;   // Built() said why
             var assembly = context.LoadFromAssemblyPath(Path.GetFullPath(path));
             using var stream = File.OpenRead(path); using var pe = new PEReader(stream);
             var metadata = pe.GetMetadataReader();
@@ -390,6 +421,7 @@ static class GameLookupsTest
         {
             var runtime = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")).Split(Path.PathSeparator);
             var libraries = Directory.GetFiles("lib", "*.dll");
+            foreach (string project in new[] { "TLDRevamp", "TLDRevamp.Dev" }) if (Built(project, Output(project))) BuiltNow.Add(project);
             var own = new[] { "TLDRevamp", "TLDRevamp.Multiplayer", "TLDRevamp.Dev" }.Select(p => $"src/{p}/bin/Release/netstandard2.1/{p}.dll").Where(File.Exists).ToArray();
             var paths = runtime.Concat(libraries).Concat(own).Select(Path.GetFullPath).Distinct().ToArray();
             using var loadContext = new MetadataLoadContext(new PathAssemblyResolver(paths)); context = loadContext;

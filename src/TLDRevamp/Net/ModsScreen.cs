@@ -40,6 +40,7 @@ namespace TLDRevamp.Net
                 _needed = null;
                 MpScreen.Close();
                 OpenList(settings, fetch);
+                if (fetch) ModSyncPrompt.ModsScreenOpened();   // opened by the player: say whose mods this start runs
             }
             catch (Exception e) { Plugin.Log.LogError("ModsScreen: " + e); Close(); }
         }
@@ -105,6 +106,52 @@ namespace TLDRevamp.Net
         }
         internal static string Question => ListOpen && _dialog != null && _dialog.activeSelf ? _dialogText.text : null;
 
+        /// The open question's words, changed in place, buttons kept (a download's progress on its card). Nothing when no
+        /// question is open.
+        internal static void Retext(string question) { if (Question != null) _dialogText.text = Esc(question); }
+
+        /// Lets the open question's text shrink further to fit the card (mod sync's lists run longer than one question):
+        /// the card already shrinks text from 40 down to 20; this allows down to 13 for this question, then back to 20.
+        internal static void FitLong(bool on) { if (_dialogText != null) _dialogText.fontSizeMin = on ? 13f : 20f; }
+
+        /// For the bridge and tests: press the question's button <paramref name="index"/> (0 = the first).
+        internal static bool AnswerChoice(int index)
+        {
+            if (Question == null) return false;
+            var act = index == 0 ? _yes : index == 1 ? _no : index == 2 ? _third : null;
+            _dialog.SetActive(false);
+            act?.Invoke();
+            return true;
+        }
+
+        /// A question over the main menu, on the mod list's card (the RevaMP updater's question). False when the list
+        /// can't open now (another screen is up): ask again later.
+        internal static bool AskOverMenu(string question, params (string Label, Color Colour, Action Act)[] choices)
+        {
+            if (MpScreen.IsOpen || Question != null) return false;
+            if (!ListOpen)
+            {
+                if (IsOpen) return false;          // the required-mods tapes are up
+                Open(null, false);
+                if (!ListOpen) return false;
+                _openedForQuestion = true;
+            }
+            // answered: the list goes again if it was opened only for this question (and no next question took the card)
+            var wrapped = new (string, Color, Action)[choices.Length];
+            for (int i = 0; i < choices.Length; i++)
+            {
+                var act = choices[i].Act;
+                wrapped[i] = (choices[i].Label, choices[i].Colour, () =>
+                {
+                    act?.Invoke();
+                    if (_openedForQuestion && Question == null) { _openedForQuestion = false; Close(); }
+                });
+            }
+            AskChoice(question, wrapped);
+            return true;
+        }
+        private static bool _openedForQuestion;
+
         /// Every catalog mod with a newer catalog version than the installed one; byHand gets the ones installed by hand
         /// in a DLL that also holds other mods (those can't be updated from here).
         internal static List<KeyValuePair<ModCatalog.Mod, ModCatalog.Release>> Updates(List<string> byHand)
@@ -129,7 +176,7 @@ namespace TLDRevamp.Net
         }
 
         /// A question on the list (StartupCheck opens it first; nothing is asked if it could not open).
-        private static void Ask(string question, Action yes, Action no = null)
+        internal static void Ask(string question, Action yes, Action no = null)
         {
             if (ListOpen) AskList(question, yes, no);
         }
@@ -138,6 +185,8 @@ namespace TLDRevamp.Net
         {
             _needed = null; _installQueue.Clear();
             ModCatalog.Cancel();
+            CloseDetail();
+            ModImages.Release();   // the pictures' textures (the files stay on disk)
             if (_root != null) _root.SetActive(false);
             if (_list != null) _list.SetActive(false);
             if (_settings != null) _settings.SetActive(true);
@@ -154,6 +203,8 @@ namespace TLDRevamp.Net
             if (DataFromMenuScript.s != null && !DataFromMenuScript.s.mainmenu && mainscript.s != null && !mainscript.s.pauseMenuOpen)
             { Close(); return; }
             if (__instance.Menu != null) __instance.Menu.SetActive(false);
+            ModImages.Poll();
+            DetailTick();
             if (Time.unscaledTime >= _refreshAt) Refresh();
         }
 

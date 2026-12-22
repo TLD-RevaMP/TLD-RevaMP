@@ -10,6 +10,23 @@ namespace TLDRevamp.Net
     /// mount and dismount on a named slot, and where a part sits against its slot afterwards.
     internal static class EntityMountLab
     {
+        /// The car our player sits in and the nearest trailer within 40 m of it.
+        private static void NearHitch(out tosaveitemscript car, out tosaveitemscript tr)
+        {
+            car = null; tr = null;
+            var pl = mainscript.s != null ? mainscript.s.player : null;
+            var body = pl != null && pl.Bsitting && pl.seat != null ? pl.seat.GetComponentInParent<Rigidbody>() : null;
+            if (body == null) return;
+            car = body.GetComponent<tosaveitemscript>();
+            float best = 40f;
+            foreach (var u in Object.FindObjectsOfType<utanfutoscript>())
+            {
+                var ts = u.GetComponentInParent<tosaveitemscript>();
+                float d = ts != null ? Vector3.Distance(u.transform.position, body.position) : best;
+                if (d < best) { best = d; tr = ts; }
+            }
+        }
+
         private static tosaveitemscript MountRootOf(uint net) => ObservedEntities.TryGetValue(net, out var e) && Resolve(e) ? e.Root : null;
 
         private static string HitchHealth(uint net)
@@ -31,6 +48,44 @@ namespace TLDRevamp.Net
         /// The attach press with something held (fpscontroller.RayStuff, mountUp on a slot that takes it): the player
         /// drops it and the slot crafts it, or it attaches to the slot when it isn't slot-only - all as the player's own
         /// action. The slot is the nearest within `reach` metres of the held part that takes it. `mount playermount [reach]`
+        /// The player's own unhitch (#15): the dismount press on a hitched drawbar, as fpscontroller.RayStuff does it
+        /// (input.mountDown, then attachable.slot.UnCraft()), counted as this player's action. On someone else's car or
+        /// trailer it must go to the owner as a request; the answer says what this machine sees right after.
+        public static string PlayerUnhitch(uint trailerNet)
+        {
+            if (!ObservedEntities.TryGetValue(trailerNet, out var tr) || !Resolve(tr) || !HitchTrailer(tr)) return "{\"error\":\"no trailer\"}";
+            var at = tr.Root.attachable;
+            if (!at.attached || at.slot == null) return "{\"error\":\"not hitched\"}";
+            bool was = TLDRevamp.Net.EntityProxyTools.TestAsPlayer; TLDRevamp.Net.EntityProxyTools.TestAsPlayer = true;
+            bool off;
+            try { off = at.slot.UnCraft(); }
+            catch (System.Exception ex) { return "{\"error\":" + Json.Str("uncraft threw: " + ex.GetType().Name + " " + ex.Message) + "}"; }
+            finally { TLDRevamp.Net.EntityProxyTools.TestAsPlayer = was; }
+            return "{\"uncraft\":" + (off ? "true" : "false") + ",\"attachedNow\":" + (at.attached ? "true" : "false") + ",\"trailerOwner\":" + tr.OwnerId + ",\"trailerProxy\":" + (tr.Proxy ? "true" : "false") + "}";
+        }
+        /// What the player's own colliders are inside right now (#12's throw): "root/collider depth m kin|dyn|static", deepest
+        /// first, at most four.
+        private static string Touching(fpscontroller pl)
+        {
+            var hits = new List<KeyValuePair<float, string>>();
+            foreach (var pc in pl.GetComponentsInChildren<Collider>())
+            {
+                if (pc == null || pc.isTrigger || !pc.enabled) continue;
+                foreach (var c in Physics.OverlapSphere(pc.bounds.center, pc.bounds.extents.magnitude + 0.2f, ~0, QueryTriggerInteraction.Ignore))
+                {
+                    if (c == null || c.transform.IsChildOf(pl.transform)) continue;
+                    if (!Physics.ComputePenetration(pc, pc.transform.position, pc.transform.rotation, c, c.transform.position, c.transform.rotation, out _, out float d) || d < 0.005f) continue;
+                    var rb = c.attachedRigidbody;
+                    hits.Add(new KeyValuePair<float, string>(d, c.transform.root.name + "/" + c.name + " " + d.ToString("F2", CultureInfo.InvariantCulture) + (rb == null ? " static" : rb.isKinematic ? " kin" : " dyn")));
+                }
+            }
+            if (hits.Count == 0) return "nothing";
+            hits.Sort((x, y) => y.Key.CompareTo(x.Key));
+            var parts = new List<string>();
+            for (int i = 0; i < hits.Count && i < 4; i++) parts.Add(hits[i].Value);
+            return string.Join("; ", parts);
+        }
+
         private static string PlayerMount(float reach)
         {
             var pl = mainscript.s != null ? mainscript.s.player : null;
@@ -136,7 +191,7 @@ namespace TLDRevamp.Net
                     }
                 }
                 // on foot and fast: what moved the player — the nearest car copy's own step speed vs its state speed
-                if (DeathWatchOn && !__instance.Bsitting && __instance.RB.velocity.magnitude > 6f && DeathPush.Length < 1500)
+                if (DeathWatchOn && !__instance.Bsitting && __instance.RB.velocity.magnitude > 6f && DeathPush.Length < 3000)
                 {
                     var pp = __instance.transform.position; Ent nc = null; float nd = 8f;
                     foreach (var e in ObservedEntities.Values)
@@ -147,7 +202,8 @@ namespace TLDRevamp.Net
                     }
                     DeathPush += "[f" + Time.frameCount + " v " + __instance.RB.velocity.magnitude.ToString("F1") + " last " + __instance.lastVelocity.ToString("F1") +
                         (nc != null ? " copy " + nc.Root.name + " " + nd.ToString("F1") + " m step " + nc.StepSpeed.ToString("F1") + " state " + nc.LastVel.magnitude.ToString("F1") +
-                                      (nc.StepExtrap ? " extrap" : "") + (nc.Physical ? " physical" : "") : " no car copy within 8 m") + "] ";
+                                      (nc.StepExtrap ? " extrap" : "") + (nc.Physical ? " physical" : "") : " no car copy within 8 m") +
+                        " depen " + __instance.RB.maxDepenetrationVelocity.ToString("F1", CultureInfo.InvariantCulture) + " touching " + Touching(__instance) + "] ";
                 }
                 if (dv <= __instance.deathVelocityChange) return;
                 DeathFrames++;
@@ -444,6 +500,7 @@ namespace TLDRevamp.Net
             if (a[0] == "hitchhealth" && a.Length > 1) return HitchHealth(uint.Parse(a[1], ic));
             if (a[0] == "hitchstate" && a.Length > 1) return TLDRevamp.Net.EntityHitchTools.TestHitchState(uint.Parse(a[1], ic));
             if (a[0] == "unhitch" && a.Length > 2) return TLDRevamp.Net.EntityHitchTools.TestHitch(uint.Parse(a[1], ic), uint.Parse(a[2], ic), false);
+            if (a[0] == "playerunhitch" && a.Length > 1) return PlayerUnhitch(uint.Parse(a[1], ic));
             if (a[0] == "playermount") return PlayerMount(a.Length > 1 ? float.Parse(a[1], ic) : 3f);
             if (a[0] == "pickgrip" && a.Length > 1)
             {
@@ -456,10 +513,13 @@ namespace TLDRevamp.Net
                 var grip = tr != null && tr.attachable != null ? tr.attachable.GetComponent<pickupable>() : null;
                 if (pl == null || grip == null) return "{\"error\":\"no player or drawbar\"}";
                 var gp = grip.transform.position;
-                if (a.Length > 2 && a[2] == "stand")
+                if (a.Length > 2 && (a[2] == "stand" || a[2] == "side"))
                 {
                     var away = gp - tr.transform.position; away.y = 0f;
                     away = away.sqrMagnitude > 1e-4f ? away.normalized : Vector3.forward;
+                    // side: 1 m off the drawbar square to the trailer's axis (stand's 0.8 m on toward the car is inside a
+                    // car's rear bumper when the drawbar is short of the ball: the game then pushes the player out at 10 m/s)
+                    if (a[2] == "side") away = Vector3.Cross(Vector3.up, away).normalized * 1.25f;
                     pl.Teleport(new Vector3(gp.x, gp.y + 0.1f, gp.z) + away * 0.8f);
                     pl.BodyRot.rotation = Quaternion.LookRotation(-away);
                     return "{\"standing\":true}";
@@ -498,12 +558,18 @@ namespace TLDRevamp.Net
                     ",\"gripOff\":" + off.ToString("F2", ic) + ",\"gripId\":" + at.GetInstanceID() + ",\"utanfuto\":" + (at.utanfuto != null ? "true" : "false") +
                     ",\"gripOwnGrip\":" + (gs != null && gs.Grip == at.gameObject ? "true" : "false") + ",\"anchorErr\":" + anchorErr.ToString("F2", ic) + ",\"slot\":" + Json.Str(ball.name) + ",\"attached\":" + (at.attached ? "true" : "false") + "}";
             }
-            if ((a[0] == "hitch" || a[0] == "hitchrequest") && a.Length > 2)
+            if ((a[0] == "hitch" || a[0] == "hitchrequest") && (a.Length > 2 || a.Length > 1 && a[1] == "near"))
             {
                 // hitch a trailer to a car (cartrailer.py): the trailer's grip (its own attachable, attachgripscript) onto the
-                // car's slot that takes it - as a player carrying the drawbar to the tow ball. `mount hitch <car> <trailer>`
-                if (InSession) return TLDRevamp.Net.EntityHitchTools.TestHitch(uint.Parse(a[1], ic), uint.Parse(a[2], ic), true);
-                var car = MountRootOf(uint.Parse(a[1], ic)); var tr = MountRootOf(uint.Parse(a[2], ic));
+                // car's slot that takes it - as a player carrying the drawbar to the tow ball. `mount hitch <car> <trailer>`;
+                // `mount hitch near`: the nearest trailer onto the car our player sits in (single player: no network ids)
+                tosaveitemscript car, tr;
+                if (a[1] == "near") NearHitch(out car, out tr);
+                else
+                {
+                    if (InSession) return TLDRevamp.Net.EntityHitchTools.TestHitch(uint.Parse(a[1], ic), uint.Parse(a[2], ic), true);
+                    car = MountRootOf(uint.Parse(a[1], ic)); tr = MountRootOf(uint.Parse(a[2], ic));
+                }
                 if (car == null || tr == null) return "{\"error\":\"no such objects\"}";
                 var grip = tr.attachable;
                 if (grip == null) return "{\"error\":\"the trailer has no grip\"}";

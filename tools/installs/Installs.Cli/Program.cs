@@ -28,6 +28,10 @@ tld-installs: copies of The Long Drive next to Steam's, each with its own saves 
                                               NAME=VALUE variables, a wrapper around %command% (Linux), game arguments,
                                               e.g. 'PROTON_LOG=1 gamemoderun %command% -screen-fullscreen 0'
   tld-installs stop NAME                      close its game at once
+  tld-installs steam [on|off]                 Windows: whether copies start through Steam (so Steam's overlay, Shift+Tab,
+                                              works in them and the time counts), and the launch option that does it
+                                              (TLDCopies.exe --steam %command%); on/off sets or removes it for you: Steam
+                                              closes and starts again; Play in Steam still starts Steam's own game
   tld-installs run2 NAME [--monitor N]        Windows: start it a second time on another Steam account, in a Sandboxie-Plus
                                               box (TLD_SANDBOX_BOX, default TLD2), mirrored into the copy's account2
                                               folder first; --monitor (0 = the game's own) is remembered
@@ -85,11 +89,11 @@ try
                 return 0;
             }
             if (copies.Count == 0) { Console.WriteLine($"no copies in {store.Root} yet (tld-installs make NAME --clean|--vanilla|--release|--dev|--test)"); return 0; }
-            var steamBuild = Steam.FindGame() is { } g ? Steam.BuildInfo(g) : default;
+            var steamBuild = Steam.GameSource() is { } g ? Steam.BuildInfo(g) : default;
             foreach (var c in copies)
             {
                 var behind = steamBuild.BuildId != null && (c.GameBuildId != steamBuild.BuildId || c.GameBranch != steamBuild.Branch)
-                    ? $"  (Steam has the {steamBuild.Branch ?? "unknown"} branch, build {steamBuild.BuildId}: tld-installs update {c.Name})" : "";
+                    ? $"  ({(Steam.Frozen ? "the frozen game (TLD_GAME_SOURCE) is" : "Steam has")} the {steamBuild.Branch ?? "unknown"} branch, build {steamBuild.BuildId}: tld-installs update {c.Name})" : "";
                 Console.WriteLine($"{c.Name,-12} {c.KindLabel,-9} {(Launcher.IsRunning(c) ? "RUNNING " : "")}{(c.Hidden ? "(hidden) " : "")}{Builder.Describe(c)}{behind}");
                 Console.WriteLine($"{"",-12} {c.Dir}" + (c.LastLaunched is { } l ? $", last launched {l.ToLocalTime():yyyy-MM-dd HH:mm}" : ""));
                 if (!string.IsNullOrWhiteSpace(c.LaunchOptions)) Console.WriteLine($"{"",-12} launch options: {c.LaunchOptions}");
@@ -164,6 +168,24 @@ try
             }
             Console.WriteLine(c.LaunchOptions is { } now ? $"{c.Name}: {now}" : $"{c.Name}: no launch options");
             if (c.LaunchOptions != null) Console.WriteLine("  " + LaunchOptions.Parse(c.LaunchOptions).Describe());
+            return 0;
+        }
+        case "steam":
+        {
+            if (!Env.Windows) throw new UserError("starting copies through Steam is for Windows only");
+            if (argv.Count > 1 && argv[1] is "on" or "off")
+            {
+                SteamSetup.Set(argv[1] == "on", Log, SteamLaunch.WindowExe());
+                return 0;
+            }
+            var ready = SteamLaunch.Ready(out var why);
+            Console.WriteLine(ready ? "Copies start through Steam: Steam's overlay (Shift+Tab) works in them."
+                                    : $"Copies start directly, without Steam's overlay: {why}.");
+            if (SteamLaunch.CurrentOption() is { } now) Console.WriteLine($"Steam's launch option now: {now}");
+            if (!ready)
+                Console.WriteLine(SteamLaunch.WindowExe() is { } exe
+                    ? $"To turn it on: tld-installs steam on (closes and restarts Steam), or set The Long Drive's launch option in Steam\n(Properties → General → Launch options) to:\n  {SteamLaunch.OptionLine(exe)}"
+                    : "TLDCopies.exe isn't next to tld-installs: put both in one folder first.");
             return 0;
         }
         case "stop":
@@ -249,6 +271,8 @@ try
             var g = Steam.FindGame();
             Console.WriteLine($"copies:   {store.Root}");
             Console.WriteLine($"steam:    {(g == null ? "game not found" : $"{g.GameDir} (build {g.BuildId})")}");
+            if (Steam.Frozen && Steam.GameSource() is { } s)
+                Console.WriteLine($"source:   {s.GameDir} (build {s.BuildId}, frozen: TLD_GAME_SOURCE; new copies take their game files from here)");
             if (g != null && !Env.Windows) Console.WriteLine($"proton:   {Steam.Proton(g)}\nruntime:  {Steam.Runtime(g)}");
             Console.WriteLine($"checkout: {Env.RepoDir ?? "none (dev and test copies need one)"}");
             Console.WriteLine($"cache:    {Env.CacheDir}");

@@ -128,7 +128,7 @@ static class StreamingTest
 
 namespace UnityEngine
 {
-    public static class Time { public static int frameCount; }
+    public static class Time { public static int frameCount; public static float realtimeSinceStartup; }
     public class Transform { public Transform parent; public Vector3d position; }
 }
 namespace HarmonyLib

@@ -5,6 +5,7 @@ All pressure/OOM counters are private fixtures; admitted children still enter re
 systemd cgroups. Cleanup only ever addresses units/PIDs created by this suite.
 """
 import fcntl
+import contextlib
 import json
 import os
 from pathlib import Path
@@ -16,9 +17,37 @@ import unittest
 
 ADMIT = str(Path(__file__).resolve().with_name('tld-admit'))
 GLOBAL_LOCK = Path(f'/run/user/{os.getuid()}/tld-admission/admission.lock')
+# A user's second slot (the fixtures read as a 32 GiB machine: two slots). A refusal test holds it too.
+SLOT2_LOCK = GLOBAL_LOCK.with_name('admission-2.lock')
+
+
+@contextlib.contextmanager
+def held_slot2():
+    fd = os.open(SLOT2_LOCK, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+    finally:
+        os.close(fd)
 
 
 class Boundary(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        # The broker under test is the one built from this checkout (make -C tools tld-admit, or test_admit), and
+        # its `run` starts REAL systemd user units and holds this machine's live admission slot lock. So, as
+        # test_background_launch's real-broker tests: only when asked for, on a machine that can host them.
+        # Without the build or the opt-in the whole class skips, saying which; nothing is faked.
+        if not (os.path.isfile(ADMIT) and os.access(ADMIT, os.X_OK)):
+            raise unittest.SkipTest('no built broker at tools/tld-admit: run make -C tools test_admit')
+        with open(ADMIT, 'rb') as f:
+            if f.read(4) != b'\x7fELF':
+                raise unittest.SkipTest('tools/tld-admit is not a broker built here (a deployed wrapper script?): '
+                                        'run make -C tools test_admit in a checkout of its own')
+        if os.environ.get('TLD_REAL_BROKER_TESTS') != '1':
+            raise unittest.SkipTest('the broker tests use the real systemd user manager and the live slot lock; '
+                                    'set TLD_REAL_BROKER_TESTS=1 on an idle machine (make -C tools test_admit does)')
+
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix='tld-guard-test-', dir=Path(__file__).resolve().parent)
         self.root = Path(self.tmp.name)
@@ -410,7 +439,8 @@ class Boundary(unittest.TestCase):
         self.status()
         with GLOBAL_LOCK.open('r+') as fd:
             fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            self.run_child('/bin/true', rc=75)
+            with held_slot2():
+                self.run_child('/bin/true', rc=75)
         (self.root / 'state.json').write_text('{"state":"running","active":true,"unit":"tld-job-dead.service"}')
         self.run_child('/bin/true')
         s = json.loads((self.root / 'state.json').read_text())
@@ -542,10 +572,11 @@ raise SystemExit(19 if go.exists() else 84)
             self.assertEqual(s['limits']['nice'], 10)
             self.assertTrue(s['limits']['memoryOOMGroup'])
             self.assertEqual(Path(s['cgroup'], 'memory.oom.group').read_text().strip(), '1')
-            self.run_child('/bin/true', rc=75)
-            other = self.root / 'other'
-            other.mkdir()
-            self.run_child('/bin/true', rc=75, env=dict(self.env, TLD_ADMIT_RUNTIME_DIR=str(other)))
+            with held_slot2():
+                self.run_child('/bin/true', rc=75)
+                other = self.root / 'other'
+                other.mkdir()
+                self.run_child('/bin/true', rc=75, env=dict(self.env, TLD_ADMIT_RUNTIME_DIR=str(other)))
             self.call('pause', 'preserve running job')
             self.assertEqual(self.status()['pauseKind'], 'manual')
             self.call('resume')

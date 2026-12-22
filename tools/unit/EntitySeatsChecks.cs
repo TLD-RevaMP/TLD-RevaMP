@@ -206,7 +206,10 @@ SeatValue(se, "WornBy", 2); KernelSeatCall("ServerClaim", 1, Reader(claim)); Sea
         Check(EntitySeats.SeatAimFrame(out var drawn, out var actual) && actual == body && EntitySeats.SeatAimPoint(drawn, body, new Vector3(9, 1, 0)) == new Vector3(11, 1, 0), "seat aim translates drawn ray into physics frame");
         var camera = new Component(); pl.Cam = camera; camera.transform.localPosition = new Vector3(1, 2, 3); camera.transform.localRotation = new Quaternion(0, 0, 0, 1);
         object[] aim = { pl, null }; SeatHook("SeatAimRays", "Pre", aim); camera.transform.localPosition = Vector3.zero; SeatHook("SeatAimRays", "After", pl, aim[1]); Check(camera.transform.localPosition == new Vector3(1, 2, 3) && EntitySeats.SeatAimFrames == 1, "aim finalizer restores captured camera local pose");
-        body.isKinematic = false; Check(!EntitySeats.SeatAimFrame(out _, out _), "owned physics seat needs no aim frame"); body.isKinematic = true; body.interpolation = RigidbodyInterpolation.None; Check(!EntitySeats.SeatAimFrame(out _, out _), "uninterpolated seat needs no aim frame");
+        body.isKinematic = false;
+        TLDRevamp.Fixes.SmoothMotion.Enabled = false; Check(!EntitySeats.SeatAimFrame(out _, out _), "owned physics seat without smooth motion needs no aim frame");
+        TLDRevamp.Fixes.SmoothMotion.Enabled = true; Check(EntitySeats.SeatAimFrame(out _, out var ownBody) && ownBody == body, "owned seat drawn interpolated by smooth motion aims from its physics frame");
+        body.isKinematic = true; body.interpolation = RigidbodyInterpolation.None; Check(!EntitySeats.SeatAimFrame(out _, out _), "uninterpolated seat needs no aim frame");
         SeatMap("_seats").Clear();
         var rear = new partslotscript { name = "rear" }; var rearSeat = new seatscript { sitPos = new Transform() }; rearSeat.transform.parent = rear.transform; rear.transform.Children.Add(rearSeat); e.Root.partslotscripts = new System.Collections.Generic.List<partslotscript> { rear };
         Check(EntitySeats.VehicleSeats(e.Root).Contains(rearSeat), "rear slot body seats appended");

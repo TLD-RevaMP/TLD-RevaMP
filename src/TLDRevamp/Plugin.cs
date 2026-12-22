@@ -12,6 +12,8 @@ namespace TLDRevamp
         public const string Guid = "tldrevamp.core";
         /// The game's own Multiplayer button opens the game's built-in lobby (MpScreen.InsteadOfGameLobby).
         public static BepInEx.Configuration.ConfigEntry<bool> GameMultiplayerButton;
+        /// [Mods] switches for TLD Loader mods, also in Settings → Revamp → Mods (RevampSettings.ConfigToggle).
+        internal static BepInEx.Configuration.ConfigEntry<bool> LoaderRetarget, LoaderCompat, LoaderMustMatch;
         public static BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> KeyMpScreen, KeyOverlay, KeyReport, KeyItemTraffic, KeyMark, KeyDebugLayout, KeyItemHealth, KeyDevMenu, KeyOwnership, KeyOwnerGhost, KeyLinks, KeyCompare, KeyEvents, KeyRepro, KeyDebugView, KeyCinematic, KeyReplayRecord, KeyReplayPlay;
         internal static string KeyName(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k)
         {
@@ -37,7 +39,7 @@ namespace TLDRevamp
             foreach (var other in KeyBindings.Entries())   // every key in Settings > Revamp > Keys
                 if (other != null && other != k && !PlayerEdition.Blocked.Contains(other) && other.Value.MainKey == k.Value.MainKey) yield return Modifiers(other.Value);
         }
-        public const string BaseVersion = "0.69.5";
+        public const string BaseVersion = "0.70.0";
         public static readonly string Version = Metadata("RevampVersion", BaseVersion);
         /// Built with -p:RevampEdition=player (a release for players): PlayerEdition.
         public static readonly bool IsPlayerEdition = Metadata("RevampEdition", "") == "player";
@@ -134,6 +136,11 @@ namespace TLDRevamp
             Telemetry = new Telemetry();
             SessionLog.Install();
             Overlay = new Overlay(Telemetry);
+            // The "TLD RevaMP <version> · WIP" mark, on in every build (Volkan 2026-12-07: footage must show it is RevaMP)
+            ShowWipMark = Config.Bind("Branding", "ShowWipMark", true,
+                "Draw the TLD RevaMP <version> · WIP mark in the bottom-right corner. Also Settings → Revamp → Filmmaking.");
+            Overlay.ShowWip = ShowWipMark.Value;
+            ShowWipMark.SettingChanged += (_, __) => { if (Plugin.Instance?.Overlay != null) Plugin.Instance.Overlay.ShowWip = ShowWipMark.Value; };
             // The cinematic camera (issue #36): a separate camera for filming. Unbound by default, so it never
             // steals a key the game or the player uses; set it in BepInEx/config/tldrevamp.core.cfg.
             KeyCinematic = Config.Bind("Keys", "CinematicCamera", new BepInEx.Configuration.KeyboardShortcut(KeyCode.None),
@@ -149,13 +156,24 @@ namespace TLDRevamp
             Feedback = new FeedbackReporter(Telemetry);
             Net.ModCatalog.Url = Config.Bind("Mods", "CatalogUrl", Net.ModCatalog.DefaultUrl,
                 "Catalog URL (HTTPS, or file URI for local testing), fetched when opening Mods or pressing Refresh, and at start for the update check (Settings → Revamp → Mods section). Downloads must match the catalog DLL hash. The host never sends mod files.");
+            Net.ModSyncHost.MirrorUrl = Config.Bind("Mods", "MirrorUrl", "",
+                "When you host: an https address of your own mod list (the mod catalog's format) for mods RevaMP's catalog doesn't have. Players who join download them from there, labelled Third party with its domain. Empty: none.");
+            Net.ModCatalog.ShowUnverified = Config.Bind("Mods", "ShowUnverified", false,
+                "Also list a mod's newer GitHub releases that the RevaMP mod list hasn't checked yet, in its Versions list (the Unverified switch there). They come only from the repository the mod list already takes that mod from; nobody has checked them.");
             // an older RevaMP's default (the address before the move to the TLD-RevaMP organisation) becomes today's, in the cfg too
             if (Net.ModCatalog.CatalogAddress(Net.ModCatalog.Url.Value) != Net.ModCatalog.Url.Value) Net.ModCatalog.Url.Value = Net.ModCatalog.DefaultUrl;
             Net.DedicatedServer.Awake(Config);
+            Updater.UpdateCheck.Awake(Config);   // RevaMP updates: asks on the main menu unless [Updates] Enabled is off (docs/plans/AUTO-UPDATE-PLAN.md)
+            Updater.WelcomeNote.Awake(Config);   // once per new version on the main menu: how to report bugs (player edition)
             Net.ModObjects.Install();   // the multiplayer API other mods reference (TLDRevamp.Multiplayer.dll)
             Replay.ReplayMods.Install();   // and its replay channels (API 4)
+            WorldGen.RoadAtlasService.Install();   // the road atlas (API 9)
             Fixes.UnfreezeOnGround.BuildingComingAt = Fixes.PendingBuildings.At;   // the ground hold asks whether a building is still to come
             Fixes.UnfreezeOnGround.IsCopy = Net.Entities.IsPresentationCopy;   // and whether a frozen item under it is another player's copy
+            Fixes.UnfreezeOnGround.PlacingQueuedSince = () => Fixes.FarItemLookup.PendingCount > 0 ? Fixes.FarItemLookup.PendingSince : -1f;   // and whether saved items are still being placed
+            Fixes.FarItemLookup.LoadHolding = () => Fixes.LoadFreeze.Holding;   // a world loading: the placing queue drains faster
+            Fixes.FarItemLookup.OnPlaced = Fixes.SpreadContainers.Placed;   // what the queue placed: the containers near it look again
+            Fixes.FarItemLookup.OnDrained = Fixes.SpreadContainers.AfterPlacing;
             // The XR session (issue #41). OpenXR is what the game ships and what it uses; the bridge only owns the
             // loader's life when the session is asked for. The no-pre-init loader is a deliberate fallback and is off
             // by default: the plain loader is the one the game expects.
@@ -240,13 +258,13 @@ namespace TLDRevamp
             go.AddComponent<ModGuiRunner>();   // the Loader mods' OnGUI and Config() with it: they use GUILayout
             go.AddComponent<Net.HandItemRender>();
             go.AddComponent<VR.Native.VrNativeRunner>();   // native VR: the hand laser after the game's own frame
-            ModHost.Retarget = Config.Bind("Mods", "RetargetLoaderMods", true,
-                "Point TLD Loader mods' public-game names at the beta's live fields and small method adapters, including integer-sign changes (idInSave). The bridge's mods aliases lists the mappings. Off: load mods unchanged.").Value;
-            ModHost.Compat = Config.Bind("Mods", "LoaderCompat", true,
-                "Answer what TLD Loader mods use of the public game's save ids and attach code (the spawner many workshop mods share) from the beta's own, and give the mods' DbLoad an item database without empty slots. Off: those calls fail as before.").Value;
+            ModHost.Retarget = (LoaderRetarget = Config.Bind("Mods", "RetargetLoaderMods", true,
+                "Point TLD Loader mods' public-game names at the beta's live fields and small method adapters, including integer-sign changes (idInSave). The bridge's mods aliases lists the mappings. Off: load mods unchanged.")).Value;
+            ModHost.Compat = (LoaderCompat = Config.Bind("Mods", "LoaderCompat", true,
+                "Answer what TLD Loader mods use of the public game's save ids and attach code (the spawner many workshop mods share) from the beta's own, and give the mods' DbLoad an item database without empty slots. Off: those calls fail as before.")).Value;
             ModHost.FillEmptySlots = ModHost.Compat;
-            ModHost.MustMatch = Config.Bind("Mods", "LoaderModsMustMatch", true,
-                "When you host: refuse players whose TLD Loader mods (BepInEx/TLDLoaderMods) differ from yours (mod ID, version or DLL). Items those mods add reach other players as game items only when everyone has the same mods. Off: they join anyway, and what those mods add may be missing or wrong for them.").Value;
+            ModHost.MustMatch = (LoaderMustMatch = Config.Bind("Mods", "LoaderModsMustMatch", true,
+                "When you host: refuse players whose TLD Loader mods (BepInEx/TLDLoaderMods) differ from yours (mod ID, version or DLL). Items those mods add reach other players as game items only when everyone has the same mods. Off: they join anyway, and what those mods add may be missing or wrong for them.")).Value;
             ModHost.Start();   // TLDLoader mods from BepInEx/TLDLoaderMods (TLDLoader itself doesn't run on the beta)
             Net.EntityProxyPresentation.CopyFarShadowsM = Mathf.Max(0f, Config.Bind("Multiplayer", "CopyShadowsOffBeyondM", 0f,
                     "Other players' cars farther than this (metres) cast no shadows here; 0 = always. A slower machine in a big session: try 30 (17 cars 20-45 m away, all without shadows: the slowest frames 2.6 ms quicker on the test desktop).").Value);
@@ -278,6 +296,7 @@ namespace TLDRevamp
                 catch (Exception e) { Log.LogWarning("Script timers failed: " + e.Message); }
 
             SceneCounts.Growth = Diagnostics.SceneGrowth.Json;
+            SessionLog.Registries = Diagnostics.RegistrySizes.Json;
             Application.quitting += () =>
             {
                 Log.LogInfo("Game quitting: stopping background work");
@@ -314,16 +333,19 @@ namespace TLDRevamp
             if (!_loggedUpdate) { _loggedUpdate = true; Plugin.Log.LogInfo("Runner: first Update"); }
 
             var p = Plugin.Instance;
+            // The bridge first, on its own: a throw anywhere before it in the frame skipped every answer for that frame
+            // (the test tools then waited on a world that was running)
+            try { DevHooks.BridgePump?.Invoke(); } catch (Exception e) { Fault(15, "bridge", e); }
             // each block on its own: one throw cut short the rest of Update — the network tick, the join screen, the keys
             // (the cinematic camera did once, every frame it was on)
             try {
             ScriptProfiler.FrameEnd(); // closes the frame window before telemetry samples it
             p.Telemetry.Tick();
-            DevHooks.BridgePump?.Invoke();
             Fixes.ItemSpawnSpread.Tick();
             Fixes.Sandstorms.Tick();
             Fixes.Rabbits.Tick();
-            Fixes.GrassCameraThrottle.Tick(); Fixes.IdleTextureStreaming.Tick(); Fixes.PartConditionIdle.Tick(); Fixes.FarItemLookup.Tick(); Fixes.RenderOptions.Tick(); Fixes.FallRescue.Tick();
+            Fixes.RabbitHitboxes.Tick();
+            Fixes.GrassCameraThrottle.Tick(); Fixes.IdleTextureStreaming.Tick(); Fixes.PartConditionIdle.Tick(); Fixes.FarItemLookup.Tick(); Fixes.RenderOptions.Tick(); Fixes.FallRescue.Tick(); Fixes.SmoothMotion.Tick();
             } catch (Exception e) { Fault(0, "fixes", e); }
             try {
             if (Plugin.KeyDown(Plugin.KeyReplayRecord)) Replay.ReplayRecorder.Toggle();
@@ -334,6 +356,7 @@ namespace TLDRevamp
             if (Plugin.KeyDown(Plugin.KeyCinematic) && Cinematic.CinematicCamera.KeyAllowed()) Cinematic.CinematicCamera.Toggle();
             } catch (Exception e) { Fault(1, "replay/camera", e); }
             try { Fixes.TerrainHorizon.Tick(); Fixes.OpenXrBridge.Tick(); Fixes.VrContractBridge.Tick(); } catch (Exception e) { Fault(2, "terrain/vr/labs", e); }
+            try { WorldGen.RoadAtlasService.Tick(); } catch (Exception e) { Fault(16, "road atlas", e); }
             try { Net.Mp.Tick(); } catch (Exception e) { Fault(3, "multiplayer", e); }
             try { Net.PlayerSave.Tick(); Net.Tpa.Tick(); Net.CarTuneSave.Tick(); Net.Hardcore.Tick(); } catch (Exception e) { Fault(4, "player save/tpa/hardcore", e); }
             try { Net.Voice.Tick(); Net.Chat.Tick(); } catch (Exception e) { Fault(5, "voice/chat", e); }
@@ -355,7 +378,7 @@ namespace TLDRevamp
             if (Plugin.KeyDown(Plugin.KeyMpScreen)) Net.MpScreen.Toggle();   // the multiplayer screen (also the game's own Multiplayer button)
         }
 
-        private static readonly float[] _faultLogAt = new float[16];
+        private static readonly float[] _faultLogAt = new float[17];
         public static long Faults;
         /// A block of Update/FixedUpdate threw: logged at most every 10 s per block, the rest of the frame goes on.
         private static void Fault(int slot, string what, Exception e)
@@ -372,6 +395,7 @@ namespace TLDRevamp
             if (!_loggedGui) { _loggedGui = true; Plugin.Log.LogInfo("Runner: first OnGUI"); }
             if (Net.JoinLoading.Showing) { Net.JoinLoading.Draw(); return; }
             Plugin.Instance.Overlay.Draw();
+            if (Plugin.Instance.Overlay.ShowWip && Event.current.type == EventType.Repaint) WipMark.Draw();
             // The cinematic camera's status and help: its own pass, so they stay visible when the performance
             // overlay is hidden (a filmmaker turns the overlay off to get a clean frame). GUI calls belong here, in
             // OnGUI: from Update they threw every frame the camera was on and cut short the rest of Update (the
@@ -387,11 +411,14 @@ namespace TLDRevamp
         {
             try { Net.Entities.FixedTick(); } catch (Exception e) { Fault(12, "entities fixed", e); }
             try { ModHost.FixedTick(); GroundPlacement.FixedTick(); } catch (Exception e) { Fault(13, "mods/placement fixed", e); }
-            try { Fixes.DrivingAssists.FixedTick(); Net.JoinLoading.FixedTick(); Fixes.LoadFreeze.FixedTick(); } catch (Exception e) { Fault(14, "assists/join/load fixed", e); }
+            try { Fixes.DrivingAssists.FixedTick(); Net.JoinLoading.FixedTick(); Fixes.LoadFreeze.FixedTick(); Fixes.CarDepenetration.FixedTick(); } catch (Exception e) { Fault(14, "assists/join/load fixed", e); }
         }
         private void LateUpdate() { Net.EntityHands.WornLate(); Net.EntityDoors.LateSample(); }
 
         private void OnApplicationQuit() => Net.JoinLoading.End("quit");
+        private bool _enabledOnce;
+        /// A Runner disabled and enabled again was a silent gap (only the disable was logged): both are now.
+        private void OnEnable() { if (_enabledOnce) Plugin.Log.LogWarning("Runner enabled again"); _enabledOnce = true; }
         private void OnDisable() { Net.JoinLoading.End("disabled"); Plugin.Log.LogWarning("Runner disabled:\n" + Environment.StackTrace); }
         private void OnDestroy()
         {

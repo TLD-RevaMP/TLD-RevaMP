@@ -9,21 +9,23 @@ namespace TLDRevamp.Net
     /// radio's tuning dial was missed (dialjitter at 60 km/h: the look ray hit it in 9 of 166 frames; in the owner's own
     /// car, which is drawn at its physics pose, 230 of 230). While RayStuff runs, the camera is put where it is in the
     /// vehicle's physics frame, where the owner's camera is, and back afterwards. Everything RayStuff does with the camera
-    /// (rays, forces, push points) acts on physics bodies, so all of it is in that frame.
+    /// (rays, forces, push points) acts on physics bodies, so all of it is in that frame. The same for our own car drawn
+    /// interpolated by Fixes.SmoothMotion (2026-12-05).
     internal static partial class EntitySeats
     {
         public static long SeatAimFrames;
 
-        /// The body our seat rides, when it is drawn interpolated (one of our copies: the game interpolates no body,
-        /// mainscript.RBI()), so that its drawn pose and its physics pose differ.
+        /// The body our seat rides, when it is drawn interpolated, so that its drawn pose and its physics pose differ: one
+        /// of our copies (kinematic, moved by its body), or our own car with Fixes.SmoothMotion (the game itself
+        /// interpolates no body, mainscript.RBI()). For both, Rigidbody.position/rotation is the physics pose.
         internal static bool SeatAimFrame(out Transform drawn, out Rigidbody body)
         {
             drawn = null; body = null;
-            if (!Entities.InSession) return false;
             var pl = mainscript.s != null ? mainscript.s.player : null;
             if (pl == null || !pl.Bsitting || pl.seat == null) return false;
             body = pl.seat.GetComponentInParent<Rigidbody>();
-            if (body == null || !body.isKinematic || body.interpolation != RigidbodyInterpolation.Interpolate) return false;
+            if (body == null || body.interpolation != RigidbodyInterpolation.Interpolate) return false;
+            if (body.isKinematic ? !Entities.InSession : !Fixes.SmoothMotion.Enabled) return false;
             drawn = body.transform;
             return true;
         }

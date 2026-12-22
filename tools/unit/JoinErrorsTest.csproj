@@ -1,0 +1,10 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- offline unit test of the join-failure catalog (every failure to its message, the Reject's appended part): dotnet run (project tools/unit/JoinErrorsTest.csproj) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup>
+    <Compile Include="JoinErrorsTest.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/JoinErrors.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/JoinChecks.cs" />
+    <Compile Include="../../src/TLDRevamp/Net/NetBuffer.cs" />
+  </ItemGroup>
+</Project>

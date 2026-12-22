@@ -9,6 +9,9 @@ namespace TLDRevamp.Net
     public static partial class ModCatalog
     {
         internal static BepInEx.Configuration.ConfigEntry<string> Url;
+        /// The Versions list's Unverified switch (Mods.ShowUnverified): newer GitHub releases nobody has checked.
+        internal static BepInEx.Configuration.ConfigEntry<bool> ShowUnverified;
+        internal static bool Unverified => ShowUnverified != null && ShowUnverified.Value;
         internal static Catalog Current;
         internal static bool CatalogUnavailable;
         internal static string Message = "";
@@ -24,6 +27,7 @@ namespace TLDRevamp.Net
         private static Mod _mod;
         private static Release _release;
         private static bool _keep;
+        private static string _url;
         internal static bool Busy => _request != null;
         /// The mod being downloaded now (its row says Cancel), or null.
         internal static string DownloadingId => Busy ? _mod?.Id : null;
@@ -44,7 +48,7 @@ namespace TLDRevamp.Net
             // A failed fetch keeps it too; the screen says the catalog couldn't be reached.
             string url = CatalogAddress(Url?.Value ?? DefaultUrl);
             if (!SourceUrl(url) && !(Uri.TryCreate(url, UriKind.Absolute, out var uri) && uri.IsFile))
-            { Current = null; CatalogUnavailable = true; Message = "Catalog URL must use HTTPS (or a file URI for local testing)."; return; }
+            { Current = null; Trust = CatalogTrust.None; CatalogUnavailable = true; Message = "Catalog URL must use HTTPS (or a file URI for local testing)."; return; }
             Start(url, MaxCatalogBytes, null, null);
             _background = background && Busy;
         }
@@ -77,23 +81,46 @@ namespace TLDRevamp.Net
         internal static void Download(Mod m, Release v, bool keep = false)
         {
             if (Busy) return;
-            if (Current == null || !Current.Mods.Contains(m) || !m.Versions.Contains(v)) { Message = "Release is not in the mod list."; return; }
+            if (Current == null || !Current.Mods.Contains(m)) { Message = "Release is not in the mod list."; return; }
+            if (v != null && v.Unverified)
+            {
+                // a newer GitHub release of a listed mod, offered only with the Unverified switch on (ModUnverified)
+                if (!Unverified) { Message = "Unverified versions are switched off."; return; }
+                if (!MpApi.ValidId(m.Id) || !ModFiles.SafeVersion(v.Version) || !ReleaseUrl(v.Url) || v.Size <= 0 || v.Size > ModInstall.MaxBytes)
+                { Message = "Unverified release refused."; return; }
+                Start(v.Url, (int)v.Size, m, v);
+                _keep = false;
+                return;
+            }
+            if (!m.Versions.Contains(v)) { Message = "Release is not in the mod list."; return; }
             string reason = Reason(m, v);
             if (reason != null) { Message = reason; return; }
             Start(v.Url, (int)Math.Min(v.Size, ModInstall.MaxBytes), m, v);
             _keep = keep && Busy;
         }
 
+        /// The catalog follows no redirects (Unity doesn't say where one ended, so a redirected fetch could never be called
+        /// Https); mod downloads do (GitHub's release assets redirect).
         private static void Start(string url, int limit, Mod m, Release v)
         {
-            Message = ""; _mod = m; _release = v;
+            Message = ""; _mod = m; _release = v; _url = url;
             try
             {
                 _download = new LimitedDownload(limit);
-                _request = new UnityWebRequest(url, "GET", _download, null) { timeout = 45, redirectLimit = 8 };
+                _request = new UnityWebRequest(url, "GET", _download, null) { timeout = 45, redirectLimit = m == null ? 0 : 8 };
                 _request.SendWebRequest();
             }
-            catch (Exception e) { if (m == null) CatalogUnavailable = true; Message = "Download could not start: " + e.Message; Dispose(); }
+            catch (Exception e) { if (m == null) Unavailable(); Message = "Download could not start: " + e.Message; Dispose(); }
+        }
+
+        /// No catalog: Current goes, and its trust with it (it must never outlive its catalog).
+        private static void Unavailable() { Current = null; Trust = CatalogTrust.None; CatalogUnavailable = true; }
+
+        private static void UseCatalog(Catalog parsed, string url)
+        {
+            Current = parsed; Trust = TrustOf(url);
+            Plugin.Log.LogInfo("Mods: catalog " + Trust + " (" + parsed.Mods.Count + " mods)");
+            Message = parsed.Mods.Count == 0 ? "No mods in this catalog." : "";
         }
 
         internal static void Cancel()
@@ -114,21 +141,24 @@ namespace TLDRevamp.Net
                 if (_download.Exceeded) throw new InvalidDataException("Download exceeds the size limit.");
                 if (_request.result != UnityWebRequest.Result.Success) throw new IOException(_request.error ?? "Request failed");
                 var bytes = _download.Bytes;
-                if (_mod == null) { Current = Parse(bytes); Message = Current.Mods.Count == 0 ? "No mods in this catalog." : ""; }
+                if (_mod == null) UseCatalog(Parse(bytes, _request.url), _url);
                 else
                 {
-                    var dll = Verify(_mod, _release, bytes, ModInstall.MaxBytes, MpApi.ValidId);
-                    string error = ModInstall.Install(_mod.Id, _mod.Name, _release.Version, _release.Hash, dll);
+                    var dll = _release.Unverified ? ModUnverified.Extract(_release, bytes, ModInstall.MaxBytes)
+                        : Verify(_mod, _release, bytes, ModInstall.MaxBytes, MpApi.ValidId);
+                    string hash = _release.Unverified ? Sha256(dll) : _release.Hash;
+                    if (_release.Unverified) Plugin.Log.LogInfo("Mods: unverified " + _mod.Id + " " + _release.Version + " from " + _release.Url + ", DLL sha256 " + hash);
+                    string error = ModInstall.Install(_mod.Id, _mod.Name, _release.Version, hash, dll);
                     // Install can report that the DLL was saved but an older copy could not be moved.
                     RestartRequired |= ModInstall.ManagedFiles(_mod.Id).Count > 0;
                     if (error == null) ModInstall.Keep(_mod.Id, _keep ? _release.Version : null);
-                    Message = error ?? "Installed " + _mod.Name + " " + _release.Version + (_keep ? " (kept: no update offered at start)" : "") + ".";
+                    Message = error ?? "Installed " + _mod.Name + " " + _release.Version + (_release.Unverified ? " (unverified)" : "") + (_keep ? " (kept: no update offered at start)" : "") + ".";
                     if (_updating) { if (error == null) Updated.Add(_mod.Name + " " + _release.Version); else NotUpdated.Add(_mod.Name + " (" + error + ")"); }
                 }
             }
             catch (Exception e)
             {
-                if (_mod == null) CatalogUnavailable = true;
+                if (_mod == null) Unavailable();
                 if (_mod == null && _background) { Plugin.Log.LogInfo("Mod update check: catalog unavailable: " + e.Message); Message = ""; }
                 else Message = (_mod == null ? "Offline or catalog unavailable: " : "Mod refused: ") + e.Message;
                 if (_mod != null && _updating) NotUpdated.Add(_mod.Name + " (" + e.Message + ")");

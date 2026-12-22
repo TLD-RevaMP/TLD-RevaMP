@@ -73,6 +73,7 @@ namespace TLDRevamp.Net
             // refusal (held there after all) hands it back
             PlaceAtNewest(e);
             Entities.SetCargoProxy(e, false);
+            Entities.CargoGentleInCar(e);   // dynamic now: out of a car it overlaps gently, not at the game's 10 m/s
             if (ClaimTrace) TraceClaim(e, reason);
             e.OwnerId = Entities.CargoLocalId;
             W.Reset(); Entities.WriteCargoClaim(W, e.NetId, reason); Entities.SendCargoRequest(W, true);
@@ -439,7 +440,8 @@ namespace TLDRevamp.Net
         /// its final state in the car's frame was the last one sent: the other player saw it riding along with the car,
         /// 17 m off it at the stop and 283 m once that player drove on (stress campaign 2026-10-25, mpstress C/W). One
         /// truly riding a moving car moves with it, so it isn't at rest.
-        private static uint RidingCar(Ent e, Transform t, Quaternion q, out Vector3 lp, out Quaternion lq, bool resting = false)
+        /// `tp`, `q`: the pose the state sends (OwnerPose.Read); the car's frame is read the same way.
+        private static uint RidingCar(Ent e, Transform t, Vector3 tp, Quaternion q, out Vector3 lp, out Quaternion lq, bool resting = false)
         {
             lp = default; lq = Quaternion.identity;
             if (resting) { if (e.RideCar != 0) { LogRidingSwitch(e, 0, t, "at rest"); e.RideCar = 0; EntityHands.RidingSwitches++; } return 0; }
@@ -457,8 +459,7 @@ namespace TLDRevamp.Net
             uint id = car != null ? car.NetId : 0;
             if (id != e.RideCar) { LogRidingSwitch(e, id, t, car == null ? RidingWhyNot(e, t) : "car under it"); e.RideCar = id; EntityHands.RidingSwitches++; }
             if (car == null) return 0;
-            var ct = car.Root.transform;
-            lp = ct.InverseTransformPoint(t.position); lq = Quaternion.Inverse(ct.rotation) * q;
+            OwnerPose.InFrame(car.Root.transform, tp, q, out lp, out lq);
             EntityHands.RidingSent++;
             return id;
         }

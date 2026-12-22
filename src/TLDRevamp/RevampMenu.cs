@@ -261,6 +261,52 @@ namespace TLDRevamp
                         y -= 100f;
                         ui.Rows.Add(new Row { Go = row, Entry = e, X = 0f, Before = 0f, After = 100f, Header = true, Section = section, Inline = !sizes.ContainsKey(section) || sizes[section] <= InlineMax });
                         break;
+                    case RevampSettings.Kind.Text:
+                    {
+                        // a label on the left, a typed value on the right (the mod catalog address), in a copy of the
+                        // game's own save-name field; taken when the typing ends (Enter, or a click elsewhere)
+                        var trow = new GameObject("Text_" + e.Key, typeof(RectTransform));
+                        trow.transform.SetParent(content, false);
+                        var tl = new GameObject("Label", typeof(RectTransform), typeof(CanvasRenderer), typeof(TextMeshProUGUI));
+                        tl.transform.SetParent(trow.transform, false);
+                        var tlt = tl.GetComponent<TextMeshProUGUI>();
+                        tlt.font = toggleLabel.font; tlt.fontSharedMaterial = toggleLabel.fontSharedMaterial; tlt.fontSize = toggleLabel.fontSize; tlt.color = toggleLabel.color;
+                        tlt.alignment = TextAlignmentOptions.Left; tlt.text = e.Label; tlt.raycastTarget = true; tlt.enableWordWrapping = false;
+                        Place(tl, 0f, 0f, 480f, 80f);
+                        AddHover(ui, tl, "<b>" + e.Label + "</b>\n\n" + e.Help);
+                        var te2 = e;
+                        var fieldTpl = menuhandler.s != null && menuhandler.s.SaveLoadObject != null ? menuhandler.s.SaveLoadObject.transform.Find("TMP_IF_SaveName") : null;
+                        if (fieldTpl != null)
+                        {
+                            var fgo = Object.Instantiate(fieldTpl.gameObject, trow.transform, false);
+                            fgo.name = "Value"; StripGameHooks(fgo);
+                            if (!fgo.activeSelf) fgo.SetActive(true);
+                            var f = fgo.GetComponent<TMP_InputField>();
+                            f.onValueChanged = new TMP_InputField.OnChangeEvent(); f.onEndEdit = new TMP_InputField.SubmitEvent();
+                            f.onSubmit = new TMP_InputField.SubmitEvent(); f.onSelect = new TMP_InputField.SelectionEvent();
+                            f.onDeselect = new TMP_InputField.SelectionEvent();
+                            f.characterLimit = 400; f.contentType = TMP_InputField.ContentType.Standard; f.lineType = TMP_InputField.LineType.SingleLine;
+                            if (f.placeholder is TMP_Text ph) ph.text = te2.DefaultText ?? "";
+                            if (f.textComponent != null) { f.textComponent.enableAutoSizing = true; f.textComponent.fontSizeMin = 14f; f.textComponent.fontSizeMax = 30f; }
+                            Place(fgo, 500f, 0f, 400f, 80f);
+                            f.onEndEdit.AddListener(text => { te2.SetText?.Invoke(text); RevampSettings.Save(); Refresh(ui); });
+                            ui.Refreshers.Add(() => { if (!f.isFocused) f.SetTextWithoutNotify(te2.GetText != null ? te2.GetText() : ""); });
+                            AddHover(ui, fgo, "<b>" + e.Label + "</b>\n\n" + e.Help);
+                        }
+                        else
+                        {
+                            // no save screen to copy the field from: the value, read only
+                            var tv = Object.Instantiate(tl, trow.transform, false);
+                            tv.name = "Value";
+                            var tvt = tv.GetComponent<TextMeshProUGUI>(); tvt.enableAutoSizing = true; tvt.fontSizeMin = 14f; tvt.fontSizeMax = toggleLabel.fontSize;
+                            Place(tv, 500f, 0f, 400f, 80f);
+                            ui.Refreshers.Add(() => tvt.text = te2.GetText != null ? te2.GetText() : "");
+                        }
+                        Place(trow, 0f, y, 900f, 80f);
+                        y -= 100f;
+                        ui.Rows.Add(new Row { Go = trow, Entry = e, X = 0f, Before = 0f, After = 100f, Header = true, Section = section, Inline = !sizes.ContainsKey(section) || sizes[section] <= InlineMax });
+                        break;
+                    }
                 }
             }
             var crt = (RectTransform)content;
@@ -316,6 +362,33 @@ namespace TLDRevamp
             : "<b>Reset</b>\n\nPut the settings on this page back to their recommended defaults. The sections behind the buttons above " +
               "keep theirs: each has a Reset of its own.";
 
+        /// The Mods list's Settings button on TLD Revamp's own row (2026-12-14, Volkan: RevaMP's settings belong in one
+        /// place): the game's Settings, on the Revamp tab, at its Mods page. The menu showing (main or pause menu) has a
+        /// Settings button; a click on it opens the game's settings as the player's own would. False: none showing.
+        /// A section is shown unless its header row hides it (RevampSettings.Entry.Visible: Updates, while updates are off).
+        static bool SectionShown(string label)
+        {
+            var h = RevampSettings.Entries.Find(e => e.Kind == RevampSettings.Kind.Header && e.Label == label);
+            return h == null || h.Visible == null || h.Visible();
+        }
+
+        internal static bool OpenModsPage() => OpenPage("Mods");
+
+        /// Settings > Revamp > <paramref name="section"/> (the Mods list's Settings button; the bridge, for tests).
+        internal static bool OpenPage(string section)
+        {
+            Button settingsButton = null;
+            foreach (var b in Object.FindObjectsOfType<Button>())
+                if (b.name == "ButtonSettings" && b.gameObject.activeInHierarchy && b.interactable) { settingsButton = b; break; }
+            if (settingsButton == null) return false;
+            settingsButton.onClick.Invoke();
+            var s = settingsscript.s;
+            if (s == null) return false;
+            s.PressedTab(TabIndex);
+            if (Uis.TryGetValue(s, out var ui) && ui.Tab != null && ui.SectionButtons.Exists(kv => kv.Key == section)) ShowPage(ui, section);
+            return true;
+        }
+
         private static void ShowPage(Ui ui, string page)
         {
             ui.Page = page;
@@ -337,7 +410,7 @@ namespace TLDRevamp
             foreach (var kv in ui.SectionButtons)
             {
                 if (kv.Value == null) continue;
-                bool show = main;
+                bool show = main && SectionShown(kv.Key);
                 if (kv.Value.activeSelf != show) kv.Value.SetActive(show);
                 if (!show) continue;
                 Place(kv.Value, (n % 2) * 460f, y - (n / 2) * 100f, 440f, 80f);

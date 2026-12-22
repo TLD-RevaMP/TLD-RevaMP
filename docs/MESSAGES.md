@@ -31,8 +31,8 @@ breakables, trailers or mod objects.
 | id | name | dir | kind | heal | note |
 |---|---|---|---|---|---|
 | 1 | Hello | c>s | session | - | Refused with a Reject that names the reason. |
-| 2 | Welcome | s>c | session | - | Bad session fields return silently; only a bad settings snapshot names a reason. |
-| 3 | Reject | s>c | session | - | |
+| 2 | Welcome | s>c | session | - | Bad session fields, a bad settings snapshot or another map type end the join with a JoinErrors message. |
+| 3 | Reject | s>c | session | - | The whole message as text, then the JoinErrors code and its facts (docs/JOIN-ERRORS.md). |
 | 4 | Ready | c>s | session | - | Opens the gate: entity and mod messages before it are dropped, except lease traffic and the mod clock. |
 | 5 | Chat | both | session | - | Flood limit: 5 lines in 5 s, the rest dropped. |
 | 6 | Voice | both | session | - | Unreliable; needs the speaker's position on the server. |
@@ -108,7 +108,7 @@ breakables, trailers or mod objects.
 | 78 | ModEvent | both | state | gap | Over budget or before Ready: lost, nothing resends. In-tree user: TV keys, typed text can differ. |
 | 79 | ModClaim | c>s | ask | - | Refused silently unless the type allows takeover; the sender changes nothing. |
 | 80 | ModClock | both | ask | - | Repeats; allowed before Ready. |
-| 81 | ModsNeeded | s>c | session | - | Required mod identities and problem lines before Reject; no files. |
+| 81 | ModsNeeded | s>c | session | - | The host's whole mod list before Reject (mod sync, `Net/ModSync.cs`): hashes and download sources, no files. |
 | 84 | PoiCensus | c>s | session | - | Log only: names a building that differs, repairs nothing. |
 | 85 | Worn | both | state | `SendWornTo` for later copies; `WornNotMineAnymore` takes it off a refused head | Not in the census. |
 | 86 | MemberGone | both | state | `SendGoneMembers` for later copies | Refused forward (owner has it stored far): member stays deleted on the deleter only. |

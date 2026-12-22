@@ -212,8 +212,15 @@ static class TelemetryPrivacyTest
         SessionLog.LoadingStage(6, 22000);
         Check(TelemetryPrivacy.EventKind("join-stage") == "join-stage" && TelemetryPrivacy.EventKind("join-ready") == "join-ready" &&
             TelemetryPrivacy.ShareString("k", "join-stage") && TelemetryPrivacy.ShareString("k", "join-ready") && TelemetryPrivacy.Setting("joinLoading"), "numeric join telemetry passes export gate");
+        // Physics catch-up: the frame after an ordinary one runs six steps (0.12 s of the fixed clock in one frame).
+        UnityEngine.Time.realtimeSinceStartupAsDouble = 104.9; UnityEngine.Time.frameCount = 1; UnityEngine.Time.fixedTimeAsDouble = 0;
+        SessionLog.Frame(16, telemetry.Breakdown);
+        UnityEngine.Time.frameCount = 2; UnityEngine.Time.fixedTimeAsDouble = .12;
+        // (and a building spawned in that frame: 250 ms inside the game's spawn call)
+        TelemetryHooks.BuildCount++; TelemetryHooks.BuildTicks += System.Diagnostics.Stopwatch.Frequency / 4; TelemetryHooks.BuildMaxTicks = System.Diagnostics.Stopwatch.Frequency / 4;
         UnityEngine.Time.realtimeSinceStartupAsDouble = 106;
         SessionLog.Frame(600, telemetry.Breakdown);
+        UnityEngine.Time.frameCount = 0;   // (frames after this one are not consecutive: no steps counted)
         SessionLog.Event("tpa-failure", from: 1, result: Private);
         SessionLog.History.Trace.SetFocus(new uint[] { 4 }, 106, 106);
         SessionLog.History.Trace.Add(new MotionRow { Net = 4, Local = 106, St = 106, Kind = 2 });
@@ -227,6 +234,15 @@ static class TelemetryPrivacyTest
         Check(directory != null, "report capture");
         foreach (string excluded in new[] { "screenshot.png", "LogOutput.log", "Player.log", "BepInEx.cfg" })
             File.WriteAllText(Path.Combine(directory, excluded), Private);
+        SessionLog.Registries = () => "{\"rebase\":12000,\"underMap\":9000,\"underMapImportant\":40,\"lods\":300,\"lights\":880,\"grass\":5}";
+        // (the window hidden: two one-second frames in a row while not focused; the second is "held")
+        Call("RecordFrame", 106.5d, 16f, telemetry.Breakdown, default(TelemetryHooks.Events), new TrafficCount[256]);
+        UnityEngine.Application.isFocused = false;
+        Call("RecordFrame", 107d, 1000f, telemetry.Breakdown, default(TelemetryHooks.Events), new TrafficCount[256]);
+        Call("RecordFrame", 108d, 1000f, telemetry.Breakdown, default(TelemetryHooks.Events), new TrafficCount[256]);
+        UnityEngine.Application.isFocused = true;
+        // (a frame in which a terrain tile and a building finished, with 40 objects made: one stacked frame in the next tick)
+        Call("RecordFrame", 110d, 16f, telemetry.Breakdown, new TelemetryHooks.Events { Terrain = 1, Buildings = 1, Instantiated = 40, Destroyed = 3 }, new TrafficCount[256]);
         UnityEngine.Time.realtimeSinceStartupAsDouble = 112;
         typeof(SessionLog).GetField("_warnAt", BindingFlags.Static | BindingFlags.NonPublic).SetValue(null, 0d);
         SessionLog.Frame(20, telemetry.Breakdown);
@@ -239,6 +255,21 @@ static class TelemetryPrivacyTest
         Check(ReportTransfer.Validate(File.ReadAllBytes(FeedbackReporter.LastZip), false, SessionLog.Sid, 106) == null, "report passes share privacy validation");
         var kinds = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(f => File.ReadLines(f)).Select(l => JsonDocument.Parse(l).RootElement.GetProperty("k").GetString()).ToHashSet();
         foreach (string kind in new[] { "head", "tick", "hitch", "warn", "mark", "save", "load", "join-stage", "join-ready" }) Check(kinds.Contains(kind), "missing play line " + kind);
+        var playLines = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(File.ReadLines).Select(l => JsonDocument.Parse(l).RootElement).ToArray();
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.GetProperty("physicsSteps").GetInt32() == 6), "the hitch line counts that frame's physics steps");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("physics").GetProperty("maxPerFrame").GetInt32() == 6 &&
+            l.GetProperty("physics").GetProperty("steps").GetInt32() == 6 && l.GetProperty("physics").GetProperty("frames4Plus").GetInt32() == 1), "the tick counts the interval's physics steps and its catch-up frames");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "hitch" && l.TryGetProperty("buildMs", out var buildMs) && Math.Abs(buildMs.GetDouble() - 250) < .01), "the hitch line has the time of the building spawned in that frame");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("buildSpawn").GetProperty("n").GetInt32() == 1 &&
+            Math.Abs(l.GetProperty("buildSpawn").GetProperty("ms").GetDouble() - 250) < .01 && Math.Abs(l.GetProperty("buildSpawn").GetProperty("maxMs").GetDouble() - 250) < .01), "the tick has the interval's building spawns and their time");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.TryGetProperty("lists", out var lists) && lists.GetProperty("rebase").GetInt32() == 12000 && lists.GetProperty("grass").GetInt32() == 5), "the tick has the game's registry sizes the plugin supplies");
+        var hitchLines = playLines.Where(l => l.GetProperty("k").GetString() == "hitch").ToArray();
+        Check(hitchLines.Count(l => l.TryGetProperty("focused", out var focused) && !focused.GetBoolean()) == 2 && hitchLines.Count(l => l.TryGetProperty("held", out var held) && held.GetBoolean()) == 1 &&
+            hitchLines.Any(l => !l.TryGetProperty("focused", out _) && !l.TryGetProperty("held", out _)), "hitch lines mark frames out of focus, and the held ones among them; focused frames carry neither mark");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.TryGetProperty("unfocusedFrames", out var unfocused) && unfocused.GetInt32() == 2 && l.GetProperty("heldFrames").GetInt32() == 1), "the tick counts the frames out of focus and the held ones");
+        Check(playLines.Any(l => l.GetProperty("k").GetString() == "tick" && l.GetProperty("work").GetProperty("stackedFrames").GetInt32() == 1 &&
+            l.GetProperty("work").GetProperty("terrain").GetInt32() == 1 && l.GetProperty("work").GetProperty("buildings").GetInt32() == 1 &&
+            l.GetProperty("work").GetProperty("maxInstantiated").GetInt32() == 40 && l.GetProperty("work").GetProperty("destroyed").GetInt32() == 3), "the tick sums the interval's streaming work and its stacked frames");
         var joinLines = Directory.GetFiles(SessionLog.Dir, "*.jsonl").SelectMany(File.ReadLines).Select(l => JsonDocument.Parse(l).RootElement)
             .Where(l => l.GetProperty("k").GetString() == "join-stage" || l.GetProperty("k").GetString() == "join-ready").ToArray();
         Check(joinLines.Length == 3 && joinLines.Select(l => l.GetProperty("stage").GetInt32()).SequenceEqual(new[] { 0, 4, 6 }) &&

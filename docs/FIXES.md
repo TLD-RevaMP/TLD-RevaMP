@@ -13,6 +13,9 @@ the folders match.
 | `SameWorld/` | The world comes out the same for every player and every visit, whatever order it was reached in. Needed for multiplayer, on for everyone. |
 | `VR/` | The game's VR code, made safe to use (issue #41). |
 
+How the load fixes work together, from the first frame of a save to the last item let go:
+[LOAD-PROTECTION.md](LOAD-PROTECTION.md).
+
 `GamePatch.cs` stays at the top: the runtime call-site swap that many of the fixes use.
 
 All of them keep the namespace `TLDRevamp.Fixes`, whatever their folder, so bridge paths (`get TLDRevamp.Fixes.X.Y`)
@@ -23,7 +26,12 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | File | What it fixes |
 | --- | --- |
 | [BlankPlates](../src/TLDRevamp/Fixes/GameBugs/BlankPlates.cs) | Licence plates saved before they rolled a number loaded with no text for good |
+| [CarDepenetration](../src/TLDRevamp/Fixes/GameBugs/CarDepenetration.cs) | Something lying inside a car (a fallen-off gauge, a corpse) threw the car out of it, up to 270 m |
+| [BallHitch](../src/TLDRevamp/Fixes/GameBugs/BallHitch.cs) | A hitched trailer stretched off its car and let go under load (the game hangs it on a 10 kg drawbar) |
+| [BallHitchRiders](../src/TLDRevamp/Fixes/GameBugs/BallHitchRiders.cs) | Its list of carried bodies (a loaded car and its parts) moved with the trailer on snap-back |
 | [CarTieDown](../src/TLDRevamp/Fixes/GameBugs/CarTieDown.cs) | A car carried on a transporter or trailer fell off when the carrier tipped |
+| [CrashJolt](../src/TLDRevamp/Fixes/GameBugs/CrashJolt.cs) | A body pushed out of a car (a corpse loaded into it) counted as a crash: parts off, the driver dead with no impact |
+| [CrashJoltRules](../src/TLDRevamp/Fixes/GameBugs/CrashJoltRules.cs) | Its rule, without Unity, for the unit test |
 | [DetachUnattached](../src/TLDRevamp/Fixes/GameBugs/DetachUnattached.cs) | Taking off a rigid mount that was never put on threw (finished food, mount mods) |
 | [EmptyTankLoad](../src/TLDRevamp/Fixes/GameBugs/EmptyTankLoad.cs) | An emptied container came back full after streaming in or reloading |
 | [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up |
@@ -34,17 +42,24 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [FrozenFlyers](../src/TLDRevamp/Fixes/GameBugs/FrozenFlyers.cs) | Frozen bats did the same |
 | [HandLayersAfterVr](../src/TLDRevamp/Fixes/GameBugs/HandLayersAfterVr.cs) | The VR switch put a held item's switch collider back on a layer the car body hits |
 | [HeldCapCollision](../src/TLDRevamp/Fixes/GameBugs/HeldCapCollision.cs) | A carried item's fuel or oil cap kept its collision with collision toggled off |
-| [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads (hitched trailers blew apart) |
+| [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads, until every saved item around is placed (hitched trailers blew apart, cars were let go before their wheels) |
 | [LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs) | The player fell through ground that was still being made on load |
+| [SpreadContainers](../src/TLDRevamp/Fixes/GameBugs/SpreadContainers.cs) | Items in a basket or glovebox moved out of place at load (placed after the container stopped looking) |
+| [MainDisplayMove](../src/TLDRevamp/Fixes/GameBugs/MainDisplayMove.cs) | Choosing another Main display left the game's screen black and the menus unclickable on the new one |
 | [MissingTrailerSlot](../src/TLDRevamp/Fixes/GameBugs/MissingTrailerSlot.cs) | A trailer saved on a removed mod's hitch was welded to the car |
+| [TerrainGrassOff](../src/TLDRevamp/Fixes/GameBugs/TerrainGrassOff.cs) | The Grass setting off left the grass on grassland terrain (only the first of a tile's two materials was swapped) |
+| [OdometerSave](../src/TLDRevamp/Fixes/GameBugs/OdometerSave.cs) | A car's odometer and trip meter were saved empty and read 0 after every load |
 | [PendingBuildings](../src/TLDRevamp/Fixes/GameBugs/PendingBuildings.cs) | Is a building still to come here (for UnfreezeOnGround) |
 | [PlaceWithParts](../src/TLDRevamp/Fixes/GameBugs/PlaceWithParts.cs) | A car placed from the far store came back without parts stored elsewhere |
 | [PoiItemsStore](../src/TLDRevamp/Fixes/GameBugs/PoiItemsStore.cs) | Items in a building's sockets were destroyed unsaved when the building streamed out |
+| [RabbitHitboxes](../src/TLDRevamp/Fixes/GameBugs/RabbitHitboxes.cs) | A car that hits a running rabbit from behind stops dead on its hitboxes, and the rabbit lives |
 | [Rabbits](../src/TLDRevamp/Fixes/GameBugs/Rabbits.cs) | The beta has rabbits and their spawner, but nothing starts it |
 | [Sandstorms](../src/TLDRevamp/Fixes/GameBugs/Sandstorms.cs) | The beta has sandstorms, but no spawner in the world |
+| [RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs) | What lay still when saved (a barrel on a slope) rolled off at every load: it comes back asleep |
 | [SaveBlankName](../src/TLDRevamp/Fixes/GameBugs/SaveBlankName.cs) | Saving after deleting a save wrote a save with no name |
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
 | [SaveListSideFiles](../src/TLDRevamp/Fixes/GameBugs/SaveListSideFiles.cs) | RevaMP's side files showed up as extra saves |
+| [SeatedLoad](../src/TLDRevamp/Fixes/GameBugs/SeatedLoad.cs) | A save made sitting in a car loaded at times with the player standing (issue #54) |
 | [SharedPhysicMaterials](../src/TLDRevamp/Fixes/GameBugs/SharedPhysicMaterials.cs) | The game ran out of physics materials and crashed |
 | [SliceGuard](../src/TLDRevamp/Fixes/GameBugs/SliceGuard.cs) | A tank explosion stopped halfway when slicing a mesh threw |
 | [SlotOwnerSave](../src/TLDRevamp/Fixes/GameBugs/SlotOwnerSave.cs) | Parts on a slot outside its owner (Bus01's rear wheels) loaded hanging in the air |
@@ -64,7 +79,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | --- | --- |
 | [AiRaycastNoAlloc](../src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs) | AI characters' rays without garbage |
 | [AlignNearestRoad](../src/TLDRevamp/Fixes/Performance/AlignNearestRoad.cs) | A building's nearest road without generating every road around it |
-| [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on a worker thread |
+| [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on worker threads: as many at once as a quarter of the processor's threads (1 to 4; [AsyncTerrainLimits](../src/TLDRevamp/Fixes/Performance/AsyncTerrainLimits.cs)), so on a small processor they don't keep the game's own threads waiting |
 | [AxisLabelCache](../src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs) | Controller calibration labels without formatting every frame |
 | [BakedRoads](../src/TLDRevamp/Fixes/Performance/BakedRoads.cs) | Road pieces drawn from their baked shape, not skinned every frame |
 | [BinocularLensCamera](../src/TLDRevamp/Fixes/Performance/BinocularLensCamera.cs) | Binocular lens cameras off while no lens is visible |
@@ -82,7 +97,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [ItemSpawnSpread](../src/TLDRevamp/Fixes/Performance/ItemSpawnSpread.cs) | A building's items spawned over several frames |
 | [KeyNameCache](../src/TLDRevamp/Fixes/Performance/KeyNameCache.cs) | Key binding names cached |
 | [LookRayNoAlloc](../src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs) | The look ray without garbage |
-| [MirrorThrottle](../src/TLDRevamp/Fixes/Performance/MirrorThrottle.cs) | Car mirrors render less often |
+| [MirrorThrottle](../src/TLDRevamp/Fixes/Performance/MirrorThrottle.cs) | Car mirrors render less often, and without working out the sun's shadows again for each mirror |
 | [ObjGenFast](../src/TLDRevamp/Fixes/Performance/ObjGenFast.cs) | Scenery generation without two randoms per grid cell |
 | [ObjPlaceInPlace](../src/TLDRevamp/Fixes/Performance/ObjPlaceInPlace.cs) | Scenery placement order without new lists every frame |
 | [OutfitDistanceNoAlloc](../src/TLDRevamp/Fixes/Performance/OutfitDistanceNoAlloc.cs) | The player model's shader distance without garbage |
@@ -95,7 +110,9 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [RoadConnectMemo](../src/TLDRevamp/Fixes/Performance/RoadConnectMemo.cs) | Chunk road links kept instead of reconnected every frame |
 | [RoadNearestPrune](../src/TLDRevamp/Fixes/Performance/RoadNearestPrune.cs) | Nearest-road search skips roads that can't be nearer |
 | [RoadPlaceCache](../src/TLDRevamp/Fixes/Performance/RoadPlaceCache.cs) | Road piece placement scan only when something can change |
+| [SaveKeyCache](../src/TLDRevamp/Fixes/Performance/SaveKeyCache.cs) | A new save key without walking the whole world each time (a car spawn in a big world: 26 ms less) |
 | [SleepingWheelSkip](../src/TLDRevamp/Fixes/Performance/SleepingWheelSkip.cs) | Wheel graphics skipped for cars at rest |
+| [SpawnStuffAtLoad](../src/TLDRevamp/Fixes/Performance/SpawnStuffAtLoad.cs) | The start building's contents (the start car) came in the first frame after the player could move: a ~1 s freeze; now made during the load |
 | [SteamMenuDebugText](../src/TLDRevamp/Fixes/Performance/SteamMenuDebugText.cs) | The multiplayer menu's debug line without rebuilding it every frame |
 | [StormWind](../src/TLDRevamp/Fixes/Performance/StormWind.cs) | A sandstorm's wind, same pushes, less work |
 | [StreamReceiveBudget](../src/TLDRevamp/Fixes/Performance/StreamReceiveBudget.cs) | Arriving areas spread over frames instead of one |
@@ -115,7 +132,9 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [DrivingAssists](../src/TLDRevamp/Fixes/Features/DrivingAssists.cs) | Trailer sway reduction, roll correction, traction control (off by default) |
 | [FpsLimitRange](../src/TLDRevamp/Fixes/Features/FpsLimitRange.cs) | The FPS limit slider goes up to 1000 |
 | [FsrNativeAa](../src/TLDRevamp/Fixes/Features/FsrNativeAa.cs) | FSR 3.1 as anti-aliasing at full resolution |
+| [JoinedBodies](../src/TLDRevamp/Fixes/Features/JoinedBodies.cs) | What hangs on a car by a joint (a hitched trailer and what it tows), for SmoothMotion |
 | [RenderOptions](../src/TLDRevamp/Fixes/Features/RenderOptions.cs) | Opt-in visual trade-offs (shadow cascades and others) |
+| [SmoothMotion](../src/TLDRevamp/Fixes/Features/SmoothMotion.cs) | Your body, the car you sit in and what hangs on it (a hitched trailer) drawn between physics steps, not only on them |
 | [StartingFuel](../src/TLDRevamp/Fixes/Features/StartingFuel.cs) | A new world's start house without its fuel barrels, if chosen |
 | [TerrainHorizon](../src/TLDRevamp/Fixes/Features/TerrainHorizon.cs) | Far terrain corrected under roads, road ribbons beyond (issue #37) |
 | [TerrainHorizon.OriginObservation](../src/TLDRevamp/Fixes/Features/TerrainHorizon.OriginObservation.cs) | Its origin-shift detection |

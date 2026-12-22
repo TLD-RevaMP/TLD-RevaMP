@@ -22,7 +22,7 @@ namespace TLDRevamp.Net
     ///   Load Last      Mute / Unmute (in a game), Refresh (otherwise)
     ///   Load button    Join by address / Back to friends; the host's own card: where joiners appear (next to me / at the start)
     [HarmonyPatch]
-    public static class MpScreen
+    public static partial class MpScreen
     {
         public static bool IsOpen => _root != null && _root.activeSelf;
         private static menuhandler _builtFor;
@@ -143,8 +143,9 @@ namespace TLDRevamp.Net
             _root.SetActive(true);
             _page = 0; _addressMode = false; _confirm.SetActive(false); _settingsOpen = false;
             _selAny = false; _selPlayer = -1; _selSteam = 0;
-            _message = Session.EndReason ?? "";
+            _message = Session.PendingError != null ? "" : Session.EndReason ?? "";   // the error panel says it in full
             if (Session.EndCode == Protocol.RejectPassword && Session.LastJoinSteamId != 0) { _selAny = true; _selSteam = Session.LastJoinSteamId; }
+            CloseJoinError();
             Session.EndReason = null; Session.EndCode = 0;
             _input.SetTextWithoutNotify("");
             _friendsAt = -10f; _refreshAt = 0f;
@@ -250,6 +251,7 @@ namespace TLDRevamp.Net
             _down = Btn(t, "ButtonDown", () => { _page++; Refresh(); }, hideIcon: false);
             Label(_kick, "Kick");
             BuildSessionSettings(t);
+            BuildJoinError(t);
             // where the session-settings button is in a game (they never show together)
             _gameLobbyButton = UnityEngine.Object.Instantiate(_settingsButton, t);
             _gameLobbyButton.name = "TLDRevampGameLobbyButton";
@@ -635,7 +637,8 @@ namespace TLDRevamp.Net
             else if (sel2 != null)
             {
                 var h = sel2.Hosts;
-                bool compatible = h != null && h.Protocol == Protocol.Version;   // the Hello compares source identities
+                // the Hello refuses another release even with the same protocol: the list says so before Join (JoinChecks)
+                bool compatible = h != null && JoinChecks.LobbyCompatible(h.Protocol, h.Version, Protocol.Version, Plugin.Version);
                 Card(sel2.Name, h != null ? h.Players + "/" + h.Max : "",
                      h != null ? "Hosting a game" : "Playing, not hosting",
                      h == null ? "" : compatible ? "TLD Revamp " + h.Version : "<color=#B03030>Needs TLD Revamp " + h.Version + "</color>",
@@ -671,6 +674,8 @@ namespace TLDRevamp.Net
             if (_confirm.activeSelf && _askYes == null && !(inGame && Mp.Server != null && Selected() != null && (Selected().Saved != null || (Selected().P != null && !Selected().P.Me)))) _confirm.SetActive(false);   // the player left (or came back) meanwhile
             _msg.gameObject.SetActive(msg.Length > 0);
             if (msg.Length > 0) _msg.text = msg;
+            if (Session.PendingError != null) ShowJoinError(Session.PendingError);
+            RefreshJoinError();
         }
 
         private static readonly Vector3[] _corners = new Vector3[4];
@@ -718,6 +723,7 @@ namespace TLDRevamp.Net
                     else if (e == null) { string password = _input.text.Trim(); if (password.Length == 0) password = SessionSettingsDefaults.Password; Mp.Host(27070, password); _selAny = false; }
                 }
             }
+            catch (JoinErrorException je) { Plugin.Log.LogWarning("MpScreen: join can't start: " + je.Error.Code); Session.Failed(je.Error); }
             catch (Exception ex) { Plugin.Log.LogError("MpScreen: " + ex); _message = ex.Message; }
             _input.SetTextWithoutNotify("");
             Refresh();

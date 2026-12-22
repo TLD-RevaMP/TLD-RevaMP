@@ -1,4 +1,5 @@
 using System;
+using System.Globalization;
 using System.Text;
 using UnityEngine;
 using static TLDRevamp.Cinematic.CinematicCamera;
@@ -89,6 +90,43 @@ namespace TLDRevamp.Cinematic
         ///
         /// The name is made of the camera's own state, never of anything the player typed: a screenshot's file
         /// name ends up in a folder listing, and a name typed by a player would carry whatever they typed.
+        /// The game's cameras and the rig's, side by side: what each carries (its behaviours, the post-processing
+        /// layer among them) and how it renders (HDR, MSAA, path, depth texture). Read-only.
+        public static string Cameras()
+        {
+            var sb = new System.Text.StringBuilder("{\"game\":[");
+            var player = mainscript.s != null ? mainscript.s.player : null;
+            var game = player == null ? new UnityEngine.Camera[0] : new[] { player.Cam, player.mainCam, player.farCamera, player.skyCamera };
+            var names = new[] { "Cam", "mainCam", "farCamera", "skyCamera" };
+            for (int i = 0; i < game.Length; i++) { if (i > 0) sb.Append(','); Describe(sb, names[i], game[i]); }
+            sb.Append("],\"rig\":[");
+            var rig = CinematicCamera.RigCameras;
+            var rigNames = new[] { "rig", "rigFar", "rigSky" };
+            for (int i = 0; i < rig.Length; i++) { if (i > 0) sb.Append(','); Describe(sb, rigNames[i], rig[i]); }
+            sb.Append("],\"fog\":").Append(UnityEngine.RenderSettings.fog ? "true" : "false").Append('}');
+            return sb.ToString();
+        }
+
+        private static void Describe(System.Text.StringBuilder sb, string label, UnityEngine.Camera c)
+        {
+            sb.Append("{\"as\":").Append(Json.Str(label));
+            if (c == null) { sb.Append(",\"missing\":true}"); return; }
+            sb.Append(",\"name\":").Append(Json.Str(c.name)).Append(",\"on\":").Append(c.isActiveAndEnabled ? "true" : "false")
+              .Append(",\"depth\":").Append(c.depth.ToString(CultureInfo.InvariantCulture)).Append(",\"mask\":").Append(c.cullingMask)
+              .Append(",\"clear\":").Append(Json.Str(c.clearFlags.ToString())).Append(",\"hdr\":").Append(c.allowHDR ? "true" : "false")
+              .Append(",\"msaa\":").Append(c.allowMSAA ? "true" : "false").Append(",\"path\":").Append(Json.Str(c.actualRenderingPath.ToString()))
+              .Append(",\"depthTex\":").Append(Json.Str(c.depthTextureMode.ToString())).Append(",\"occlusion\":").Append(c.useOcclusionCulling ? "true" : "false")
+              .Append(",\"far\":").Append(c.farClipPlane.ToString(CultureInfo.InvariantCulture)).Append(",\"parts\":[");
+            bool first = true;
+            foreach (var b in c.GetComponents<UnityEngine.Behaviour>())
+            {
+                if (b == null || b is UnityEngine.Camera) continue;
+                if (!first) sb.Append(','); first = false;
+                sb.Append(Json.Str(b.GetType().FullName + (b.enabled ? "" : " (off)")));
+            }
+            sb.Append("]}");
+        }
+
         public static string Screenshot()
         {
             try

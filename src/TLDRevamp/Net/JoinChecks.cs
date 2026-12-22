@@ -56,23 +56,17 @@ namespace TLDRevamp.Net
             return null;
         }
 
+        /// Can this game join a host the friends list shows? The same protocol and the same release (the Hello refuses any
+        /// other release even with an unchanged protocol). A host that sent no version (an old one) is judged by protocol.
+        public static bool LobbyCompatible(int hostProtocol, string hostVersion, int myProtocol, string myVersion) =>
+            hostProtocol == myProtocol && (string.IsNullOrEmpty(hostVersion) || BaseVersionOf(hostVersion) == BaseVersionOf(myVersion));
+
         /// The release a version label belongs to: "0.69.2-dev.abcdef0" and "0.69.2" are both 0.69.2.
         internal static string BaseVersionOf(string version)
         {
             if (version == null) return "";
             int cut = version.IndexOfAny(new[] { '-', '+' });
             return cut < 0 ? version : version.Substring(0, cut);
-        }
-
-        /// What a joiner reads when Steam drops the connection. Never reached: the host's game never heard of this join
-        /// (a friend stuck on "Connecting" until Steam gave up, 2026-10-26: the host's log had nothing). Steam's own end
-        /// reason rides along, so a report says whether it was a timeout, no route or the other side closing.
-        public static string LostReason(bool unreached, string steamEnd)
-        {
-            string why = string.IsNullOrEmpty(steamEnd) ? "" : " (Steam: " + steamEnd + ")";
-            return unreached
-                ? "Couldn't reach the host" + why + ". Check that they are still hosting and that both of you are online in Steam, then try again."
-                : "Lost connection to the host" + why + ".";
         }
     }
 }

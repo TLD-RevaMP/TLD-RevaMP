@@ -48,7 +48,7 @@ static class RidingTest
         PlayerLook.ApplyRiding(mp, shown, frame);
         Check(Near(mp.anim.Pelvis.position, frame.TransformPoint(shown.Body + shown.V[5])), "same local sample follows vehicle on a frame without a packet");
         Check(!mp.anim.gotUpd, "arrival-time game interpolation cannot overwrite sampled targets");
-        Wire(); Clock(); Timeline(); Jumps(); HandItemPoseTest.Run(Check); PoseDelayTest.Run(Check);
+        Wire(); Clock(); Timeline(); Jumps(); HandItemPoseTest.Run(Check); PoseDelayTest.Run(Check); OwnerSampleTest.Run(Check);
         Console.WriteLine("ALL PASS (" + checks + " riding checks)");
     }
     static void Wire()
@@ -230,11 +230,13 @@ namespace UnityEngine
 {
     public static class Time { public static double realtimeSinceStartupAsDouble = 123, unscaledTimeAsDouble = 12, timeAsDouble = 12, fixedTimeAsDouble = 12; public static float fixedDeltaTime = .02f; }
     public enum RigidbodyInterpolation { None, Interpolate }
-    public class Rigidbody { public RigidbodyInterpolation interpolation; }
+    public class Rigidbody { public RigidbodyInterpolation interpolation; public Vector3 position; public Quaternion rotation = Quaternion.identity; public bool isKinematic; }
     public struct Color { public float r, g, b, a; public Color(float r, float g, float b, float a) { this.r = r; this.g = g; this.b = b; this.a = a; } }
     public class Transform
     {
         public Vector3 position; public Quaternion rotation = Quaternion.identity;
+        public Rigidbody body; public Vector3 lossyScale = new Vector3(1, 1, 1);
+        public T GetComponent<T>() where T : class => body as T;
         public Vector3 eulerAngles => rotation.eulerAngles;
         public Vector3 localEulerAngles => eulerAngles;
         public Quaternion localRotation;

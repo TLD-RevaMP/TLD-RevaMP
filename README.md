@@ -123,13 +123,29 @@ This is heavily work in progress however is available to use for content creatio
 RevaMP has many mods that can be downloaded and installed separately, these mods can be installed in the mods menu.
 They only take effect after a restart of the game.
 
-When joining with missing or different mods, a screen lists what you need and what to remove. Install individual
-mods or **Install all** from the catalog, then restart the game and join again.
+### Joining a friend who uses mods
+
+Everyone in a game needs the same mods. When yours differ from the host's, the join stops and one card explains it:
+
+- **Official RevaMP** mods come from RevaMP's checked mod list. **Third party** mods come from a site your friend
+  chose, shown by name: that is someone else's code running on your PC, so download those only if you trust them.
+- **Download & quit** fetches them. Every file must match your friend's exactly, or nothing is installed.
+- Start the game again: it runs your friend's mods for that one start and joins them by itself (the main menu says
+  so in its lower left). The start after that, your own mods are back, untouched. Your own saves are never played
+  with someone else's mods unless you choose to.
+- A mod your friend installed by hand can't be downloaded: the card names the file, its folder and a short
+  fingerprint. Ask your friend for the file, put it in that folder and join again. **Copy list** copies the details.
+- If Steam is still starting when the game rejoins, it waits up to a minute; if the join can't start, join your
+  friend from Multiplayer in that same start (restarting brings your own mods back).
+
+When you host, Settings → Revamp → **Mod mirror** can point at your own list of mods for mods RevaMP's list doesn't have.
 
 ## Other things you may want
 
 - **RevaMP's own settings**: **Settings → Revamp**, a tab in the game's own settings menu. Everything is explained
   where you change it, and there is a **Reset** button.
+- **After the Godot release**: how to keep the Unity game RevaMP runs on, and what RevaMP will and won't support:
+  [docs/KEEP-UNITY.md](docs/KEEP-UNITY.md).
 - **For developers**: how it works, the debug tools and how to build it: [docs/DEVELOPERS.md](docs/DEVELOPERS.md).
 - **Modding**: the multiplayer API other mods are built on: [docs/MODDING-MULTIPLAYER.md](docs/MODDING-MULTIPLAYER.md).
 - **Contributing**: how to help: [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md).

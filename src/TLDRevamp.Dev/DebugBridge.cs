@@ -104,8 +104,11 @@ namespace TLDRevamp
                     if (LooksLikeHttp(line)) { SafeLog("bridge: refused an HTTP request"); return; }
                     if (line.Trim() == "alive")
                     {
-                        // Answered off the main thread: tells us whether Update is ticking at all
-                        writer.WriteLine("{\"bridge\":true,\"updates\":" + Runner.Updates + "}");
+                        // Answered off the main thread: tells us whether Update is ticking at all, and when the main thread
+                        // last took commands (a world running while no command is answered: tools/bridgerestart.py)
+                        long last = BridgeTiming.LastPumpAt;
+                        long agoMs = last == 0 ? -1 : (System.Diagnostics.Stopwatch.GetTimestamp() - last) * 1000 / System.Diagnostics.Stopwatch.Frequency;
+                        writer.WriteLine("{\"bridge\":true,\"updates\":" + Runner.Updates + ",\"pumpAgoMs\":" + agoMs + ",\"standInPumps\":" + BridgeTiming.StandInPumps + "}");
                         continue;
                     }
                     var job = new Job { Cmd = line.Trim() };
@@ -124,6 +127,7 @@ namespace TLDRevamp
         public void PumpMainThread()
         {
             long t0 = System.Diagnostics.Stopwatch.GetTimestamp();
+            BridgeTiming.LastPumpAt = t0;
             PumpJobs();
             double ms = (System.Diagnostics.Stopwatch.GetTimestamp() - t0) * 1000.0 / System.Diagnostics.Stopwatch.Frequency;
             BridgeTiming.LastPumpMs = ms;
@@ -201,7 +205,7 @@ namespace TLDRevamp
         // The read-only commands: they change nothing, so a session that denies developer access still allows
         // them (a joiner must be able to ask what the policy is, and the tests read the state through them).
         private static readonly System.Collections.Generic.HashSet<string> _readCmds = new System.Collections.Generic.HashSet<string> { "get", "gpos", "ground", "tpalanding", "errors", "ping", "status", "roadpoint", "seatraw", "items", "telemetry", "genbacklog", "devaccess", "vr", "terrainhorizon", "terrainhorizonstats",
-                                                                                "ragdolls", "worldcheck" };
+                                                                                "ragdolls", "worldcheck", "motionprobe" };
         private static readonly System.Collections.Generic.HashSet<string> _readMp = new System.Collections.Generic.HashSet<string> { "entities", "status", "copyjoints", "players", "breakables", "carparts", "physical", "sitestate", "farrec", "caps", "ownerlog",
                                                                                 "attachedparts", "carslots", "pcs", "wheelpose", "physlocks", "ipdump", "attach", "anomalies", "recsize", "mods", "saverecords", "usables", "poiu", "poius",
                                                                                 // the death test's reads: these are `mp` commands (they sat in the top-level list, so a joiner was refused them)
@@ -211,6 +215,45 @@ namespace TLDRevamp
                                                                                 "session" };
         /// `findgo <name part> [radius m]`: root objects whose name contains the text (any case) within the radius of the
         /// player (default 50 m): where, held by physics or frozen, colliders on, save id, and their components.
+        /// `objcount <Type> [name part]`: how many loaded objects of that type there are (Resources.FindObjectsOfTypeAll,
+        /// so inactive ones and assets such as materials count), how many of them have the name part, and for
+        /// components the first 20 of those with their global position, whether they are active and their path.
+        /// A name part starting with ^ matches a parent's name instead (`objcount UnityEngine.Light ^villanyoszlop`:
+        /// the lights under the street lamp poles, lit or not).
+        private static string ObjCount(string arg)
+        {
+            var a = (arg ?? "").Trim().Split(new[] { ' ' }, 2);
+            var type = Reflect.FindType(a[0]);
+            if (type == null || !typeof(UnityEngine.Object).IsAssignableFrom(type)) return "{\"error\":\"objcount <UnityEngine.Object type> [name part]\"}";
+            string part = a.Length > 1 ? a[1].Trim().ToLowerInvariant() : "";
+            bool byParent = part.StartsWith("^");
+            if (byParent) part = part.Substring(1);
+            var all = Resources.FindObjectsOfTypeAll(type);
+            int named = 0;
+            var rows = new System.Collections.Generic.List<string>();
+            foreach (var o in all)
+            {
+                if (o == null) continue;
+                if (byParent)
+                {
+                    bool under = false;
+                    if (o is Component pc) for (var t = pc.transform.parent; t != null && !under; t = t.parent) under = t.name.ToLowerInvariant().Contains(part);
+                    if (!under) continue;
+                }
+                else if (part.Length > 0 && !o.name.ToLowerInvariant().Contains(part)) continue;
+                named++;
+                if (rows.Count >= 20 || !(o is Component c) || !c.gameObject.scene.IsValid()) continue;
+                string path = c.name;
+                for (var t = c.transform.parent; t != null && path.Length < 160; t = t.parent) path = t.name + "/" + path;
+                var u = c.transform.position;
+                var g = mainscript.GlobalFromUnityPos(u);
+                rows.Add("{\"name\":" + Json.Str(o.name) + ",\"active\":" + (c.gameObject.activeInHierarchy ? "true" : "false") +
+                         ",\"pos\":[" + Json.Num((float)g.x) + "," + Json.Num((float)g.y) + "," + Json.Num((float)g.z) + "]" +
+                         ",\"unity\":[" + Json.Num(u.x) + "," + Json.Num(u.y) + "," + Json.Num(u.z) + "],\"path\":" + Json.Str(path) + "}");
+            }
+            return "{\"type\":" + Json.Str(type.FullName) + ",\"all\":" + all.Length + ",\"named\":" + named + ",\"first\":[" + string.Join(",", rows.ToArray()) + "]}";
+        }
+
         private static string FindGo(string arg)
         {
             var a = (arg ?? "").Trim().Split(' ');
@@ -371,6 +414,7 @@ namespace TLDRevamp
                 case "openxr": return TLDRevamp.Fixes.OpenXrBridgeTools.Command(arg);
                 // The detailed terrain ring (issue #37): how far it reaches, its tiles, what it raised.
                 case "detailedterrain": return TLDRevamp.Fixes.DetailedTerrain.Stats();
+                case "runnerpause": return DevRunner.PauseRunner(float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));   // test: the Runner off for N s (tools/bridgerestart.py)
                 case "ping": return "{\"ok\":true,\"version\":\"" + Plugin.Version + "\",\"build\":\"" + Plugin.BuildHash + "\",\"commit\":\"" + Plugin.BuildCommit + "\",\"dirty\":" + (Plugin.BuildDirty ? "true" : "false") + ",\"game\":\"" + Plugin.GameBuild + "\",\"port\":" + _boundPort + ",\"dataPath\":" + Json.Str(Application.dataPath) + ",\"patchFailures\":" + Plugin.PatchFailures + ",\"failedPatches\":" + Json.Str(string.Join(",", Plugin.FailedPatches)) + ",\"gameLookups\":" + GameLookups.Json() + "}";
                 case "stats": return p.Telemetry.FrameStatsJson();
                 case "scene": return p.Telemetry.SceneStatsJson();
@@ -382,6 +426,8 @@ namespace TLDRevamp
                 case "scenecount": return SceneCounts.Scan(SessionLog.St);
                 // Objects in the scene by part of their name, near the player: what a mod made and whether it lives (issue 44)
                 case "findgo": return FindGo(arg);
+                // Every loaded object of a type (assets too: materials, meshes), by part of its name: a mod's leaked copies
+                case "objcount": return ObjCount(arg);
                 case "mark": return Net.TelemetryMarks.Local(arg);
                 case "markpanel": return TLDRevamp.MarkPanelTools.Bridge(arg);
                 case "markrename": return TLDRevamp.MarkPanelTools.Bridge(arg, true);
@@ -469,8 +515,10 @@ namespace TLDRevamp
                     switch (ma[0])
                     {
                         case "host": return Net.Mp.Host(ma.Length > 1 ? ushort.Parse(ma[1]) : (ushort)27070, ma.Length > 2 ? ma[2] : "");
-                        case "join": return Net.Mp.Join(ma[1], ma.Length > 2 ? ma[2] : "");
-                        case "joinid": return Net.Mp.JoinFriend(ulong.Parse(ma[1]), ma.Length > 2 ? ma[2] : "");
+                        // a join that can't start goes to the error screen as from its Join button (Steam offline, a bad address)
+                        case "join": try { return Net.Mp.Join(ma[1], ma.Length > 2 ? ma[2] : ""); } catch (Net.JoinErrorException je) { Net.Session.Failed(je.Error); return "{\"joinError\":" + Json.Str(je.Error.Code) + "}"; }
+                        case "joinid": try { return Net.Mp.JoinFriend(ulong.Parse(ma[1]), ma.Length > 2 ? ma[2] : ""); } catch (Net.JoinErrorException je) { Net.Session.Failed(je.Error); return "{\"joinError\":" + Json.Str(je.Error.Code) + "}"; }
+                        case "error": return TLDRevamp.Net.JoinErrorTools.Run(ma);
                         case "session": return Net.Session.Status();
                         case "hands": return Net.RemotePlayers.HandsJson();
                         case "loading":
@@ -699,6 +747,151 @@ namespace TLDRevamp
                         default: if (TryRegistered("net " + na[0], arg, out var contributed)) return contributed; return "{\"error\":\"net pair <count> <size> [loopback] | status | stats | meter [reset|show|hide|panel] | items [show|hide|labels] | log [n] | stop\"}";
                     }
                 }
+                case "grass": {
+                    // the game's Grass setting and what it reaches: `grass` reports, `grass on|off` flips the Graphics tab's
+                    // Grass toggle and saves the settings, as a player does
+                    var st = settingsscript.s;
+                    if (st == null) return "{\"error\":\"no settings\"}";
+                    var ga = arg.Trim();
+                    if (ga == "on" || ga == "off") { st.tabGraphics.toggles[8].toggle.isOn = ga == "on"; st.SaveSettings(); }
+                    var gnames = new System.Collections.Generic.Dictionary<string, int>();
+                    int tiles = 0, grassTiles = 0, gos = 0, gosOn = 0, mats = 0, matsOn = 0, named = 0, namedOn = 0;
+                    foreach (var tile in UnityEngine.Object.FindObjectsOfType<newTerrainTileScript>())
+                    {
+                        tiles++;
+                        var mr = tile.mr;
+                        if (mr != null && tile.grassMaterial != null && System.Array.IndexOf(mr.sharedMaterials, tile.grassMaterial) >= 0) grassTiles++;
+                    }
+                    var ms = mainscript.s;
+                    if (ms != null && ms.Grasss != null) foreach (var g in ms.Grasss) if (g != null) { gos++; if (g.activeInHierarchy) gosOn++; }
+                    if (ms != null && ms.GrassMaterialRemoveList != null)
+                        foreach (var gm in ms.GrassMaterialRemoveList)
+                            if (gm != null && gm.R != null) { mats++; if (ms.MsGrassOn != null && ms.MsGrassOn.Length > 0 && System.Array.IndexOf(gm.R.sharedMaterials, ms.MsGrassOn[ms.MsGrassOn.Length - 1]) >= 0) matsOn++; }
+                    foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                        if (r.name.IndexOf("grass", System.StringComparison.OrdinalIgnoreCase) >= 0 || (r.sharedMaterial != null && r.sharedMaterial.name.IndexOf("grass", System.StringComparison.OrdinalIgnoreCase) >= 0))
+                        {
+                            named++; if (r.enabled && r.gameObject.activeInHierarchy) namedOn++;
+                            var key = r.name + " [" + (r.sharedMaterial != null ? r.sharedMaterial.name : "") + "|" + (r.transform.parent != null ? r.transform.parent.name : "") + "]";
+                            gnames[key] = gnames.TryGetValue(key, out var gn) ? gn + 1 : 1;
+                        }
+                    // every material set that has a grass material anywhere in it (once each): submeshes, material:shader
+                    var gsets = new System.Collections.Generic.Dictionary<string, int>();
+                    foreach (var r in UnityEngine.Object.FindObjectsOfType<Renderer>())
+                    {
+                        var sm = r.sharedMaterials; bool any = false;
+                        foreach (var m in sm) if (m != null && m.name.IndexOf("grass", System.StringComparison.OrdinalIgnoreCase) >= 0) any = true;
+                        if (!any || !r.enabled || !r.gameObject.activeInHierarchy) continue;
+                        var mf = r.GetComponent<MeshFilter>(); var smr0 = r as SkinnedMeshRenderer;
+                        var mesh = mf != null ? mf.sharedMesh : smr0 != null ? smr0.sharedMesh : null;
+                        var key = r.GetType().Name + " sub" + (mesh != null ? mesh.subMeshCount : -1) + " layer" + r.gameObject.layer + ": " +
+                                  string.Join(", ", sm.Select(m => m == null ? "null" : m.name + ":" + (m.shader != null ? m.shader.name : "")));
+                        gsets[key] = gsets.TryGetValue(key, out var gc) ? gc + 1 : 1;
+                    }
+                    // each terrain layer: its own material or none, a grass material, and its tiles drawn with grass alone
+                    var gens = new System.Collections.Generic.List<string>();
+                    var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+                    if (map != null && map.terrainGen != null)
+                        foreach (var tg in map.terrainGen)
+                        {
+                            if (tg == null) continue;
+                            int tt = 0, onlyGrass = 0, withGrass = 0;
+                            if (tg.terrains != null)
+                                foreach (var tkv in tg.terrains)
+                                {
+                                    var tl = tkv.Value; if (tl == null || tl.mr == null) continue; tt++;
+                                    var sm = tl.mr.sharedMaterials;
+                                    if (tl.grassMaterial != null && System.Array.IndexOf(sm, tl.grassMaterial) >= 0) { withGrass++; if (sm.Length == 1) onlyGrass++; }
+                                }
+                            gens.Add("{\"name\":" + Json.Str(tg.terrainName) + ",\"material\":" + Json.Str(tg.material != null ? tg.material.name : "") +
+                                     ",\"grassMaterial\":" + Json.Str(tg.useGrassMaterial && tg.grassMaterial != null ? tg.grassMaterial.name : "") +
+                                     ",\"tiles\":" + tt + ",\"withGrass\":" + withGrass + ",\"grassOnly\":" + onlyGrass + "}");
+                        }
+                    bool cam = ms != null && ms.grassCam != null && ms.grassCam.gameObject.activeInHierarchy;
+                    return "{\"setting\":" + (st.S.BGrass ? "true" : "false") + ",\"tiles\":" + tiles + ",\"grassTiles\":" + grassTiles +
+                           ",\"grassObjects\":" + gos + ",\"grassObjectsOn\":" + gosOn + ",\"grassMats\":" + mats + ",\"grassMatsOn\":" + matsOn +
+                           ",\"grassNamedRenderers\":" + named + ",\"grassNamedOn\":" + namedOn + ",\"grassCam\":" + (cam ? "true" : "false") + ",\"layers\":[" + string.Join(",", gens) + "],\"sets\":[" + string.Join(",", gsets.OrderByDescending(kv => kv.Value).Take(12).Select(kv => Json.Str(kv.Value + "x " + kv.Key))) + "],\"names\":[" + string.Join(",", gnames.OrderByDescending(kv => kv.Value).Take(15).Select(kv => Json.Str(kv.Value + "x " + kv.Key))) + "]}";
+                }
+                case "grassfind": {
+                    // the nearest place (200 m rings, out to 30 km) whose biome is pure grass there and 150 m around, where
+                    // the terrain draws the grass material: its Unity position on the ground, for `teleport`
+                    var gmap = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+                    var gpl = mainscript.s != null ? mainscript.s.player : null;
+                    if (gmap == null || gmap.terrainGen == null || gmap.terrainGen.Count == 0 || gpl == null) return "{\"error\":\"not in game\"}";
+                    var gset = gmap.terrainGen[0].setting;
+                    var g0 = mainscript.GlobalFromUnityPos(gpl.transform.position);
+                    System.Func<double, double, bool> green = (x, z) => { var c = gset.Biome(new Vector3d(x, 0, z)); return c.r == 0f && c.g == 1f && c.b == 0f && c.a == 1f; };
+                    for (int ring = 1; ring <= 150; ring++)
+                    {
+                        int steps = 8 * ring;
+                        for (int k = 0; k < steps; k++)
+                        {
+                            double ang = 2 * Math.PI * k / steps, fx = g0.x + ring * 200.0 * Math.Cos(ang), fz = g0.z + ring * 200.0 * Math.Sin(ang);
+                            if (!green(fx, fz) || !green(fx + 150, fz) || !green(fx - 150, fz) || !green(fx, fz + 150) || !green(fx, fz - 150)) continue;
+                            var fy = gset.Height(new Vector3d(fx, 0, fz));
+                            var u = mainscript.UnityPosFromGlobal(new Vector3d(fx, fy, fz));
+                            return "{\"distance\":" + (ring * 200) + ",\"unity\":[" + u.x.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "," +
+                                   (u.y + 2f).ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "," + u.z.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) + "]}";
+                        }
+                    }
+                    return "{\"error\":\"no pure grass within 30 km\"}";
+                }
+                case "gfxtoggles": {
+                    // the Graphics tab's toggles as a player sees them: index (what settingsscript reads), the label next to
+                    // it, on/off, clickable, and which other toggles it greys out (childToggles)
+                    var st2 = settingsscript.s;
+                    if (st2 == null || st2.tabGraphics == null || st2.tabGraphics.toggles == null) return "{\"error\":\"no graphics tab\"}";
+                    var tg = st2.tabGraphics.toggles; var rows = new System.Collections.Generic.List<string>();
+                    for (int i = 0; i < tg.Length; i++)
+                    {
+                        var t = tg[i]; if (t == null) { rows.Add("{\"i\":" + i + ",\"missing\":true}"); continue; }
+                        var root = t.transform.parent != null ? t.transform.parent : t.transform;
+                        var texts = new System.Collections.Generic.List<string>();
+                        foreach (var c in root.GetComponentsInChildren<UnityEngine.UI.Text>(true))
+                            if (c != null && !string.IsNullOrEmpty(c.text) && texts.Count < 4 && !texts.Contains(c.text)) texts.Add(c.text);
+                        foreach (var c in root.GetComponentsInChildren<TMPro.TMP_Text>(true))
+                            if (c != null && !string.IsNullOrEmpty(c.text) && texts.Count < 4 && !texts.Contains(c.text)) texts.Add(c.text);
+                        var kids = new System.Collections.Generic.List<int>();
+                        if (t.childToggles != null) foreach (var k in t.childToggles) kids.Add(System.Array.IndexOf(tg, k));
+                        rows.Add("{\"i\":" + i + ",\"go\":" + Json.Str(t.name) + ",\"parent\":" + Json.Str(root.name) + ",\"label\":" + Json.Str(string.Join(" | ", texts)) +
+                                 ",\"on\":" + (t.toggle != null && t.toggle.isOn ? "true" : "false") + ",\"clickable\":" + (t.toggle != null && t.toggle.interactable && t.toggle.IsActive() ? "true" : "false") +
+                                 ",\"children\":[" + string.Join(",", kids) + "]}");
+                    }
+                    return "{\"bgrass\":" + (st2.S.BGrass ? "true" : "false") + ",\"toggles\":[" + string.Join(",", rows) + "]}";
+                }
+                case "odometer": {
+                    // the nearest car's counters (odometer "kilometerszamlalo", trip "napiszamlalo"): `odometer` lists them,
+                    // `odometer set <km>` sets the odometer (Fixes.OdometerSave: the game saved them empty)
+                    // the nearest car that has a counter (a bike has none)
+                    tosaveitemscript oc = null; float obd = float.MaxValue;
+                    var opp = mainscript.s != null && mainscript.s.player != null ? mainscript.s.player.transform.position : Vector3.zero;
+                    if (savedatascript.s != null)
+                        foreach (var it in savedatascript.s.items.Values)
+                        {
+                            if (it == null || it.car == null || it.transform.parent != null) continue;
+                            bool has = false;
+                            foreach (var m in it.GetComponentsInChildren<meterscript>(true)) if (m.szamlapok != null && m.szamlapok.Count > 0) { has = true; break; }
+                            float od = (it.transform.position - opp).sqrMagnitude;
+                            if (has && od < obd) { obd = od; oc = it; }
+                        }
+                    if (oc == null) return "{\"error\":\"no car with an odometer\"}";
+                    var oa = arg.Trim().Split(' ');
+                    bool oset = oa.Length > 1 && oa[0] == "set";
+                    float okm = oset ? float.Parse(oa[1], System.Globalization.CultureInfo.InvariantCulture) : 0f;
+                    var orows = new System.Collections.Generic.List<string>();
+                    foreach (var m in oc.GetComponentsInChildren<meterscript>(true))
+                    {
+                        var ow = m.GetComponentInParent<tosaveitemscript>();
+                        orows.Add("{\"meterOn\":" + Json.Str(ow != null ? ow.name : "") + ",\"ownerId\":" + (ow != null ? ow.idInSave : 0) + ",\"ownersMeter\":" + (ow != null && ow.meter == m ? "true" : "false") + "}");
+                        if (m.szamlapok == null) continue;
+                        foreach (var c in m.szamlapok)
+                        {
+                            if (c == null) continue;
+                            if (oset && c.tipus == "kilometerszamlalo") { c.value = okm; if (c.forgo != null) c.forgo.Upd(c.value); }
+                            orows.Add("{\"tipus\":" + Json.Str(c.tipus) + ",\"value\":" + c.value.ToString("F3", System.Globalization.CultureInfo.InvariantCulture) + "}");
+                        }
+                    }
+                    return "{\"car\":" + Json.Str(oc.name) + ",\"id\":" + oc.idInSave + ",\"counters\":[" + string.Join(",", orows) + "]}";
+                }
                 case "handbrake": {
                     var pl = mainscript.s != null ? mainscript.s.player : null;
                     var car = pl != null ? pl.Car : null;
@@ -711,6 +904,8 @@ namespace TLDRevamp
                 case "handlayers": return TLDRevamp.Fixes.HandLayersAfterVr.Json();
                 case "seatwhy": { var sw2 = arg.Split(' '); return Net.EntitySeats.SeatWhy(uint.Parse(sw2[0]), int.Parse(sw2[1])); }
                 case "leasetable": return TLDRevamp.Net.EntityWorldLeases.LeaseTable();
+                case "motionprobe": return MotionProbe.Command(arg);
+                case "motiongrab": return MotionProbe.Grab(arg);
                 case "picknearest": return TLDRevamp.Net.EntityLifecycleTools.PickupNearest(arg.Length > 0 ? float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture) : 3f);
                 case "pickupcar": return TLDRevamp.Net.EntityLifecycleTools.PickupCar(uint.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
                 case "deleteshare": return Net.Entities.DeleteShared(uint.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
@@ -843,6 +1038,10 @@ namespace TLDRevamp
                 case "poistore": return TLDRevamp.Fixes.PoiItemsStore.Stats;
                 case "unfreezeground": return TLDRevamp.Fixes.UnfreezeOnGround.Stats;
                 case "loadfreeze": return TLDRevamp.Fixes.LoadFreeze.Stats;
+                case "spreadcontainers": return TLDRevamp.Fixes.SpreadContainers.Stats;
+                case "faritemlookup": return TLDRevamp.Fixes.FarItemLookup.Stats;
+                case "restasleep": return TLDRevamp.Fixes.RestAsleep.Stats;
+                case "seatedload": return TLDRevamp.Fixes.SeatedLoad.Stats;
                 case "fallrescue": return arg == "test" ? TLDRevamp.Fixes.FallRescueTools.Test() : TLDRevamp.Fixes.FallRescueTools.Stats;
                 case "stillfrozen": return TLDRevamp.Fixes.LoadFreezeTools.StillFrozen(string.IsNullOrEmpty(arg) ? 150f : float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
                 case "terrainkeep": return TLDRevamp.Fixes.TerrainRestartKeep.Stats();

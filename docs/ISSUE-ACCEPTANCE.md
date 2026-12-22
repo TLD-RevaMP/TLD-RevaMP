@@ -446,7 +446,7 @@ offline test passes. It is the closest to done.
    "Development Build" watermark) is drawn in the bottom-right corner of the game view.
 2. The mark is drawn **independently of the performance overlay**: hiding the overlay (Page Up) does
    not hide the mark, and showing the overlay does not duplicate it.
-3. The mark is on by default and can be turned off under `Settings → Revamp → Branding`, and the
+3. The mark is on by default and can be turned off under `Settings → Revamp → Filmmaking` (Branding before 2026-12-07), and the
    choice survives a restart.
 4. The mark is legible but unobtrusive, and it does not scale with the UI so it stays in the corner
    at every resolution.

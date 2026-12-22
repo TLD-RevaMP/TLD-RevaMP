@@ -15,9 +15,13 @@ namespace TLDRevamp.Fixes
     /// After a world loads (solo or to host; a player joining has Net.JoinLoading):
     ///  - nothing is let go: the streamer's unfreeze waits (UnfreezeOnGround checks Holding), and every other moving
     ///    body (trailer grips, doors, anything) is frozen until the release;
-    ///  - the release comes once the streamer has placed what is around (two passes), the player has ground under the
-    ///    feet, and every car and trailer within the unfreeze distance has ground under it (UnfreezeOnGround.OnGround),
-    ///    at least MinS after the world's first frame, at most MaxS;
+    ///  - the release comes once the streamer has placed what is around (two passes, and every placement its passes
+    ///    queued done: FarItemLookup.Spread places a few items a frame, and on Volkan's 12-18 world the hold ended at
+    ///    2.5-5 s while items kept coming until 13 s - a car let go before its wheels, a basket before its contents),
+    ///    the player has ground under the feet, and every car and trailer within the unfreeze distance has ground under
+    ///    it (UnfreezeOnGround.OnGround), at least MinS after the world's first frame, at most MaxS;
+    ///  - just before it, every physics-lock container looks for what lies in it (SpreadContainers), as the game's own
+    ///    three frames after placing it do: what is in a basket is stored, not let go loose;
     ///  - everything is let go in the same frame (the streamer's pass run there; hitched pairs go together), then for
     ///    SettleS every body's speed is held to SettleMs and overlaps are pushed apart at SettleDepen: whatever was saved
     ///    a little inside something, or with a joint a little apart, eases out instead of being thrown.
@@ -32,6 +36,9 @@ namespace TLDRevamp.Fixes
         /// ground: its ray starts under the terrain's one-sided collider) — the whole world stayed frozen for MaxS at every
         /// load of such a save. One with something far under it (a floor still loading) is waited for until MaxS.
         public static float NothingUnderS = 5f;
+        /// A/B: false = before (the hold didn't wait for the spread placing queue, and containers didn't look again).
+        public static bool WaitForPlacing = true;
+        public static long ContainersLooked;
         public static long Loads, Releases, TimedOut, Frozen, Clamped;
         public static float ClampedTop;
         public static string Last = "", Waiting = "";
@@ -44,6 +51,10 @@ namespace TLDRevamp.Fixes
 
         /// A world is loading here and nothing may be let go yet.
         internal static bool Holding => _holding;
+        /// When the last load's hold ended (realtime; -1: none since the world was made).
+        internal static float ReleasedAt = -1f;
+        /// The hold, or less than `seconds` after it ended: what is let go now comes from the save just loaded.
+        internal static bool InLoad(float seconds) => _holding || (ReleasedAt >= 0f && Time.realtimeSinceStartup - ReleasedAt < seconds);
 
         [HarmonyPostfix]
         private static void Postfix(fpscontroller __instance)
@@ -51,7 +62,7 @@ namespace TLDRevamp.Fixes
             var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
             if (map != _map)
             {
-                _map = map; _frozen.Clear(); EndSettle();
+                _map = map; _frozen.Clear(); EndSettle(); ReleasedAt = -1f;
                 _first = -1; _passes = 0; _checkAt = 0; Waiting = "";
                 _holding = map != null && Enabled && Net.Mp.Client == null;
                 if (_holding) Loads++;
@@ -100,6 +111,13 @@ namespace TLDRevamp.Fixes
         private static bool Ready(fpscontroller pl)
         {
             if (_passes < 2) { Waiting = "the item streamer"; return false; }
+            if (WaitForPlacing)
+            {
+                // the spread queue: empty, the streamer's latest pass queued nothing new, and the containers' own three
+                // frames (mountStuff.StartFreeze) passed since the last item came
+                if (FarItemLookup.PendingCount > 0 || FarItemLookup.LastPassQueued) { Waiting = $"placing the saved items ({FarItemLookup.PendingCount} to go)"; return false; }
+                if (FarItemLookup.LastPlacedFrame >= 0 && Time.frameCount - FarItemLookup.LastPlacedFrame < 4) { Waiting = "the containers taking in what was placed"; return false; }
+            }
             var own = pl.transform.root;
             bool ground = false;
             int n = Physics.RaycastNonAlloc(pl.transform.position + Vector3.up * 0.5f, Vector3.down, _hits, LoadGroundHold.GroundM + 0.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
@@ -122,7 +140,9 @@ namespace TLDRevamp.Fixes
 
         private static void Release(string why, bool pass)
         {
-            _holding = false; Releases++;
+            // what lies in a container is stored before anything is let go (the store takes its body away)
+            if (pass && WaitForPlacing) ContainersLooked += SpreadContainers.LookAll();
+            _holding = false; Releases++; ReleasedAt = Time.realtimeSinceStartup;
             float t = _first < 0 ? 0f : Time.realtimeSinceStartup - _first;
             int bodies = 0;
             var kinds = new Dictionary<string, int>();
@@ -169,6 +189,7 @@ namespace TLDRevamp.Fixes
         /// Plugin.FixedUpdate: the settling bodies' speeds held down, every physics step.
         internal static void FixedTick()
         {
+            RestAsleep.FixedTick();
             if (_settle.Count == 0) return;
             if (Time.realtimeSinceStartup > _settleUntil) { EndSettle(); return; }
             foreach (var kv in _settle)
@@ -185,6 +206,6 @@ namespace TLDRevamp.Fixes
         public static string Stats => "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"holding\":" + (_holding ? "true" : "false") + ",\"loads\":" + Loads +
                                       ",\"releases\":" + Releases + ",\"timedOut\":" + TimedOut + ",\"frozen\":" + Frozen + ",\"settling\":" + _settle.Count +
                                       ",\"clamped\":" + Clamped + ",\"clampedTop\":" + ClampedTop.ToString("F1", System.Globalization.CultureInfo.InvariantCulture) +
-                                      ",\"waiting\":" + Json.Str(Waiting) + ",\"last\":" + Json.Str(Last) + "}";
+                                      ",\"waitForPlacing\":" + (WaitForPlacing ? "true" : "false") + ",\"containersLooked\":" + ContainersLooked + ",\"waiting\":" + Json.Str(Waiting) + ",\"last\":" + Json.Str(Last) + "}";
     }
 }

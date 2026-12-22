@@ -19,9 +19,13 @@ namespace TLDRevamp.Net
     public static partial class ModsScreen
     {
         private static GameObject _list, _dialog, _versions;
+        private static Button _dialogYes, _dialogNo, _dialogThird;
+        private static Action _third;               // the question's third button (AskChoice)
         private static RectTransform _versionRows;
         private static TextMeshProUGUI _versionsTitle;
         private static ModCatalog.Mod _versionsFor;
+        private static Button _unverifiedSwitch;
+        private static TextMeshProUGUI _versionsHint;
         private static menuhandler _listFor;
         private static RectTransform _rows;
         private static ScrollRect _scroll;
@@ -42,7 +46,7 @@ namespace TLDRevamp.Net
         /// copied Save-screen field is not one the game knows, so its T (the Multiplayer screen) closed the list and
         /// cancelled a download in the middle of typing "mount", and the voice key talked.
         [HarmonyPatch(typeof(mainscript), nameof(mainscript.SomeInputSelected)), HarmonyPostfix]
-        private static void SearchTyping(ref bool __result) { if (_search != null && ListOpen && _search.isFocused) __result = true; }
+        private static void SearchTyping(ref bool __result) { if (_search != null && ListOpen && _search.isFocused || SettingsTyping) __result = true; }
 
         static readonly Color Paper = new Color32(0xFF, 0xF3, 0xD0, 0xFF), Ink = new Color32(0x28, 0x28, 0x28, 0xFF),
             Faded = new Color32(0x6E, 0x66, 0x50, 0xFF), Body = new Color32(0x3C, 0x3C, 0x3C, 0xFF),
@@ -70,7 +74,46 @@ namespace TLDRevamp.Net
         private static void AskList(string question, Action yes, Action no)
         {
             _dialogText.text = Esc(question); _yes = yes; _no = no ?? Refresh;
+            Choices(("Yes", ButtonGreen), ("No", ButtonRed));
             _dialog.transform.SetAsLastSibling(); _dialog.SetActive(true);
+        }
+
+        /// The same question card with one to three buttons (the RevaMP update question: Update, Later, Skip this version).
+        internal static void AskChoice(string question, params (string Label, Color Colour, Action Act)[] choices)
+        {
+            _dialogText.text = Esc(question);
+            _yes = choices.Length > 0 ? choices[0].Act : null;
+            _no = choices.Length > 1 ? choices[1].Act : null;
+            _third = choices.Length > 2 ? choices[2].Act : null;
+            var shown = new (string, Color)[choices.Length];
+            for (int i = 0; i < choices.Length; i++) shown[i] = (choices[i].Label, choices[i].Colour);
+            Choices(shown);
+            _dialog.transform.SetAsLastSibling(); _dialog.SetActive(true);
+        }
+
+        /// The question card's buttons as shown: label, shown, x (the bridge's `mods card`, tests).
+        internal static List<(string Label, bool Shown, float X)> CardButtons()
+        {
+            var list = new List<(string, bool, float)>();
+            if (_dialogYes == null) return list;
+            foreach (var btn in new[] { _dialogYes, _dialogNo, _dialogThird })
+                list.Add((btn.GetComponentInChildren<TextMeshProUGUI>(true).text, btn.gameObject.activeSelf, ((RectTransform)btn.transform).anchoredPosition.x));
+            return list;
+        }
+
+        /// Labels, colours and places of the card's buttons: one centred, two at ±170, three side by side.
+        private static void Choices(params (string Label, Color Colour)[] shown)
+        {
+            var buttons = new[] { _dialogYes, _dialogNo, _dialogThird };
+            float[] xs = shown.Length == 1 ? new[] { 0f } : shown.Length == 2 ? new[] { -170f, 170f } : new[] { -330f, 0f, 330f };
+            for (int i = 0; i < buttons.Length; i++)
+            {
+                bool on = i < shown.Length;
+                buttons[i].gameObject.SetActive(on);
+                if (!on) continue;
+                SetButton(buttons[i], shown[i].Label, shown[i].Colour, true);
+                ((RectTransform)buttons[i].transform).anchoredPosition = new Vector2(xs[i], 36f);
+            }
         }
 
         // ---------------------------------------------------------------- building
@@ -190,15 +233,18 @@ namespace TLDRevamp.Net
             dr.offsetMin = new Vector2(50f, 140f); dr.offsetMax = new Vector2(-50f, -70f);
             _dialogText.enableWordWrapping = true; _dialogText.enableAutoSizing = true; _dialogText.fontSizeMax = 40f; _dialogText.fontSizeMin = 20f;
             _dialogText.fontStyle = FontStyles.Bold;
-            var yes = NewButton(card, "Yes", ButtonGreen, 55f, () => { _dialog.SetActive(false); _yes?.Invoke(); });
-            var no = NewButton(card, "No", ButtonRed, 55f, () => { _dialog.SetActive(false); _no?.Invoke(); });
-            foreach (var (b, x) in new[] { (yes, -170f), (no, 170f) })
+            var yes = _dialogYes = NewButton(card, "Yes", ButtonGreen, 55f, () => { _dialog.SetActive(false); _yes?.Invoke(); });
+            var no = _dialogNo = NewButton(card, "No", ButtonRed, 55f, () => { _dialog.SetActive(false); _no?.Invoke(); });
+            var third = _dialogThird = NewButton(card, "", ButtonGrey, 55f, () => { _dialog.SetActive(false); _third?.Invoke(); });
+            third.gameObject.SetActive(false);
+            foreach (var (b, x) in new[] { (yes, -170f), (no, 170f), (third, 330f) })
             {
                 var r = (RectTransform)b.transform; r.anchorMin = r.anchorMax = r.pivot = new Vector2(.5f, 0f);
                 r.anchoredPosition = new Vector2(x, 36f); r.sizeDelta = new Vector2(280f, 88f);
             }
             _dialog.SetActive(false);
             BuildVersions();
+            BuildDetail(save);
         }
 
         /// The Versions card: every catalog version of one mod, newest first, each with its date, size, what it needs and
@@ -214,9 +260,17 @@ namespace TLDRevamp.Net
             var cImg = card.GetComponent<Image>(); cImg.sprite = _paper; cImg.type = Image.Type.Sliced; cImg.color = Paper;
             _versionsTitle = NewText(card, _paperStyle, 46f, Ink, TextAlignmentOptions.MidlineLeft, "Title");
             Band(_versionsTitle.rectTransform, 50f, 50f, 28f, 64f); _versionsTitle.fontStyle = FontStyles.Bold;
-            var hint = NewText(card, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Hint");
-            Band(hint.rectTransform, 50f, 50f, 92f, 40f);
-            hint.text = "An older version is kept: no update is offered at start until you install a newer one.";
+            var hint = _versionsHint = NewText(card, _paperStyle, 26f, Faded, TextAlignmentOptions.MidlineLeft, "Hint");
+            Band(hint.rectTransform, 50f, 50f, 102f, 40f);   // below the Unverified switch (24..100), the card's full width
+            hint.text = "Restart to update to the desired version.";
+            // the Unverified switch (asked 2026-12-08): also the mod's newer GitHub releases the mod list hasn't checked
+            _unverifiedSwitch = NewButton(card, "Unverified: off", ButtonGrey, 32f, () =>
+            {
+                if (ModCatalog.ShowUnverified == null) return;
+                ModCatalog.ShowUnverified.Value = !ModCatalog.ShowUnverified.Value;
+                FillVersions();
+            });
+            TopRight((RectTransform)_unverifiedSwitch.transform, 50f, 24f, 330f, 76f);
 
             var listRt = (RectTransform)new GameObject("List", typeof(RectTransform)).transform;
             listRt.SetParent(card, false); listRt.anchorMin = Vector2.zero; listRt.anchorMax = Vector2.one;
@@ -259,9 +313,25 @@ namespace TLDRevamp.Net
             try { installed = Installed(m, out _); } catch (Exception e) { Diagnostics.QuietErrors.Once("ModsScreen.FillVersions", e); }
             var newest = ModCatalog.Offered(m);
             string kept = ModInstall.Kept(m.Id);
-            foreach (var v in m.Versions)
+            bool unverified = ModCatalog.Unverified;
+            SetButton(_unverifiedSwitch, unverified ? "Unverified: on" : "Unverified: off", unverified ? ButtonOrange : ButtonGrey, true);
+            var extra = new Dictionary<ModCatalog.Release, ModUnverified.Candidate>();
+            var all = new List<ModCatalog.Release>(m.Versions);
+            if (unverified)
             {
-                string reason = ModCatalog.Reason(m, v);
+                string repo = ModList.Repo(m.Versions[0].Url);
+                if (repo != null && ModStatsFetch.Releases.TryGetValue(repo, out var json))
+                    foreach (var c in ModUnverified.Candidates(m, json, ModInstall.MaxBytes)) { extra[c.Release] = c; all.Add(c.Release); }
+                // newest first, the unverified ones among the checked ones by their version
+                all.Sort((a, b) => System.Version.TryParse(a.Version, out var x) && System.Version.TryParse(b.Version, out var y) ? y.CompareTo(x) : 0);
+                _versionsHint.text = extra.Count == 0 ? "No unverified versions to install."
+                    : "Mods that have not been checked by RevaMP maintainers. Use at your own risk.";
+            }
+            else _versionsHint.text = "Restart to update to the desired version.";
+            foreach (var v in all)
+            {
+                extra.TryGetValue(v, out var cand);
+                string reason = cand != null ? null : ModCatalog.Reason(m, v);
                 var row = new GameObject("Version " + v.Version, typeof(RectTransform), typeof(Image), typeof(LayoutElement));
                 row.transform.SetParent(_versionRows, false);
                 // a darker band with a brown edge, so each version stands apart from the card's paper (asked 2026-11-26)
@@ -272,14 +342,22 @@ namespace TLDRevamp.Net
 
                 var head = new StringBuilder("<b>v").Append(Esc(v.Version)).Append("</b>");
                 var tags = new List<string>();
-                if (v == newest && reason == null) tags.Add("newest");
+                if (v == newest && reason == null) tags.Add(extra.Count > 0 ? "newest checked" : "newest");
                 if (installed == v.Version) tags.Add(kept == installed ? "installed, kept" : "installed");
                 if (tags.Count > 0) head.Append("    <size=26><color=#").Append(ColorUtility.ToHtmlStringRGB(OnPaper(On))).Append(">").Append(string.Join(" · ", tags)).Append("</color></size>");
+                // unverified in the update colour, apart from the checked versions' green
+                if (cand != null) head.Append("    <size=26><b><color=#").Append(ColorUtility.ToHtmlStringRGB(OnPaper(Update))).Append(">")
+                    .Append(cand.Prerelease ? "unverified · pre-release" : "unverified").Append("</color></b></size>");
                 var name = NewText(rt, _paperStyle, 38f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
                 Band(name.rectTransform, 24f, 300f, 6f, 52f); name.text = head.ToString();
 
                 var meta = new List<string>();
-                if (ModStatsFetch.Stats.TryGetValue(ModList.AssetKey(v.Url) ?? "", out var st))
+                if (cand != null)
+                {
+                    if (cand.Published != default) meta.Add(cand.Published.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
+                    meta.Add("from github.com/" + Esc(cand.Repo));
+                }
+                else if (ModStatsFetch.Stats.TryGetValue(ModList.AssetKey(v.Url) ?? "", out var st))
                 {
                     if (st.Published != default) meta.Add(st.Published.ToString("d MMM yyyy", System.Globalization.CultureInfo.InvariantCulture));
                     if (st.Downloads > 0) meta.Add(ModList.Short(st.Downloads) + " downloads");
@@ -292,7 +370,7 @@ namespace TLDRevamp.Net
 
                 bool here = installed == v.Version, older = installed != null && Newer(installed, v.Version);
                 string label = here ? "Installed" : reason != null ? "Unavailable" : installed == null ? "Install" : older ? "Go back" : "Update";
-                Color colour = here || reason != null ? ButtonGrey : older ? ButtonOrange : ButtonGreen;
+                Color colour = here || reason != null ? ButtonGrey : older || cand != null ? ButtonOrange : ButtonGreen;
                 var chosen = v;
                 var b = NewButton(rt, label, colour, 40f, () => PickVersion(m, chosen));
                 TopRight((RectTransform)b.transform, 16f, 12f, 260f, 80f);
@@ -306,6 +384,17 @@ namespace TLDRevamp.Net
             if (ModCatalog.Busy || m == null || v == null) return;
             string installed = Installed(m, out bool manual);
             if (ModActivation.Core(m.Id) || manual && ModInstall.HandFiles(m.Id) == null || installed == v.Version) return;
+            if (v.Unverified)
+            {
+                AskList((m.Name ?? m.Id) + " " + v.Version + " is unverified: nobody has checked it for the RevaMP mod list. It comes straight from github.com/" +
+                    ModList.Repo(v.Url) + ". Install it anyway?", () =>
+                    {
+                        _dialog.SetActive(false); _versions.SetActive(false);
+                        ModCatalog.Download(m, v);
+                        _shown = null; RefreshList();
+                    }, () => _dialog.SetActive(false));
+                return;
+            }
             _versions.SetActive(false);
             ModCatalog.Download(m, v, ModCatalog.KeepsOlder(m, v, ModInstall.MaxBytes, MpApi.ValidId, Plugin.BaseVersion));
             _shown = null; RefreshList();
@@ -430,8 +519,9 @@ namespace TLDRevamp.Net
             bool update = installed != null && v != null && Newer(v.Version, installed);
             bool removed = status.StartsWith("Removed", StringComparison.Ordinal);
             bool disabled = !core && ModActivation.Desired(ModInstall.InstallDir, m.Id) == "disabled";
-            // the Versions button: only for catalog mods with more than one release to choose from
-            bool versions = ModCatalog.Current != null && ModCatalog.Current.Mods.Contains(m) && m.Versions.Count > 1;
+            // the Versions button: every catalog mod (its Unverified switch can show newer GitHub releases even when the
+            // mod list has only one version of it)
+            bool versions = ModCatalog.Current != null && ModCatalog.Current.Mods.Contains(m);
 
             var head = new StringBuilder();
             head.Append("<b>").Append(Esc(m.Name ?? m.Id)).Append("</b>");
@@ -444,6 +534,9 @@ namespace TLDRevamp.Net
             if (st.Downloads > 0) meta.Add(ModList.Short(st.Downloads) + " downloads");
             if (st.Published != default) meta.Add("updated " + ModList.Ago(st.Published, DateTime.UtcNow));
             if (v != null && v.Size > 0) meta.Add(ModInstall.Size(v.Size));
+            // there is more to see on its card (ModsScreen.Detail.cs)
+            int shots = m.Screenshots?.Count ?? 0;
+            if (shots > 0) meta.Add(shots == 1 ? "1 picture" : shots + " pictures");
             if (!string.IsNullOrEmpty(version)) meta.Add(Esc(version));
             r.Meta = string.Join("     ·     ", meta);
 
@@ -492,6 +585,7 @@ namespace TLDRevamp.Net
             }
             r.Remove = ModInstall.ManagedFiles(m.Id).Count > 0;
             r.Versions = versions;
+            if (!m.Versions.Exists(x => x.Version == installed)) r.Note = "Unverified version " + Esc(installed) + ": not checked by the RevaMP mod list.";
             return r;
         }
 
@@ -512,15 +606,21 @@ namespace TLDRevamp.Net
             row.transform.SetParent(_rows, false);
             // square corners (asked 2026-11-26): plain paper cut from inside the card, no rounded edge
             var img = row.GetComponent<Image>(); img.sprite = _rowPaper; img.type = Image.Type.Simple; img.color = Paper; img.raycastTarget = true;
+            // the row opens the mod's card (its buttons keep their own clicks); a little darker under the pointer, as the
+            // game's buttons are, so it reads as something to click
+            var open = row.AddComponent<Button>(); open.targetGraphic = img; open.navigation = new Navigation { mode = Navigation.Mode.None };
+            var tint = open.colors; tint.highlightedColor = new Color(.96f, .94f, .89f, 1f); tint.pressedColor = new Color(.9f, .87f, .8f, 1f);
+            tint.selectedColor = Color.white; tint.fadeDuration = .05f; open.colors = tint;
+            open.onClick.AddListener(() => OpenDetail(m));
             const float height = 178f;
             row.GetComponent<LayoutElement>().preferredHeight = height;
             var rt = (RectTransform)row.transform;
 
             // the picture: 95% of the row's height (asked 2026-11-26), an even margin above, below and left of it
             const float side = height * 0.95f, margin = (height - side) / 2f;
-            // the mod's icon filling that square (cropped,
-            // not squashed); without one, its initials on a flat square in a colour from its id
-            var icon = ModIcons.For(m);
+            // the mod's icon filling that square (cropped, not squashed); without one, its initials on a flat square in a
+            // colour from its id; while its icon is on its way, the square stays plain (no letters flashing before it)
+            var icon = ModImages.Icon(m, out bool iconLoading);
             if (icon != null)
             {
                 var pic = (RectTransform)new GameObject("Icon", typeof(RectTransform), typeof(RawImage)).transform;
@@ -535,43 +635,63 @@ namespace TLDRevamp.Net
                 tile.SetParent(rt, false); TopLeft(tile, margin, margin, side, side);
                 var timg = tile.GetComponent<Image>(); timg.color = Tiles8[ModList.Hue(m.Id) % Tiles8.Length]; timg.raycastTarget = false;
                 var initials = NewText(tile, _paperStyle, 68f, Color.white, TextAlignmentOptions.Center, "Initials");
-                Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = Esc(ModList.Initials(m.Name ?? m.Id));
+                Stretch(initials.transform); initials.fontStyle = FontStyles.Bold; initials.text = iconLoading ? "" : Esc(ModList.Initials(m.Name ?? m.Id));
             }
 
-            const float textLeft = height + 26f, textRight = 360f;
-            // the small buttons' count and width (Row's end), and the lower lines end clear of them
+            // option B (RowShots): the first screenshot beside the text, 16:9 in the row's height, filled when it is in
+            var firstShot = RowShots && m.Screenshots != null && m.Screenshots.Count > 0 ? m.Screenshots[0] : null;
+            const float shotH = height - 2f * 15f, shotW = shotH * 16f / 9f;
+            if (firstShot != null)
+            {
+                var box = (RectTransform)new GameObject("Screenshot", typeof(RectTransform), typeof(Image)).transform;
+                box.SetParent(rt, false); TopRight(box, 360f, 15f, shotW, shotH);
+                box.GetComponent<Image>().color = new Color32(0x32, 0x32, 0x32, 0xFF);
+                var raw = new GameObject("Picture", typeof(RectTransform), typeof(RawImage)).GetComponent<RawImage>();
+                raw.transform.SetParent(box, false); raw.raycastTarget = false; raw.enabled = false; Stretch(raw.transform);
+                RowThumbs.Add(new KeyValuePair<RawImage, ModCatalog.Screenshot>(raw, firstShot));
+            }
+            float textLeft = height + 26f, textRight = firstShot != null ? 360f + shotW + 24f : 360f;
             bool settings = ModConfig(m.Id) != null;
-            // (Versions is only its picture, 56 square)
-            int smalls = (s.Remove ? 1 : 0) + (s.Small != null ? 1 : 0) + (settings ? 1 : 0);
-            float smallW = smalls + (s.Versions ? 1 : 0) >= 3 ? 98f : 150f;
-            float lowerRight = Mathf.Max(textRight, 24f + smalls * (smallW + 8f) + (s.Versions ? 64f : 0f) + 20f);
             var head = NewText(rt, _paperStyle, 42f, Ink, TextAlignmentOptions.MidlineLeft, "Head");
             Band(head.rectTransform, textLeft, textRight, 6f, 58f); head.text = s.Head;
             var desc = NewText(rt, _paperStyle, 27f, Body, TextAlignmentOptions.TopLeft, "Description");
-            Band(desc.rectTransform, textLeft, lowerRight, 74f, 66f); desc.enableWordWrapping = true; desc.maxVisibleLines = 2;
+            Band(desc.rectTransform, textLeft, textRight, 74f, 66f); desc.enableWordWrapping = true; desc.maxVisibleLines = 2;
             desc.text = Esc(string.IsNullOrEmpty(s.Note) ? m.Description : m.Description + "  " + s.Note);
             var meta = NewText(rt, _paperStyle, 24f, Faded, TextAlignmentOptions.MidlineLeft, "Numbers");
-            Band(meta.rectTransform, textLeft, lowerRight, 141f, 30f); meta.text = s.Meta;
+            Band(meta.rectTransform, textLeft, textRight, 141f, 30f); meta.text = s.Meta;
 
             var primary = NewButton(rt, s.Primary, s.PrimaryColour, 44f, () => { if (s.PrimaryDo != null) { s.PrimaryDo(); _shown = null; RefreshList(); } });
-            TopRight((RectTransform)primary.transform, 24f, 18f, 310f, 84f);
-            SetButton(primary, s.Primary, s.PrimaryColour, s.PrimaryOn);
-            // the small buttons under it, right to left: Remove, Enable/Disable (no Source: asked 2026-11-20), Versions,
-            // Settings (the mod's own, ModsScreen.Settings.cs); three or more share the primary's width. Versions shows
-            // only its picture (asked 2026-11-27): a V in an arrow that circles back (ModsScreen.VersionIcon.cs)
-            float right = 24f;
-            void Small(string label, Color colour, bool on, Action act, Texture2D picture = null, string letter = null)
+            // Every row's buttons are an even grid, 310 wide (asked 2026-12-03): two lines of the same height, each ending in
+            // a square of the same size. The main line: the primary button, and Remove as a red X once the mod is installed.
+            const float edge = 24f, block = 310f, gap = 8f, cell = 70f, top = 15f, top2 = top + cell + gap;
+            float mainRight = edge + (s.Remove ? cell + gap : 0f);
+            TopRight((RectTransform)primary.transform, mainRight, top, edge + block - mainRight, cell);
+            SetButton(primary, s.Primary, s.PrimaryColour, s.PrimaryOn); Corners(primary, new Vector2(cell, cell));
+            void Square(string label, string letter, Color colour, float letterBox, Texture2D picture, float y, Action act)
             {
+                bool on = !ModCatalog.Busy; float alpha = on ? 1f : .45f;
                 var b = NewButton(rt, label, colour, 30f, () => { act(); _shown = null; RefreshList(); });
-                float w = picture != null ? 56f : smallW;
-                TopRight((RectTransform)b.transform, right, 110f, w, 56f); SetButton(b, label, colour, on);
-                if (picture != null) Picture(b, picture, on ? colour : new Color(colour.r, colour.g, colour.b, .45f), letter, new Color(ButtonGrey.r, ButtonGrey.g, ButtonGrey.b, on ? 1f : .45f));
-                right += w + 8f;
+                TopRight((RectTransform)b.transform, edge, y, cell, cell); SetButton(b, label, colour, on);
+                Picture(b, picture, new Color(VersionInk.r, VersionInk.g, VersionInk.b, alpha), letter, new Color(colour.r, colour.g, colour.b, alpha), letterBox);
             }
-            if (s.Remove) Small("Remove", ButtonRed, !ModCatalog.Busy, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
+            if (s.Remove) Square("Remove", "X", ButtonRed, LetterBoxAlone, null, top, () => AskList("Remove " + (m.Name ?? m.Id) + " at the next start?", () => RemoveMod(m), null));
+            // The line under it: Versions always at the far right, a V in an arrow that circles back (ModsScreen.VersionIcon.cs);
+            // Enable/Disable (only with an update waiting) and Settings (the mod's own, ModsScreen.Settings.cs) share the rest.
+            if (s.Versions) Square("Versions", "V", ButtonGrey, LetterBox, VersionIcon(), top2, () => OpenVersions(m));
+            float right = edge + (s.Versions ? cell + gap : 0f), rest = edge + block - right;
+            bool both = s.Small != null && settings; float smallW = both ? (rest - gap) / 2f : rest;
+            void Small(string label, Color colour, bool on, Action act)
+            {
+                var b = NewButton(rt, label, colour, 44f, () => { act(); _shown = null; RefreshList(); });
+                TopRight((RectTransform)b.transform, right, top2, smallW, cell); SetButton(b, label, colour, on); Corners(b, new Vector2(cell, cell));
+                if (both) b.GetComponentInChildren<TextMeshProUGUI>(true).margin = new Vector4(10f, 0f, 10f, 0f); // clear of the bevel
+                right += smallW + gap;
+            }
             if (s.Small != null) Small(s.Small, s.SmallColour, !ModCatalog.Busy, s.SmallDo);
-            if (s.Versions) Small("Versions", VersionInk, !ModCatalog.Busy, () => OpenVersions(m), VersionIcon(), "V");
-            if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
+            // TLD Revamp's own settings are in Settings → Revamp (a player's, 2026-12-14): its button goes there
+            // instead of showing the raw config on a card
+            if (settings && m.Id == Plugin.Guid) Small("Settings", ButtonGrey, true, () => { var menu = _listFor != null ? _listFor.Menu : null; Close(); if (menu != null) menu.SetActive(true); if (!RevampMenu.OpenModsPage()) Plugin.Log.LogWarning("Mods: no Settings button showing for TLD Revamp's settings"); });
+            else if (settings) Small("Settings", ButtonGrey, true, () => OpenModSettings(m));
         }
 
         // ---------------------------------------------------------------- what the buttons do
@@ -628,7 +748,7 @@ namespace TLDRevamp.Net
         {
             _refreshAt = Time.unscaledTime + 0.25f;
             if (_list == null) return;
-            ModStatsFetch.Begin(false); ModStatsFetch.Poll(); ModIcons.Poll();
+            ModStatsFetch.Begin(false); ModStatsFetch.Poll();
             var sort = _sort != null ? (ModList.Sort)Mathf.Clamp(_sort.value, 0, 2) : ModList.Sort.Downloads;
             // Each row reads its mod's files (installed, enabled, pending): some twenty directory listings a mod, which
             // four times a second could stutter the pause menu in a session (review, 2026-11-20). The rows are read
@@ -636,7 +756,7 @@ namespace TLDRevamp.Net
             // starting or ending, the catalog or the download numbers arriving - or every 2 s for changes made outside
             // the list. The message under the list (the download's progress) stays live.
             string quick = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|')
-                .Append(ModStatsFetch.Version).Append('|').Append(ModIcons.Version).Append('|').Append(ModCatalog.Busy).Append('|').Append(ModCatalog.DownloadingId).Append('|')
+                .Append(ModStatsFetch.Version).Append('|').Append(ModImages.IconVersion).Append('|').Append(ModCatalog.Busy).Append('|').Append(ModCatalog.DownloadingId).Append('|')
                 .Append(ModCatalog.CatalogUnavailable).ToString();
             if (_shown != null && quick == _quick && ReferenceEquals(_quickCatalog, ModCatalog.Current) && Time.unscaledTime < _diskAt)
             { ListMessage(); return; }
@@ -649,7 +769,7 @@ namespace TLDRevamp.Net
             var shown = ModList.View(all, _search != null ? _search.text : "", _installedTab, Has, sort, ModStatsFetch.Stats);
 
             var states = new List<KeyValuePair<ModCatalog.Mod, RowState>>();
-            var key = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|').Append(ModStatsFetch.Version).Append('|').Append(ModIcons.Version).Append('|').Append(ModCatalog.Busy);
+            var key = new StringBuilder().Append(_installedTab).Append('|').Append(_search?.text).Append('|').Append(sort).Append('|').Append(ModStatsFetch.Version).Append('|').Append(ModImages.IconVersion).Append('|').Append(ModCatalog.Busy);
             foreach (var m in shown)
             {
                 var s = Describe(m, ModList.ForMod(m, ModStatsFetch.Stats));
@@ -665,6 +785,7 @@ namespace TLDRevamp.Net
                 _shown = k;
                 for (int i = _rows.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(_rows.GetChild(i).gameObject);
                 _rows.DetachChildren();
+                RowThumbs.Clear();
                 foreach (var s in states) Row(s.Key, s.Value);
                 foreach (var lm in loaders) LoaderRow(lm);
                 if (states.Count == 0 && loaders.Count == 0)
@@ -679,6 +800,7 @@ namespace TLDRevamp.Net
             Tab(_tabAll, "All mods", !_installedTab);
             Tab(_tabInstalled, "Installed (" + (installedCount + loaderCount) + ")", _installedTab);
             ListMessage();
+            RefreshDetail();
         }
 
         private static void ListMessage()
@@ -699,13 +821,25 @@ namespace TLDRevamp.Net
 
         /// For the bridge (mods view ...): set the search, tab and sort as a player would, and read back the rows.
         /// pick: on the open Versions card, that version's button, clicked as a player would (pick=close closes the card).
-        internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null, string pick = null)
+        internal static string ListView(string search, string tab, int sort, float scroll = -1f, string ask = null, string press = null, string pick = null,
+            string answer = null, string detail = null, string gallery = null, string rowShots = null)
         {
             if (!ListOpen) return null;
+            if (answer != null)
+            {
+                // the open question's Yes or No, as a player would click it
+                if (!_dialog.activeSelf) return "no question open";
+                var b = _dialog.transform.GetComponentsInChildren<Button>(true);
+                Button hit = null;
+                foreach (var x in b) if (string.Equals(x.GetComponentInChildren<TextMeshProUGUI>(true)?.text, answer, StringComparison.OrdinalIgnoreCase)) hit = x;
+                if (hit == null) return "no answer " + answer;
+                hit.onClick.Invoke();
+            }
             if (pick != null)
             {
                 if (!_versions.activeSelf) return "no versions card open";
                 if (pick == "close") _versions.SetActive(false);
+                else if (pick == "unverified") _unverifiedSwitch.onClick.Invoke();
                 else
                 {
                     var vrow = _versionRows.Find("Version " + pick);
@@ -715,6 +849,7 @@ namespace TLDRevamp.Net
                     vb.onClick.Invoke();
                 }
             }
+            if (rowShots != null) { RowShots = rowShots == "on"; _shown = null; }
             if (search != null) _search.text = search == "-" ? "" : search;
             if (tab != null) _installedTab = tab == "installed";
             if (sort >= 0 && _sort != null) _sort.value = sort;
@@ -755,7 +890,11 @@ namespace TLDRevamp.Net
                     rows.Add("  " + r.name + " :: " + string.Join(" | ", parts) + (vb != null && vb.interactable ? " [on]" : " [off]"));
                 }
             }
-            return _listCount.text + "\n" + string.Join("\n", rows) + "\nmessage: " + _listMessage.text + "\nnumbers: " + ModStatsFetch.Stats.Count + " assets";
+            if (_versions.activeSelf) rows.Add("versions hint: " + _versionsHint.text + " | switch: " + _unverifiedSwitch.GetComponentInChildren<TextMeshProUGUI>(true).text);
+            if (_dialog.activeSelf) rows.Add("question: " + _dialogText.text);
+            string card = DetailView(detail, gallery);
+            return _listCount.text + "\n" + string.Join("\n", rows) + "\nmessage: " + _listMessage.text + "\nnumbers: " + ModStatsFetch.Stats.Count + " assets" +
+                "\n" + card + "\n" + ModImages.Describe() + "\nrow screenshots: " + (RowShots ? "on" : "off");
         }
 
         // ---------------------------------------------------------------- download numbers
@@ -766,6 +905,8 @@ namespace TLDRevamp.Net
         internal static class ModStatsFetch
         {
             internal static readonly Dictionary<string, ModList.Stat> Stats = new Dictionary<string, ModList.Stat>(StringComparer.Ordinal);
+            /// Each repository's release list as GitHub sent it: the Versions card finds a mod's unverified versions in it.
+            internal static readonly Dictionary<string, byte[]> Releases = new Dictionary<string, byte[]>(StringComparer.OrdinalIgnoreCase);
             internal static int Version;
             private static readonly Queue<string> Pending = new Queue<string>();
             private static UnityWebRequest _req;
@@ -790,7 +931,7 @@ namespace TLDRevamp.Net
                     {
                         if (File.Exists(file))
                         {
-                            Merge(File.ReadAllBytes(file));
+                            Merge(repo, File.ReadAllBytes(file));
                             fresh = DateTime.UtcNow - File.GetLastWriteTimeUtc(file) < Keep;
                         }
                     }
@@ -818,7 +959,7 @@ namespace TLDRevamp.Net
                     var data = _req.downloadHandler?.data;
                     if (_req.result == UnityWebRequest.Result.Success && data != null && data.Length <= MaxBytes)
                     {
-                        Merge(data);
+                        Merge(_repo, data);
                         string file = CacheFile(_repo);
                         Directory.CreateDirectory(Path.GetDirectoryName(file));
                         File.WriteAllBytes(file, data);
@@ -829,9 +970,10 @@ namespace TLDRevamp.Net
                 finally { _req.Dispose(); _req = null; }
             }
 
-            private static void Merge(byte[] json)
+            private static void Merge(string repo, byte[] json)
             {
                 foreach (var kv in ModList.Parse(json)) Stats[kv.Key] = kv.Value;
+                Releases[repo] = json;
                 Version++;
             }
         }

@@ -51,6 +51,21 @@ static partial class EntitySplitTest
             bool result = (bool)CargoCall("ClaimCargo", e, released, Entities.ClaimReason.CargoRelease);
             Row("claim-" + bits, result + ":" + e.OwnerAt + ":" + e.LetGoAt + ":" + e.Proxy + ":" + e.OwnerId + ":" + EntityCargoInteraction.LetGoClaimTries + ":" + EntityCargoInteraction.CargoClaimed + ":" + Entities.ClaimsSent + ":" + Wire());
         }
+        // A copy claimed while it overlaps a car (a corpse claimed with the car it lay in, 12-19) leaves the car's colliders
+        // gently (EntityLocks.Gentle, the ghost's way out), not at the game's 10 m/s; one clear of every car keeps its value.
+        foreach (bool inCar in new[] { false, true })
+        {
+            Clean(); var e = Item(); var inside = new carscript(); var body = new Rigidbody { maxDepenetrationVelocity = 10 };
+            e.Root.Children.Add(new Collider { bounds = new Bounds(Vector3.zero, Vector3.one) }); e.Root.Children.Add(body);
+            var carHit = new Collider(); carHit.transform.parent = inside.transform; inside.transform.ChildComponent = inside;
+            Physics.Overlaps = inCar ? new[] { carHit } : Array.Empty<Collider>();
+            long was = EntityLocks.ClaimedInCarGentle;
+            bool claimed = (bool)CargoCall("ClaimCargo", e, true, Entities.ClaimReason.Contents);
+            Check(claimed && body.maxDepenetrationVelocity == (inCar ? EntityLocks.OwnGhostDepenetration : 10f) && EntityLocks.ClaimedInCarGentle - was == (inCar ? 1 : 0),
+                  "a copy claimed " + (inCar ? "inside a car leaves it gently" : "clear of cars keeps its own depenetration") + " (" + body.maxDepenetrationVelocity + ")");
+            EntityLocks.ResetGentleBodies();
+            Check(body.maxDepenetrationVelocity == 10f, "its own value back after the gentle way out");
+        }
         foreach (float age in new[] { .999f, 1f, 1.001f })
         {
             Clean(); var e = Item(); e.OwnerAt = 9; e.LetGoAt = 10 - age;
@@ -183,7 +198,7 @@ static partial class EntitySplitTest
         Check(BridgeReflect.Set("TLDRevamp.Net.EntityCargoInteraction.BodyMinSpeed", "0.75") == "0.75" && EntityCargoInteraction.BodyMinSpeed == .75f, "real owner cargo setting writes its only owner");
         EntityCargoInteraction.BodyMinSpeed = speed;
         Check(!ReferenceEquals(Field(CargoOwner, "W"), Field(typeof(Entities), "W")), "cargo owns its request writer");
-        string[] allowed = { "Ent", "ClaimReason", "CargoInSession", "CargoLocalId", "CargoClaimsEnabled", "CargoItemClaims", "CargoItemMinSpeed", "PushMessage", "CargoCopyOf", "IsCargoBody", "CargoRidesParent", "CargoLimbs", "CargoLimp", "SetCargoProxy", "WriteCargoClaim", "SendCargoRequest", "CargoClaimSent", "CargoContactClaimed", "ItemContactClaimed", "CargoOverlappedCar", "CargoCarBounds", "CargoLockedAway", "IsPushCopy", "PushEntityOf", "GripEntityOf", "CargoRabbit", "CargoCarEntity", "CargoItemHeld", "TryCargoContactCar", "TryItemContactSource", "TryPushTarget", "IsFinite" };
+        string[] allowed = { "Ent", "ClaimReason", "CargoInSession", "CargoLocalId", "CargoClaimsEnabled", "CargoItemClaims", "CargoItemMinSpeed", "PushMessage", "CargoCopyOf", "IsCargoBody", "CargoRidesParent", "CargoLimbs", "CargoLimp", "SetCargoProxy", "CargoGentleInCar", "WriteCargoClaim", "SendCargoRequest", "CargoClaimSent", "CargoContactClaimed", "ItemContactClaimed", "CargoOverlappedCar", "CargoCarBounds", "CargoLockedAway", "IsPushCopy", "PushEntityOf", "GripEntityOf", "CargoRabbit", "CargoCarEntity", "CargoItemHeld", "TryCargoContactCar", "TryItemContactSource", "TryPushTarget", "IsFinite" };
         foreach (string part in new[] { "BodyPush", "Cargo", "ItemPush", "Push", "PushGrip" })
         {
             string source = File.ReadAllText("src/TLDRevamp/Net/Entities." + part + ".cs");

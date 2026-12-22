@@ -54,7 +54,37 @@ def identity(spec):
         raise RuntimeError('dedicated game and initialized prefix required')
     if canonical(spec.get('prefix', str(compat / 'pfx'))) != compat / 'pfx':
         raise RuntimeError('configured saves prefix must match the dedicated Proton prefix')
-    return dict(spec, game=str(game), compat=str(compat), steam=str(steam))
+    out = dict(spec, game=str(game), compat=str(compat), steam=str(steam))
+    if spec.get('steam_ns'):
+        out['steam_ns'] = str(steam_namespace(spec['steam_ns'], port)[0])
+    return out
+
+
+def steam_namespace(run, port=None):
+    """(run folder, holder pid) of a second Steam client's namespace (tools/steamns.sh: its service holds one for each
+    client). Refused when it is not up, or when `port` is not one of the bridge ports it forwards in (its `ports` file)."""
+    path = pathlib.Path(os.path.expandvars(os.path.expanduser(str(run))))
+    if not path.is_absolute() or '$' in str(path):
+        raise RuntimeError('the second Steam client namespace needs an absolute folder')
+    try:
+        holder = int((path / 'ns.pid').read_text())
+        if pathlib.Path(f'/proc/{holder}/comm').read_text().strip() != 'sleep' or \
+                os.readlink(f'/proc/{holder}/ns/net') == os.readlink('/proc/self/ns/net'):
+            raise ValueError
+    except (OSError, ValueError):
+        raise RuntimeError(f'the second Steam client is not running (its namespace {path} is down): start its service') from None
+    if port is not None:
+        try:
+            # "27200-27209,27220-27239": ranges and single ports, comma separated
+            ok = False
+            for part in (path / 'ports').read_text().strip().split(','):
+                low, _, high = part.strip().partition('-')
+                ok = ok or int(low) <= port <= int(high or low)
+        except (OSError, ValueError):
+            ok = False
+        if not ok:
+            raise RuntimeError('the bridge port is not one the second Steam client forwards in (see its ports file)')
+    return path, holder
 
 
 def bridge_args(args, port):
@@ -190,7 +220,13 @@ def user_manager_pid():
     raise RuntimeError('no systemd user manager for the admission broker')
 
 
-def free_port(port, desktop=None):
+def free_port(port, desktop=None, steam_ns=None):
+    if steam_ns:
+        # the game will listen inside that namespace (its own network), whatever the target's desktop
+        pid = steam_namespace(steam_ns)[1]
+        if listening(port, (f'/proc/{pid}/net/tcp', f'/proc/{pid}/net/tcp6')):
+            raise RuntimeError('bridge port occupied; refusing reuse')
+        return
     if desktop == 'none':
         # the game will listen in the user manager's network namespace, which may not be this one (where the
         # namespace's own port forward may hold the same port): look there
@@ -433,6 +469,49 @@ def shim_path():
     return path
 
 
+def steamns_path():
+    """tools/steamns.sh, which runs a launch inside a second Steam client's namespace: next to this module locally, shipped
+    and named here on a remote target (like the shim)."""
+    override = globals().get('STEAMNS_PATH')
+    path = pathlib.Path(override) if override else pathlib.Path(__file__).resolve().parent / 'steamns.sh'
+    if not path.is_file():
+        raise RuntimeError('steamns.sh is missing; a launch for the second Steam client cannot be composed')
+    return path
+
+
+def steam_ns_env(spec):
+    """The game's environment for a second Steam client whose launch wrapper (the runtime stand-in) enters the namespace
+    itself: it needs the namespace's run folder and the script (spec steam_ns_by_slr)."""
+    if spec.get('steam_ns') and spec.get('steam_ns_by_slr'):
+        return ['TLD_STEAM_NS_RUN=' + spec['steam_ns'], 'TLD_STEAMNS_SCRIPT=' + str(steamns_path())]
+    return []
+
+
+def steam_ns_wrap(spec):
+    """The command prefix that puts the Steam runtime and the game into the second Steam client's namespace: its own
+    network (127.0.0.1:57343 is that client), /dev/shm and Steam folders. Only those: gamescope stays outside. A runtime
+    stand-in that must run its own checks outside the namespace (ssh, sudo: neither works inside a user namespace) enters
+    it itself (steam_ns_by_slr) and gets TLD_STEAM_NS_RUN / TLD_STEAMNS_SCRIPT for that."""
+    if not spec.get('steam_ns') or spec.get('steam_ns_by_slr'):
+        return []
+    return ['/bin/sh', str(steamns_path()), 'enter', spec['steam_ns']]
+
+
+def quiet_args(spec):
+    """The inner shim checks the quiet window again once admitted (launchshim.quiet_window): the owner allowed through,
+    and where it says why it refused."""
+    return ['--quiet-owner', spec.get('quiet_owner') or '', '--quiet-reason', spec['tokenfile'] + '.quiet']
+
+
+def quiet_check(spec, home=None):
+    """(refusal, warning) for this machine's quiet window, from the shim's own rule (the same file on both sides)."""
+    import importlib.util
+    module_spec = importlib.util.spec_from_file_location('tld_launchshim', str(shim_path()))
+    shim = importlib.util.module_from_spec(module_spec)
+    module_spec.loader.exec_module(shim)
+    return shim.quiet_window(home or os.path.expanduser('~'), spec.get('quiet_owner'))
+
+
 def compose(spec, token, env):
     """compositor dispatch -> admission broker -> systemd unit -> the game.
 
@@ -446,7 +525,7 @@ def compose(spec, token, env):
     if spec.get('command'):
         game_command = list(spec['command'])
         inner = [sys.executable, str(shim_path()), '--inner', spec['tokenfile'],
-                 '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log', '--'] + game_command
+                 '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log'] + quiet_args(spec) + ['--'] + game_command
         broker = [str(broker_path()), 'run', '--profile', 'game', '--name', broker_name(spec, token), '--'] + inner
         assignments = ['TLD_TEST_LAUNCH_TOKEN=' + token]
         for name in ADMIT_VARS:
@@ -467,6 +546,7 @@ def compose(spec, token, env):
         'STEAM_COMPAT_PROTON=1', 'SteamClientLaunch=1', 'SteamEnv=1',
         'SteamOverlayGameId=1017180', 'WINEDLLOVERRIDES=winhttp=n,b',
         'STEAM_COMPAT_FLAGS=search-cwd', 'TLD_TEST_LAUNCH_TOKEN=' + token,
+    ] + steam_ns_env(spec) + steam_ns_wrap(spec) + [
         str(canonical(spec['slr']) / '_v2-entry-point'), '--verb=waitforexitandrun', '--',
         str(canonical(spec['proton']) / 'proton'), 'waitforexitandrun',
         spec['game'] + '/TheLongDrive.exe'] + list(spec.get('flags', [])) + list(spec.get('args', []))
@@ -474,7 +554,7 @@ def compose(spec, token, env):
         # Inside the unit, so the nested compositor and its Xwayland belong to the same contained job.
         game_command = testdisplay.headless_prefix(spec['profile']) + game_command
     inner = [sys.executable, str(shim_path()), '--inner', spec['tokenfile'],
-             '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log', '--'] + game_command
+             '--cwd', spec['game'], '--log', spec['compat'] + '/launch.log'] + quiet_args(spec) + ['--'] + game_command
     broker = [str(broker_path()), 'run', '--profile', 'game', '--name', broker_name(spec, token), '--'] + inner
     # The compositor's dispatch runs the command through its own shell and passes no
     # environment on, so everything the child needs is set inside the command line:
@@ -526,7 +606,19 @@ def desktopless(spec):
     return True
 
 
-def launch(spec, root):
+def launch(spec, root, relock=None):
+    """Dispatch the game, then wait for its proof. relock: how the proof wait takes the registry for each check (the
+    caller's lock is released between them, see operate); None: the caller holds it throughout (the unit tests)."""
+    started = dispatch(spec, root)
+    return prove(spec, started, relock or (lambda: contextlib.nullcontext(root)))
+
+
+def dispatch(spec, root):
+    """Under the registry lock: the identity checks, the lease, and the hidden dispatch. Returns what prove needs."""
+    # another session's quiet window (a performance measurement): no game starts here until it ends
+    refusal, warning = quiet_check(spec)
+    if refusal:
+        raise RuntimeError(refusal)
     bare = desktopless(spec)
     env = os.environ.copy() if bare else testdisplay.hypr_env()
     args = bridge_args(spec.get('args', []), spec['port'])
@@ -535,9 +627,13 @@ def launch(spec, root):
         if any(other[k] == spec[k] for k in ('game', 'compat', 'port')):
             if any(other[k] != spec[k] for k in ('game', 'compat', 'port')):
                 raise RuntimeError('game directory, prefix and port are permanently bound to another identity')
+            # the same copy still proving an earlier launch (the registry is free during that wait): its processes
+            # may not exist yet, so the running check below can't see it
+            if float(other.get('proving_until', 0)) > time.time():
+                raise RuntimeError('a launch of this copy is still starting')
     if matching(spec, processes()):
         raise RuntimeError('already-running resources refused')
-    free_port(spec['port'], spec.get('desktop'))
+    free_port(spec['port'], spec.get('desktop'), spec.get('steam_ns'))
     flags = testdisplay.prepare(spec['game'], spec['compat'], spec['profile'])
     token = uuid.uuid4().hex
     tokenfile = root / ('token-%s' % token)
@@ -547,8 +643,14 @@ def launch(spec, root):
     # The compositor's dispatch runs the command through a shell of its own and does
     # not pass the caller's environment on, so the launch token is set inside the
     # command line, not in the dispatcher's environment.
+    if spec.get('steam_ns') and not spec['headless']:
+        raise RuntimeError('a game for the second Steam client runs headless only (gamescope is missing or TLD_HEADLESS=0)')
     outer = compose(spec, token, env)
-    lease = dict(spec, token=token, pids=[])
+    # Proton needs longer than the dispatch itself on a loaded machine: the real guarded smoke returned
+    # "proof timed out" after 20 s while the launch had in fact succeeded. The timeout is a bound on the WAIT,
+    # not a licence to reuse a copy: the lease is retained and the fail-closed refusal is unchanged.
+    timeout = float(os.environ.get('TLD_LAUNCH_PROOF_TIMEOUT', '120'))
+    lease = dict(spec, token=token, pids=[], proving_until=time.time() + timeout + 15)
     path = root / (key(spec) + '.json')
     path.write_text(json.dumps(lease))
     try:
@@ -562,44 +664,73 @@ def launch(spec, root):
             result = subprocess.run(wrapped, shell=True, env=env, capture_output=True, text=True, timeout=15)
             if result.returncode or result.stdout.strip() != 'ok':
                 raise RuntimeError('hidden dispatch failed; inspect the reserved copy, no fallback permitted')
-        # Proton needs longer than the dispatch itself on a loaded machine: the real guarded smoke returned
-        # "proof timed out" after 20 s while the launch had in fact succeeded. The timeout is a bound on the WAIT,
-        # not a licence to reuse a copy: the lease is retained and the fail-closed refusal is unchanged.
-        deadline = time.monotonic() + float(os.environ.get('TLD_LAUNCH_PROOF_TIMEOUT', '120'))
-        while time.monotonic() < deadline:
-            have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
-            lease['pids'] = [[p['pid'], p['start']] for p in have]
-            path.write_text(json.dumps(lease))
-            try:
-                validate(spec, root)
-                return {'launched': True}
-            except RuntimeError:
-                # The dispatch returns before the broker decided: an admission refusal
-                # is a refusal, not a slow start.
-                verdict = read_verdict(exitfile)
-                if verdict is not None and verdict != 0:
-                    raise RuntimeError('the admission broker refused the launch')
-                time.sleep(.25)
+    except Exception:
+        recover(spec, root, token, lease, path)
+        raise
+    return {'spec': spec, 'token': token, 'lease': lease, 'path': path, 'exitfile': exitfile,
+            'deadline': time.monotonic() + timeout, 'warning': warning}
+
+
+def prove(spec, started, relock):
+    """Wait for the hidden PID/window/listener proof. The registry is taken for each check only: held for the whole
+    wait (10-20 s, up to TLD_LAUNCH_PROOF_TIMEOUT), it stopped every other session's guarded bridge call (bench.Bridge
+    verifies through this registry every 5 s): their commands waited 13-20 s while their own game ran (2026-12-15,
+    another session launching a game every ~38 s)."""
+    spec, token, lease, path = started['spec'], started['token'], started['lease'], started['path']
+    try:
+        while time.monotonic() < started['deadline']:
+            with relock() as root:
+                have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
+                lease['pids'] = [[p['pid'], p['start']] for p in have]
+                path.write_text(json.dumps(lease))
+                try:
+                    validate(spec, root)
+                    lease.pop('proving_until', None)
+                    path.write_text(json.dumps(lease))
+                    return dict({'launched': True}, **({'warning': started['warning']} if started.get('warning') else {}))
+                except RuntimeError:
+                    # the inner shim found a quiet window once admitted (it opened while the launch was queued)
+                    quiet = pathlib.Path(spec['tokenfile'] + '.quiet')
+                    if quiet.is_file():
+                        reason = quiet.read_text(encoding='utf-8', errors='replace').strip()[:400]
+                        quiet.unlink()
+                        raise RuntimeError(reason or 'quiet window: held (found once admitted)')
+                    # The dispatch returns before the broker decided: an admission refusal
+                    # is a refusal, not a slow start.
+                    verdict = read_verdict(started['exitfile'])
+                    if verdict is not None and verdict != 0:
+                        raise RuntimeError('the admission broker refused the launch')
+            time.sleep(.25)
         raise RuntimeError('hidden PID/window/listener proof timed out; lease retained, no reuse allowed')
     except Exception:
-        # Recover only this dispatch's exact token + directory + prefix identities, then signal via pidfds.
-        have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
-        lease['pids'] = [[p['pid'], p['start']] for p in have]
-        path.write_text(json.dumps(lease))
-        try:
-            signal_owned(spec, root, 'cleanup')
-        except (OSError, RuntimeError):
-            pass  # retain the lease for review; never broaden cleanup to another process
+        with relock() as root:
+            recover(spec, root, token, lease, path)
         raise
+
+
+def recover(spec, root, token, lease, path):
+    """Recover only this dispatch's exact token + directory + prefix identities, then signal via pidfds. The launch is
+    over: no longer "starting" (the launcher retries a broker refusal, and the retry was refused as still starting)."""
+    have = [p for p in processes() if p['token'] == token and p['game'] == spec['game'] and p['compat'] == spec['compat']]
+    lease['pids'] = [[p['pid'], p['start']] for p in have]
+    lease.pop('proving_until', None)
+    path.write_text(json.dumps(lease))
+    try:
+        signal_owned(spec, root, 'cleanup')
+    except (OSError, RuntimeError):
+        pass  # retain the lease for review; never broaden cleanup to another process
 
 
 def operate(spec, action):
     spec = identity(spec)
     if action == 'identity':
         return {'spec': spec}
+    if action == 'launch':
+        # the registry for the checks and the dispatch, then let go while the game starts (prove)
+        with registry() as root:
+            started = dispatch(spec, root)
+        return prove(spec, started, registry)
     with registry() as root:
-        if action == 'launch':
-            return launch(spec, root)
         if action == 'status':
             procs = processes()
             have = matching(spec, procs)

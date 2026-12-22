@@ -67,12 +67,27 @@ unknown fields ignored). Versions are newest first; URLs must be HTTPS GitHub re
 DLL inside a ZIP; omit it for a bare DLL. `size` is the download size; `sha256` hashes the DLL, not the archive.
 `revamp` is the oldest RevaMP the release works with: an older RevaMP does not offer that release (it offers the
 newest one that fits, or shows `Needs RevaMP <version>`). Optional `tags` (at most six, up to 24 characters each)
-show in the list and are searched.
+show in the list and are searched. Optional pictures (an `icon` and up to six `screenshots`, each with its sha256 and
+size) show on the mod's row and card: make them with `tools/modimages.py`, from the mod itself in the game
+(docs/MODDING-MULTIPLAYER.md, "Mod pictures").
+
+**Adding pictures for your mod** takes one pull request: the `mods.json` entry and its folder. The pictures live in this
+repository, in `packaging/mod-images/<mod id>/` (the catalog's `imageBase` is `mod-images/`, so an entry names
+`<mod id>/icon.png`, `<mod id>/1.jpg` ... `6.jpg`). Make the folder with
+`tools/modimages.py <mod id> <icon> <screenshot>... --captions "first|second" --out packaging/mod-images`: it cuts the icon
+square at 256x256, fits the screenshots to 1920x1080 JPEGs under 1 MB (EXIF and the like left out) and prints the
+`icon`, `iconSha256`, `iconSize` and `screenshots` lines to paste into the entry. The pictures must show the mod itself
+in the game: no adverts, no other mods' work. `python3 tools/validate_manifest.py` checks every picture in the folder
+(it exists, its size and sha256 match the entry, within the limits, no metadata) and CI runs it, so a mismatch fails the
+pull request. Keep the whole folder small: six pictures per mod at most, and replace a picture rather than adding a
+second version of it.
 The catalog is the list of installable releases: the downloaded DLL must match its catalog SHA-256. Publishing a
-new catalog entry makes that release available without a RevaMP update. Joiners install matching releases from the
+new catalog entry makes that release available without a RevaMP update (players read the catalog live from `dev`).
+Players may also take a listed mod's newer GitHub releases before they are in the catalog, with the Unverified switch on
+its Versions card (docs/DEVELOPERS.md); those are unchecked, so the catalog stays the approved list. Joiners install matching releases from the
 catalog; the host never sends files. Hand-installed mods load as usual. Keep third-party DLLs out of the repository. Run `dotnet run --project tools/unit/ModCatalogTest.csproj` for the offline browser tests.
 To try an unpublished catalog in game, set `[Mods] CatalogUrl` to a `file:///absolute/path/to/packaging/mods.json`
-URI in `BepInEx/config/tldrevamp.core.cfg`, then open Mods. Downloads still have to be GitHub release assets, and
+URI in `BepInEx/config/tldrevamp.core.cfg` (or type it in Settings → Revamp → Mods → Mod catalog address), then open Mods. Downloads still have to be GitHub release assets, and
 each DLL must match the SHA-256 in the catalog you point at.
 
 CI checks every pull request: the tools compile (Python 3.9 and the latest) and their helper tests pass, every unit

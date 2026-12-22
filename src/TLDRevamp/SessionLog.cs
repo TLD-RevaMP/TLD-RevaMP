@@ -58,6 +58,21 @@ namespace TLDRevamp
         private static bool _resize;
         private static readonly double[] Ext = new double[FrameBreakdown.ExtraNames.Length];
         private static long _gpuFrames;
+        // Physics steps a frame (catch-up after a long frame): counted from the fixed clock, no hook.
+        private static double _fixedTime = -1;
+        private static int _fixedFrame = -2, _stepsNow, _steps, _stepsMax, _steps4;
+        /// The game's global lists every destroyed object is searched in, as a JSON object: set by the plugin
+        /// (Diagnostics.RegistrySizes), read once a tick.
+        internal static Func<string> Registries;
+        // Frames while the game was not the focused window, and those of them the window system held back (see Held).
+        private static int _unfocused, _held;
+        private static bool _focusedNow = true, _heldNow;
+        private static float _prevMs;
+        // Building spawns (TelemetryHooks times poiGenScript.Spawn): this frame's, and where the interval started.
+        private static long _buildSeen, _buildAtInterval, _buildNow;
+        private static int _buildCountAtInterval;
+        // World streaming work over the interval (TelemetryHooks' per-frame counts summed), and how it bunched up.
+        private static int _wTerrain, _wRoads, _wScenery, _wBuildings, _wInstantiated, _wDestroyed, _wActivated, _wMaxInstantiated, _wMaxDestroyed, _wStacked;
         /// GC.GetAllocatedBytesForCurrentThread counts here (it returns 0 in the beta's Mono/Boehm runtime).
         internal static bool AllocCounter;
         private static TelemetryCounters _fixes;
@@ -164,6 +179,10 @@ namespace TLDRevamp
         private static void RecordFrame(double now, float ms, FrameBreakdown breakdown, TelemetryHooks.Events work, TrafficCount[] networkWork)
         {
             var ev = TelemetryHooks.Previous;
+            CountSteps();
+            CountWork(work);
+            Held(ms);
+            long buildTicks = TelemetryHooks.BuildTicks; _buildNow = buildTicks - _buildSeen; _buildSeen = buildTicks;
             long heap = GC.GetTotalMemory(false); _alloc += Math.Max(0, heap - _heap); _heap = heap;
             int g0 = GC.CollectionCount(0), g1 = GC.CollectionCount(1), g2 = GC.CollectionCount(2);
             int d0 = g0 - LastGc[0], d1 = g1 - LastGc[1], d2 = g2 - LastGc[2];
@@ -249,8 +268,46 @@ namespace TLDRevamp
             }
             catch (Exception e) { _disabled = true; Fail("open", e); Close(); }
         }
+        /// The physics steps Unity ran since the last frame recorded here. A frame that follows a long one runs every
+        /// step the long one missed (Time.maximumDeltaTime allows seconds of them): several steps in one frame are
+        /// that catch-up. 0 when the frames are not consecutive (menu, load) or time stands still.
+        private static void CountSteps()
+        {
+            double fixedTime = Time.fixedTimeAsDouble, step = Time.fixedDeltaTime;
+            int frame = Time.frameCount;
+            _stepsNow = frame == _fixedFrame + 1 && step > 0 && fixedTime > _fixedTime ? (int)Math.Min(100000, Math.Round((fixedTime - _fixedTime) / step)) : 0;
+            _fixedTime = fixedTime; _fixedFrame = frame;
+            _steps += _stepsNow; if (_stepsNow > _stepsMax) _stepsMax = _stepsNow; if (_stepsNow >= 4) _steps4++;
+        }
+        /// A hidden game window is shown once a second by the window system (seen on Linux: about 1000 ms a frame, all
+        /// of it waiting for the picture to be taken, with the scene's full draw calls): 1,337 such frames stood as
+        /// "hitches" in one 55-minute play log. A frame is held when the game is not the focused window and this frame
+        /// and the one before both took half a second or more; the first frame after hiding is not caught.
+        private static void Held(float ms)
+        {
+            _focusedNow = Application.isFocused;
+            _heldNow = !_focusedNow && ms >= 500 && _prevMs >= 500;
+            _prevMs = ms;
+            if (!_focusedNow) _unfocused++;
+            if (_heldNow) _held++;
+        }
+        /// The streaming work of one frame into the interval's sums. The game's stages (terrain tiles, road batches,
+        /// scenery chunks, buildings) each have their own pacing and no shared budget: a frame in which two or more
+        /// kinds finished something is a "stacked" frame.
+        private static void CountWork(TelemetryHooks.Events w)
+        {
+            _wTerrain += w.Terrain; _wRoads += w.Roads; _wScenery += w.Scenery; _wBuildings += w.Buildings;
+            _wInstantiated += w.Instantiated; _wDestroyed += w.Destroyed; _wActivated += w.Activated;
+            if (w.Instantiated > _wMaxInstantiated) _wMaxInstantiated = w.Instantiated;
+            if (w.Destroyed > _wMaxDestroyed) _wMaxDestroyed = w.Destroyed;
+            if ((w.Terrain > 0 ? 1 : 0) + (w.Roads > 0 ? 1 : 0) + (w.Scenery > 0 ? 1 : 0) + (w.Buildings > 0 ? 1 : 0) >= 2) _wStacked++;
+        }
         private static void ResetInterval(double now)
         {
+            _buildAtInterval = TelemetryHooks.BuildTicks; _buildCountAtInterval = TelemetryHooks.BuildCount; TelemetryHooks.BuildMaxTicks = 0;
+            _unfocused = _held = 0;
+            _wTerrain = _wRoads = _wScenery = _wBuildings = _wInstantiated = _wDestroyed = _wActivated = _wMaxInstantiated = _wMaxDestroyed = _wStacked = 0;
+            _steps = _stepsMax = _steps4 = 0;
             Array.Clear(Hist, 0, Hist.Length); _frames = _alloc = 0; _hitches = _dropped = 0; _max = 0; _intervalStart = now;
             _heap = GC.GetTotalMemory(false); _intervalCost = _intervalBytes = 0;
             Array.Clear(Ext, 0, Ext.Length); _gpuFrames = 0;
@@ -278,6 +335,17 @@ namespace TLDRevamp
              .Append(",\"p99ms\":").Append(Json.Num(Percentile(.99))).Append(",\"maxms\":").Append(Json.Num(_max))
              .Append(",\"frames\":").Append(_frames).Append(",\"hitches50\":").Append(_hitches).Append(",\"hitchesDropped\":").Append(_dropped);
             b.Append(",\"longHitchesDropped\":").Append(_longHitchesDropped);
+            b.Append(",\"physics\":{\"steps\":").Append(_steps).Append(",\"maxPerFrame\":").Append(_stepsMax).Append(",\"frames4Plus\":").Append(_steps4).Append('}');
+            b.Append(",\"work\":{\"terrain\":").Append(_wTerrain).Append(",\"roads\":").Append(_wRoads).Append(",\"scenery\":").Append(_wScenery)
+             .Append(",\"buildings\":").Append(_wBuildings).Append(",\"stackedFrames\":").Append(_wStacked)
+             .Append(",\"instantiated\":").Append(_wInstantiated).Append(",\"destroyed\":").Append(_wDestroyed).Append(",\"activated\":").Append(_wActivated)
+             .Append(",\"maxInstantiated\":").Append(_wMaxInstantiated).Append(",\"maxDestroyed\":").Append(_wMaxDestroyed).Append('}');
+            if (_unfocused > 0) b.Append(",\"unfocusedFrames\":").Append(_unfocused).Append(",\"heldFrames\":").Append(_held);
+            string lists = Registries != null ? Safe(Registries) : null;
+            if (lists != null && lists != "null") b.Append(",\"lists\":").Append(lists);
+            b.Append(",\"buildSpawn\":{\"n\":").Append(TelemetryHooks.BuildCount - _buildCountAtInterval)
+             .Append(",\"ms\":").Append(Json.Num((TelemetryHooks.BuildTicks - _buildAtInterval) * 1000.0 / Stopwatch.Frequency, "F2"))
+             .Append(",\"maxMs\":").Append(Json.Num(TelemetryHooks.BuildMaxTicks * 1000.0 / Stopwatch.Frequency, "F2")).Append('}');
             b.Append(",\"physicsAllOwned\":").Append(Net.Entities.TelemetryAllOwnedPhysics ? "true" : "false").Append(",\"physicsSkipped\":").Append(Net.Entities.TelemetryPhysicsSkipped);
             for (int i = 0; i < 3; i++) b.Append(",\"gc").Append(i).Append("\":").Append(IntervalGc[i]);
             b.Append(",\"allocKBps\":").Append(Json.Num(_alloc / 1024.0 / Math.Max(.001, now - _intervalStart)))
@@ -326,7 +394,11 @@ namespace TLDRevamp
                 string[] flags = { "rebase", "stream", "saving", "loading" };
                 for (int i = 0; i < 4; i++) b.Append(',').Append(TelemetryPrivacy.Str(flags[i])).Append(':').Append((r.Flags & (1 << i)) != 0 ? "true" : "false");
                 b.Append(",\"gen\":").Append(GenJson()).Append(",\"genDone\":{\"terrain\":").Append(ev.Terrain).Append(",\"roads\":").Append(ev.Roads)
-                    .Append(",\"scenery\":").Append(ev.Scenery).Append(",\"buildings\":").Append(ev.Buildings).Append("},\"speedKmh\":").Append(Json.Num(r.Speed));
+                    .Append(",\"scenery\":").Append(ev.Scenery).Append(",\"buildings\":").Append(ev.Buildings).Append("},\"speedKmh\":").Append(Json.Num(r.Speed))
+                    .Append(",\"physicsSteps\":").Append(_stepsNow);
+                if (!_focusedNow) b.Append(",\"focused\":false");
+                if (_heldNow) b.Append(",\"held\":true");
+                if (_buildNow > 0) b.Append(",\"buildMs\":").Append(Json.Num(_buildNow * 1000.0 / Stopwatch.Frequency, "F2"));
                 var e = breakdown.Extra;
                 b.Append(",\"gpuBound\":").Append(e[FrameBreakdown.GpuBoundIndex] > 0 ? "true" : "false").Append(",\"frame\":{");
                 for (int i = 0; i < FrameBreakdown.GpuBoundIndex; i++) b.Append(i > 0 ? "," : "").Append(TelemetryPrivacy.Str(FrameBreakdown.ExtraNames[i])).Append(':').Append(Json.Num(e[i]));

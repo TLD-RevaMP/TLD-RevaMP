@@ -17,6 +17,10 @@ public static class Env
 
     static Dictionary<string, string>? _file;
 
+    /// <summary>Tests: use these settings instead of the files (null: read the files again). The unit tests set an empty
+    /// map, so a machine's own tools.env (TLD_GAME_SOURCE on the test machines) can't change what they see.</summary>
+    public static void SetFileSettings(Dictionary<string, string>? settings) => _file = settings;
+
     /// <summary>The checkout this tool belongs to (src/TLDRevamp/Plugin.cs above the program or the current folder), or
     /// TLD_REPO_DIR; null when it runs on its own.</summary>
     public static string? RepoDir { get; set; } = FindRepo();

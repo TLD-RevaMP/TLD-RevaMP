@@ -44,7 +44,9 @@ namespace TLDRevamp.VR.Native
                 if (!first) b.Append(',');
                 first = false;
                 var t = c.GetType();
-                var prof = (GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:sharedProfile", t)?.GetValue(c) as Object) ?? (GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:profile", t)?.GetValue(c) as Object);
+                // the shared profile, else the volume's own copy if one was made (m_InternalProfile: "profile" is a property
+                // whose getter makes that copy, so it is never read here, and it was never a field)
+                var prof = (GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:sharedProfile", t)?.GetValue(c) as Object) ?? (GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:m_InternalProfile", t, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)?.GetValue(c) as Object);
                 b.Append("{\"go\":").Append(Json.Str(c.gameObject.name)).Append(",\"layer\":").Append(c.gameObject.layer)
                  .Append(",\"on\":").Append(c.isActiveAndEnabled ? "true" : "false")
                  .Append(",\"global\":").Append(GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:isGlobal", t)?.GetValue(c) is bool g && g ? "true" : "false")
@@ -214,11 +216,13 @@ namespace TLDRevamp.VR.Native
             foreach (var c in Object.FindObjectsOfType<Behaviour>())
             {
                 if (c == null || c.GetType().Name != "PostProcessVolume") continue;
-                foreach (var f in new[] { "sharedProfile", "profile" })
+                // the shared profile and the volume's own copy, if one was made (m_InternalProfile; the "profile" property
+                // would make one just by being read)
+                foreach (var f in new[] { "sharedProfile", "m_InternalProfile" })
                 {
                     var prof = (f == "sharedProfile"
                         ? GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:sharedProfile", c.GetType())
-                        : GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:profile", c.GetType()))?.GetValue(c) as Object;
+                        : GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessVolume:m_InternalProfile", c.GetType(), System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance))?.GetValue(c) as Object;
                     if (prof == null || !seen.Add(prof.GetInstanceID())) continue;
                     if (!(GameLookups.NamedField(typeof(UnityEngine.Component), "UnityEngine.Rendering.PostProcessing.PostProcessProfile:settings", prof.GetType())?.GetValue(prof) is System.Collections.IList list)) continue;
                     foreach (var st in list) if (st != null) yield return new Effect { Profile = prof.name, Setting = st };

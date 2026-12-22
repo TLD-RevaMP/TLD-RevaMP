@@ -32,17 +32,99 @@ static class ModCatalogTest
     static byte[] Verify(byte[] data, string file = null, int limit = 1024 * 1024) =>
         ModCatalog.Verify(Mod(), Release(data, file), data, limit, ValidId);
 
+    /// The catalog's pictures (docs/plans/MOD-MENU-IMAGES.md): icon hash, screenshots, relative addresses, the mirror.
+    static void Pictures()
+    {
+        string h1 = new string('a', 64), h2 = new string('b', 64), h3 = new string('c', 64);
+        const string rel = "{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\"}";
+        string Entry(string id, string extra) => "{\"id\":\"" + id + "\"," + extra + ",\"versions\":[" + rel + "]}";
+        string Shot(string url, string hash, long size) => "{\"url\":\"" + url + "\",\"sha256\":\"" + hash + "\",\"size\":" + size + "}";
+        string json = "{\"format\":1,\"imageMirror\":\"https://tldrevamp.com/mod-images/\",\"mods\":[" +
+            Entry("hashed", "\"icon\":\"https://raw.githubusercontent.com/o/i/main/hashed/icon.png\",\"iconSha256\":\"" + h1.ToUpperInvariant() + "\",\"iconSize\":1000") + "," +
+            Entry("badhash", "\"icon\":\"https://example.com/i.png\",\"iconSha256\":\"xyz\",\"iconSize\":1000") + "," +
+            Entry("toobig", "\"icon\":\"https://example.com/i.png\",\"iconSha256\":\"" + h1 + "\",\"iconSize\":" + (ModCatalog.MaxIconBytes + 1)) + "," +
+            Entry("relative", "\"icon\":\"pics/relative/icon.png\",\"screenshots\":[{\"url\":\"pics/relative/1.jpg\",\"sha256\":\"" + h1 + "\",\"size\":5000,\"caption\":\"  At   the\\n gas station  \"}]") + "," +
+            Entry("shots", "\"screenshots\":[" +
+                Shot("https://example.com/1.jpg", h1, 10) + "," +
+                "{\"url\":\"https://example.com/nohash.jpg\",\"size\":10}," +
+                "{\"url\":\"https://example.com/nosize.jpg\",\"sha256\":\"" + h2 + "\"}," +
+                Shot("https://example.com/big.jpg", h2, ModCatalog.MaxScreenshotBytes + 1) + "," +
+                Shot("https://example.com/q.jpg?user=42", h2, 10) + "," +
+                Shot("https://example.com/f.jpg#x", h2, 10) + "," +
+                Shot("http://example.com/plain.jpg", h2, 10) + "," +
+                Shot("https://user:pw\u0040example.com/u.jpg", h2, 10) + "," +
+                Shot("https://example.com:8443/p.jpg", h2, 10) + "," +
+                Shot("../up.jpg", h2, 10) + "," +
+                Shot("https://example.com/again.jpg", h1, 10) + "," +
+                "null," +
+                "{\"url\":\"https://example.com/2.jpg\",\"sha256\":\"" + h2 + "\",\"size\":10,\"caption\":\"" + new string('x', 200) + "\"}," +
+                Shot("https://example.com/3.jpg", h3, 10) + "," +
+                Shot("https://example.com/4.jpg", new string('d', 64), 10) + "," +
+                Shot("https://example.com/5.jpg", new string('e', 64), 10) + "," +
+                Shot("https://example.com/6.jpg", new string('f', 64), 10) + "," +
+                Shot("https://example.com/7.jpg", new string('0', 64), 10) + "]") + "," +
+            Entry("none", "\"description\":\"no pictures\"") + "]}";
+        var https = ModCatalog.Parse(Encoding.UTF8.GetBytes(json), "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/mods.json");
+        ModCatalog.Mod M(ModCatalog.Catalog c, string id) => c.Mods.Find(x => x.Id == id);
+        var hashed = M(https, "hashed");
+        Check("an icon with a good hash and size keeps them (hash lower-cased)", hashed.IconHash == h1 && hashed.IconSize == 1000);
+        Check("an icon with a bad hash or too large a size is kept unhashed", M(https, "badhash").Icon != null && M(https, "badhash").IconHash == null &&
+            M(https, "badhash").IconSize == 0 && M(https, "toobig").IconHash == null);
+        var relative = M(https, "relative");
+        Check("a relative icon reads against the catalog's address", relative.Icon == "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/pics/relative/icon.png");
+        Check("a relative screenshot too, its caption's spaces folded", relative.Screenshots.Count == 1 &&
+            relative.Screenshots[0].Url == "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/pics/relative/1.jpg" &&
+            relative.Screenshots[0].Caption == "At the gas station");
+        var shots = M(https, "shots").Screenshots;
+        Check("screenshots without hash/size, too large, with a query, fragment, user, port, http, a way up, or seen before are dropped; at most six",
+            shots.Count == ModCatalog.MaxScreenshots && shots[0].Url == "https://example.com/1.jpg" && shots[1].Url == "https://example.com/2.jpg" &&
+            shots[5].Url == "https://example.com/6.jpg");
+        Check("a long caption is cut", shots[1].Caption.Length == ModCatalog.MaxCaption);
+        Check("a mod with no pictures has an empty list, not null", M(https, "none").Screenshots != null && M(https, "none").Screenshots.Count == 0 && M(https, "none").Icon == null);
+        Check("the mirror is kept, and gives a picture's address by its hash", https.ImageMirror == "https://tldrevamp.com/mod-images/" &&
+            ModCatalog.MirrorUrl(https.ImageMirror, h1.ToUpperInvariant()) == "https://tldrevamp.com/mod-images/" + h1 && ModCatalog.MirrorUrl(null, h1) == null &&
+            ModCatalog.MirrorUrl(https.ImageMirror, "nothex") == null);
+        var noAddress = ModCatalog.Parse(Encoding.UTF8.GetBytes(json));
+        Check("without the catalog's address a relative picture is dropped", M(noAddress, "relative").Icon == null && M(noAddress, "relative").Screenshots.Count == 0);
+        var file = ModCatalog.Parse(Encoding.UTF8.GetBytes(json), "file:///C:/test/catalog/mods.json");
+        Check("a file catalog's relative pictures are files beside it", M(file, "relative").Icon == "file:///C:/test/catalog/pics/relative/icon.png");
+        Check("an absolute file picture is refused even in a file catalog", ModCatalog.ImageUrl("file:///etc/passwd", "file:///C:/test/mods.json") == null);
+        foreach (string mirror in new[] { "http://tldrevamp.com/m/", "https://tldrevamp.com/m", "https://tldrevamp.com/m/?id=1", "https://user:pw\u0040tldrevamp.com/m/" })
+        {
+            var c = ModCatalog.Parse(Encoding.UTF8.GetBytes("{\"format\":1,\"imageMirror\":\"" + mirror + "\",\"mods\":[]}"));
+            Check("mirror refused: " + mirror, c.ImageMirror == null);
+        }
+        // imageBase: the one place that says where the pictures are kept (a repository of their own, or a folder of this one)
+        string Based(string b) => "{\"format\":1,\"imageBase\":\"" + b + "\",\"mods\":[" + Entry("relative", "\"icon\":\"pics/relative/icon.png\",\"iconSha256\":\"" + h1 + "\",\"iconSize\":5," +
+            "\"screenshots\":[" + Shot("pics/relative/1.jpg", h2, 10) + "]") + "]}";
+        const string cat = "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/mods.json";
+        var repo = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based("https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/")), cat);
+        Check("imageBase https: relative pictures read against it", repo.ImageBase == "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/" &&
+            M(repo, "relative").Icon == "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/pics/relative/icon.png" &&
+            M(repo, "relative").Screenshots[0].Url == "https://raw.githubusercontent.com/TLD-RevaMP/mod-images/main/pics/relative/1.jpg");
+        var folder = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based("mod-images/")), cat);
+        Check("imageBase relative: a folder beside the catalog", M(folder, "relative").Icon == "https://raw.githubusercontent.com/TLD-RevaMP/TLD-RevaMP/refs/heads/dev/packaging/mod-images/pics/relative/icon.png");
+        var local = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based("mod-images/")), "file:///C:/test/catalog/mods.json");
+        Check("imageBase relative in a file catalog: files beside it", M(local, "relative").Screenshots[0].Url == "file:///C:/test/catalog/mod-images/pics/relative/1.jpg");
+        foreach (string bad in new[] { "http://example.com/i/", "https://example.com/i", "https://example.com/i/?x=1", "../up/", "/abs/", "https://user:pw\u0040example.com/i/" })
+        {
+            var c = ModCatalog.Parse(Encoding.UTF8.GetBytes(Based(bad)), cat);
+            Check("imageBase refused, its relative pictures dropped: " + bad, c.ImageBase == null && M(c, "relative").Icon == null && M(c, "relative").Screenshots.Count == 0);
+        }
+        Check("hashes: 64 hex only", ModCatalog.HashOf(" " + h1 + " ") == h1 && ModCatalog.HashOf(h1 + "0") == null && ModCatalog.HashOf(null) == null);
+    }
+
     static int Main()
     {
         var catalog = ModCatalog.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mods.json")));
-        Check("real catalog includes World Map, Trailer Hitches, TV Browser, Road End and RayTrace (Rossa88 withdrawn)", catalog.Mods.Count == 10 &&
-            catalog.Mods[0].Versions[0].Version == "0.4.0" && catalog.Mods[1].Versions[0].Version == "0.1.2" &&
-            catalog.Mods[2].Id == "anonymoustld.busgut" && catalog.Mods[3].Id == "anonymoustld.mountanything" && catalog.Mods[4].Id == "anonymoustld.terrainchoice" && catalog.Mods[5].Id == "tldrevamp.worldmap" && catalog.Mods[6].Id == "tldrevamp.trailerhitches" && catalog.Mods[7].Id == "tldrevamp.tvbrowser" && catalog.Mods[8].Id == "tldrevamp.roadend" && catalog.Mods[9].Id == "tldrevamp.raytrace" && !catalog.Mods.Exists(m => m.Id == "anonymoustld.rossa88"));
+        Check("real catalog includes World Map, Trailer Hitches, TV Browser, Road End, RayTrace, Car Editor, More Strength, Streetlight Color, Info Display, Car 11 Fix, Roadkill, Homebrew Radio and Road Signs (Rossa88 withdrawn)", catalog.Mods.Count == 18 &&
+            catalog.Mods[0].Versions[0].Version == "0.5.0" && catalog.Mods[1].Versions[0].Version == "0.2.0" &&
+            catalog.Mods[2].Id == "anonymoustld.busgut" && catalog.Mods[3].Id == "anonymoustld.mountanything" && catalog.Mods[4].Id == "anonymoustld.terrainchoice" && catalog.Mods[5].Id == "tldrevamp.worldmap" && catalog.Mods[6].Id == "tldrevamp.trailerhitches" && catalog.Mods[7].Id == "tldrevamp.tvbrowser" && catalog.Mods[8].Id == "tldrevamp.roadend" && catalog.Mods[9].Id == "tldrevamp.raytrace" && catalog.Mods[10].Id == "anonymoustld.careditor" && catalog.Mods[11].Id == "keijqk.morestrength" && catalog.Mods[12].Id == "keijqk.streetlightcolor" && catalog.Mods[13].Id == "keijqk.infodisplay" && catalog.Mods[14].Id == "anonymoustld.lamborghinifixes" && catalog.Mods[15].Id == "tldrevamp.roadkill" && catalog.Mods[16].Id == "tldrevamp.homebrewradio" && !catalog.Mods.Exists(m => m.Id == "anonymoustld.rossa88"));
         Check("HeadUnit valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[0], catalog.Mods[0].Versions[0], 16 << 20, _ => true) == null);
         Check("CarTrailer released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[1], catalog.Mods[1].Versions[0], 16 << 20, _ => true) == null);
         for (int i = 2; i < catalog.Mods.Count; i++)
             Check(catalog.Mods[i].Id + " released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[i], catalog.Mods[i].Versions[0], 16 << 20, _ => true) == null);
-        Check("real catalog offers Head Unit 0.2.0 an update to 0.4.0", ModCatalog.UpdateTo(catalog.Mods[0], "0.2.0", 16 << 20, _ => true)?.Version == "0.4.0");
+        Check("real catalog offers Head Unit 0.2.0 an update to 0.5.0", ModCatalog.UpdateTo(catalog.Mods[0], "0.2.0", 16 << 20, _ => true)?.Version == "0.5.0");
         // Older versions remain installable for hosts still using them.
         foreach (var m in catalog.Mods)
             foreach (var v in m.Versions)
@@ -55,12 +137,17 @@ static class ModCatalogTest
         Check("the same release is fine on that RevaMP", ModCatalog.ApprovalReason(needsNewer, needsNewer.Versions[0], 16 << 20, _ => true, "0.70.0") == null);
         Check("the older release that works is offered instead", ModCatalog.Offered(needsNewer, 16 << 20, _ => true, "0.69.1").Version == "1.0.0");
         Check("no update to a release this RevaMP can't use", ModCatalog.UpdateTo(needsNewer, "1.0.0", 16 << 20, _ => true, "0.69.1") == null);
+        var carEditor = catalog.Mods[10];
+        Check("Car Editor needs RevaMP 0.69.5 (object data): held back on 0.69.4, offered on 0.69.5",
+            ModCatalog.ApprovalReason(carEditor, carEditor.Versions[0], 16 << 20, _ => true, "0.69.4") == "Needs RevaMP 0.69.5." &&
+            ModCatalog.ApprovalReason(carEditor, carEditor.Versions[0], 16 << 20, _ => true, "0.69.5") == null);
         string json = "{\"format\":1,\"future\":{\"a\":[1,true]},\"mods\":[{\"id\":\"test.mod\",\"future\":42,\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\",\"future\":\"ok\"},{\"url\":\"https://example.com/evil.dll\"}]}]}";
         var parsed = ModCatalog.Parse(Encoding.UTF8.GetBytes(json));
         Check("unknown fields ignored, bad URL removed", parsed.Mods.Count == 1 && parsed.Mods[0].Versions.Count == 1);
         var icons = ModCatalog.Parse(Encoding.UTF8.GetBytes("{\"format\":1,\"mods\":[{\"id\":\"a\",\"icon\":\"https://example.com/a.png\",\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\"}]}," +
             "{\"id\":\"b\",\"icon\":\"http://example.com/b.png\",\"versions\":[{\"version\":\"1\",\"url\":\"https://github.com/o/r/releases/download/v/m.dll\"}]}]}"));
         Check("an https icon is kept, any other is dropped", icons.Mods[0].Icon == "https://example.com/a.png" && icons.Mods[1].Icon == null);
+        Pictures();
         foreach (string url in new[] { "http://github.com/o/r/releases/download/v/m.dll", "https://github.com.evil/o/r/releases/download/v/m.dll", "https://github.com@evil/o/r/releases/download/v/m.dll", "https://github.com/o/r/raw/main/mod.dll", "https://github.com/o/r/releases/download/v/m.dll?x=1", "file:///mod.dll" })
             Check("URL refused: " + url, !ModCatalog.ReleaseUrl(url));
         Check("URL dot segments refused before normalization", !ModCatalog.ReleaseUrl("https://github.com/o/r/releases/download/v/../m.dll") && !ModCatalog.ReleaseUrl("https://github.com/o/r/releases/download/v/%2e%2e"));
@@ -143,6 +230,10 @@ static class ModCatalogTest
         Check("today's default stays", ModCatalog.CatalogAddress(ModCatalog.DefaultUrl) == ModCatalog.DefaultUrl);
         Check("a test catalog stays", ModCatalog.CatalogAddress("file:///C:/catalog/mods.json") == "file:///C:/catalog/mods.json");
         Check("no address stays none", ModCatalog.CatalogAddress(null) == null);
+        // how far a catalog can be trusted goes by the address it was read from
+        Check("the default address: Https", ModCatalog.TrustOf(ModCatalog.DefaultUrl) == ModCatalog.CatalogTrust.Https);
+        Check("a file address: Local", ModCatalog.TrustOf("file:///tmp/mods.json") == ModCatalog.CatalogTrust.Local);
+        Check("http or nothing: None", ModCatalog.TrustOf("http://example.com/mods.json") == ModCatalog.CatalogTrust.None && ModCatalog.TrustOf(null) == ModCatalog.CatalogTrust.None);
         Console.WriteLine(fails == 0 ? "ALL PASS" : fails + " FAILED");
         return fails == 0 ? 0 : 1;
     }

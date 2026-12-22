@@ -24,6 +24,9 @@ static class DevPatchesTest
     {
         ("DevPlugin.cs", "new Harmony", 1, "applies the attribute patches of this list"),
         ("ScriptProfiler.cs", "new Harmony", 2, "bridge profiler: times the methods it is told to, removed when it stops"),
+        ("UiSweep.cs", "new Harmony", 1, "a sweep over every button, only once `uisweep guard` asks"),
+        ("UiSweep.cs", "Application.OpenURL", 1, "the sweep writes the address down instead of opening a browser"),
+        ("UiSweep.cs", "Application.Quit", 2, "the sweep writes a Quit click down instead of ending the game"),
         ("CrashLab.cs", "carscript.DamageStuff", 1, "crash recorder: notes the game's crash-damage input while recording"),
         ("Diagnostics/AttachLog.cs", "attachablescript.Detach", 1, "log"),
         ("Diagnostics/AttachLog.cs", "save_attachable.Load", 1, "log"),
@@ -36,6 +39,11 @@ static class DevPatchesTest
         ("Diagnostics/PoiAlignLog.cs", "poiGenScript.AlignPosToRoad", 1, "log"),
         ("Diagnostics/SceneChangeLog.cs", "menuhandler.LoadScene", 1, "log"),
         ("Diagnostics/SlotPartDestroyLog.cs", "tosaveitemscript.OnDestroy", 1, "log"),
+        ("Diagnostics/SnowLab.cs", "fpscontroller.RayStuff", 1, "snowball probe: presses pickup/use once when asked from the bridge"),
+        ("Fixes/LoadAudit.cs", "fpscontroller.Update", 1, "load diagnostic"),
+        ("Fixes/LoadAudit.cs", "mapSettingScript.Update", 1, "load diagnostic"),
+        ("Fixes/LoadAudit.cs", "menuhandler.LoadMap", 1, "load diagnostic"),
+        ("Fixes/LoadAudit.cs", "tosaveitemscript.DistUnFreezeRB", 1, "load diagnostic"),
         ("Fixes/LoadWatch.cs", "fpscontroller.Update", 1, "load diagnostic"),
         ("DriveLab.cs", "fpscontroller.Update", 1, "scripted test drive: holds the driver's view"),
         ("DriveLab.cs", "inputscript.Update", 1, "scripted test drive: steering and pedals"),
@@ -76,6 +84,7 @@ static class DevPatchesTest
     /// Files allowed to have a prefix that returns bool (it can skip the game's method) or that writes __result.
     static readonly (string File, string Why)[] MaySkip =
     {
+        ("UiSweep.cs", "opening web pages and quitting are held while a test clicks every button; nothing of the game's own"),
         ("WorldGenLab.cs", "switches world generation steps off to time the others; all on unless the bridge says so"),
     };
 

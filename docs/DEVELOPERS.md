@@ -266,11 +266,20 @@ runs the check with the bridge command `mods check`.
 Otherwise the catalog is fetched when the Mods screen is opened or **Refresh** is pressed. Offline, the screen says the
 catalog is unavailable and installed mods keep working. The default catalog is this repository's `packaging/mods.json`
 on the `dev` branch (`ModCatalog.DefaultUrl`); override it with `[Mods] CatalogUrl` in
-`BepInEx/config/tldrevamp.core.cfg`.
+`BepInEx/config/tldrevamp.core.cfg`, or in game in Settings → Revamp → Mods → Mod catalog address (Reset there goes back to the default).
 
 **The catalog is the only approval.** A downloaded DLL must match its catalog SHA-256. Only GitHub release assets are
 accepted (`ModCatalog.ReleaseUrl`), with bounded downloads and single-DLL ZIP validation. The newest valid catalog
 version is offered. New releases become available when the catalog changes, without a RevaMP release.
+
+**Unverified versions** are the one way past that, and only by the player's choice: the **Unverified** switch on a
+mod's Versions card (`[Mods] ShowUnverified`, off by default, remembered) also lists that mod's newer GitHub releases the
+catalog doesn't have yet (`ModUnverified`). They come only from the repository the catalog already takes the mod from,
+and only releases named like its catalog ones (the newest catalog version's tag and asset name with the version swapped,
+so one mod of a shared repository such as TLD-Mods is never offered as another); drafts never. They are marked
+*unverified* (and *pre-release*), installing one asks first, and its zip must be a safe archive with only the mod's DLL
+at the catalog's path; there is no hash to match. Its row then says *Unverified version x*. The start-up check offers
+nothing older than what is installed, so an unverified version stays until a newer one is installed.
 When API mods differ at join, `ModsNeeded` lists the host's required files and every problem before Reject. The
 required-mods screen (`src/TLDRevamp/Net/ModsScreen.Needed.cs`: **Install**, **Install all**, **Enable**, **Copy list**)
 installs identical hashes from the catalog; the host never sends mod files.
@@ -340,12 +349,13 @@ zip, writes `INSTALL.txt` with the version, ships the third-party licence texts,
 contains configs, logs, third-party mods, or personal strings in the DLLs.
 
 Releases for players are the **player edition** (`-p:RevampEdition=player`, `src/TLDRevamp/PlayerEdition.cs`): the same
-code with the developer things off. Settings → Revamp has no Debugging or Branding section, the developer keys are
-hidden and ignored (their bindings stay in the cfg; the game's own F1 developer menu stays), every debug overlay and
-the WIP mark are off (the performance overlay starts hidden; Page Up shows it), marks and reports are never shared
+code with the developer things off. Settings → Revamp has no Debugging section, the developer keys are
+hidden and ignored (their bindings stay in the cfg; the game's own F1 developer menu stays), every debug overlay is
+off (the performance overlay starts hidden; Page Up shows it), marks and reports are never shared
 with other players, the background health, item and part watches don't run, and the config's debug bridge is ignored
 (only an explicit `-tldbridge` on the command line starts it, for the test tools). `tools/package.sh` and
-`tools/previewrelease.py` build it; `tools/build.sh` and `tools/devrelease.py` build the full dev edition.
+`tools/previewrelease.py` build it. The "TLD RevaMP <version> · WIP" mark stays on in it, as in a dev build, so shared
+footage shows the game runs RevaMP (Settings → Revamp → Filmmaking turns it off); `tools/build.sh` and `tools/devrelease.py` build the full dev edition.
 
 Other build and release steps:
 
@@ -386,6 +396,27 @@ Inline expected byte vectors remain ordinary assertions.
 
 Source builds deploy two BepInEx plugins: `TLDRevamp.dll` runs the game features, and `TLDRevamp.Dev.dll` holds labs, probes, diagnostic loggers, test bots, network simulation, debug panels and overlays. Build `src/TLDRevamp.Dev/TLDRevamp.Dev.csproj` to build both; `tools/build.sh` deploys both. Player releases ship without Dev. To add a lab, register its bridge commands, settings, keys and optional observations through the core hooks, and tick or draw it from the Dev runner. Core must never reference Dev.
 
+
+### Shared test machines: the quiet window
+
+Several people (or sessions) can run test games on one machine at once, except while someone measures performance:
+then the machine must be quiet. The measuring side writes one line to `~/QUIET-WINDOW` on that machine:
+
+```
+<owner> until <ISO time>
+```
+
+for example `biomes-perf until 2026-12-15T14:28:52+01:00 (far water A/B)` (a time without a zone is that machine's
+local time; anything after the time, and further lines, are notes, shown to whoever is refused). Keep it short
+(30 minutes at most) and delete the file when done.
+
+Every guarded test launch (`tools/game.py launch` and the scripts on top of it, on either machine) refuses while the
+window holds, and says who holds it, until when, and to use the other machine or wait. It checks when the launch is
+asked for and again inside the admitted unit just before the game starts, because a launch can wait in the admission
+broker's queue for minutes. The owner's own launches pass with `TLD_QUIET_OWNER=<owner>` in the environment. A window
+whose time is past is ignored with a warning; a file that can't be read as that line holds for 30 minutes from when it
+was written, and the refusal shows the line it found and the form it expected. A target that can't be reached is a refusal too, not "no window".
+
 ## Release model
 
 - **Releases** are published from `main` as a GitHub release with the version tag `v<version>`. The assets are the
@@ -408,8 +439,9 @@ See [LICENSING.md](LICENSING.md).
 
 ## After a game update
 
-Refresh `lib/` with `tools/libs.sh`, build the core and Dev plugins, then run
-`bash tools/unit/run-all.sh GameLookupsTest`. The test lists unresolved lookups and patch targets,
+Refresh `lib/` with `tools/libs.sh`, then run `bash tools/unit/run-all.sh GameLookupsTest`; it builds the core and
+Dev plugins (Release) itself first when their DLLs are missing or older than the source, so the patch check never
+reads a stale build. The test lists unresolved lookups and patch targets,
 plus dynamic targets it cannot check. Known optional input probes and preloader-injected aliases
 are printed separately; other missing members fail the test. Optional rendering types need
 `Unity.Postprocessing.Runtime.dll` in `lib/` to be checked offline.

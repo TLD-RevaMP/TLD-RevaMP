@@ -10,6 +10,8 @@ second Steam user): a TV spawned between them, switched on, and its page used fr
   G. local and private addresses are refused
   I. the mouse: a click where a start-page link shows takes both machines there; the pointer and the zoom are the
      same on both
+  J. the TV's volume: the second player, not at the keyboard, turns it down and the host up; both machines have the
+     TV at the same level and play it so (test games are muted: the sound sources' volume is checked, not loudness)
   H. a replay recorded on the host holds the TV's pictures and shows them on the TV's copy
   TLD_TEST_MODS=TvBrowser tools/tvbrowser.py [--no-build] [--relay iad|off]"""
 import os
@@ -162,6 +164,19 @@ with game.ProtectedSession():
         print(" shots:", call(h, "Shot", "tv_host_zoom"), call(L, "Shot", "tv_second_zoom"))
         call(h, "Zoom", 100); time.sleep(1)
         print(" host unfocus:", call(h, "Unfocus"))
+
+        # J. the TV's volume, set by anyone near it, the same on both machines
+        base = {s: state(s).get("volume", 0) for s in (h, L)}
+        print(" second turns it down:", [call(L, "TvVolume", -1) for _ in range(3)][-1])
+        until(lambda: all(state(s).get("tvVolume") == 70 for s in (h, L)), 15); time.sleep(0.5)
+        sh, sl = state(h), state(L)
+        verdict("J. the second player turns the TV down: 70 % on both machines", sh.get("tvVolume") == sl.get("tvVolume") == 70 and sh.get("driver") == -1,
+                f"host {sh.get('tvVolume')}, second {sl.get('tvVolume')}, driver {sh.get('driver')}")
+        verdict("J. both machines play it at that level", all(base[s] > 0 and abs(state(s).get("volume", 0) - base[s] * 0.7) < 1e-3 for s in (h, L)),
+                f"host {base[h]:.2f} -> {sh.get('volume', 0):.3f}, second {base[L]:.2f} -> {sl.get('volume', 0):.3f}")
+        print(" host turns it up:", call(h, "TvVolume", 1))
+        until(lambda: all(state(s).get("tvVolume") == 80 for s in (h, L)), 15)
+        verdict("J. the host turns it up: 80 % on both", state(h).get("tvVolume") == state(L).get("tvVolume") == 80, f"host {state(h).get('tvVolume')}, second {state(L).get('tvVolume')}")
 
         # H. a replay on the host: the TV's pictures recorded and shown on its copy
         print(" host focus:", call(h, "Focus")[:120])

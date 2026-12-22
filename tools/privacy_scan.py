@@ -2,6 +2,11 @@
 """Scan the tracked files for things that must not be in this repository: personal paths, LAN addresses, Steam IDs,
 keys and tokens, binaries, and decompiled game code. CI runs it on every pull request; run it before you push.
 
+Names that must never be published but can't be listed in git (your machine, host and user names, other people's
+names) go in a local deny file outside the repository: one regular expression per line, matched case-insensitively,
+blank lines and lines starting with # ignored. The scan reads $TLD_PRIVACY_DENY, else $TLD_PUBLISH_DENY, else
+~/.config/tld-revamp/publish-deny. CI has no such file, so there the scan runs without it.
+
   tools/privacy_scan.py [files...]     default: every file git tracks (and untracked new ones)
   tools/privacy_scan.py --capture <feedback-folder-or-zip> [--forbid "player/persona name" ...]
 """
@@ -16,6 +21,8 @@ CHECKS = [
     ("a LAN or private IP address", re.compile(r"\b(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01]))\.\d{1,3}\.\d{1,3}\b")),
     ("a Steam ID", re.compile(r"\b7656119\d{10}\b")),
     ("a private key", re.compile(r"BEGIN [A-Z ]*PRIVATE KEY")),
+    # a maintainer's release key file from the 0.70.0 tests (updates aren't signed; still never in git)
+    ("a RevaMP release key file", re.compile(r"^revamp-update-key \d+\s*$")),
     ("a GitHub or Steam API token", re.compile(r"\bgh[opsur]_[A-Za-z0-9]{20,}|\bgithub_pat_\w{20,}|\b[0-9A-F]{32}\b(?=.*(?:key|token))", re.I)),
     ("an email address", re.compile(r"[\w.+-]+@(?!users\.noreply\.github\.com|anthropic\.com)[\w-]+\.[\w.-]*[a-z]{2,}\b", re.I)),
     # the game's own classes, as a decompiler writes them: the mod patches these, it never defines them
@@ -82,6 +89,30 @@ def is_systemd_unit(text):
     if local == "user" and re.match(r"^\d+\.service$", domain):
         return True
     return local in SYSTEMD_UNIT_NAMES
+
+
+def local_deny_path():
+    """The local deny file: names that must not be published, kept outside git (see the module doc)."""
+    return pathlib.Path(os.environ.get("TLD_PRIVACY_DENY") or os.environ.get("TLD_PUBLISH_DENY")
+                        or os.path.expanduser("~/.config/tld-revamp/publish-deny"))
+
+
+def local_deny(path=None):
+    """The local deny file's patterns, compiled (case-insensitive). No file: none. A pattern that doesn't compile is
+    reported by its line number only (printing it would put the private name in the output)."""
+    path = path or local_deny_path()
+    try: lines = path.read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeDecodeError): return []
+    patterns = []
+    for number, line in enumerate(lines, 1):
+        text = line.strip()
+        if not text or text.startswith("#"): continue
+        try: patterns.append(re.compile(text, re.I))
+        except re.error: print(f"privacy scan: {path} line {number} is not a valid pattern; skipped", file=sys.stderr)
+    return patterns
+
+
+DENIED = "a name on the local deny list"
 
 
 def tracked():
@@ -160,6 +191,39 @@ def bundle_bytes(data):
         return None
 
 
+# The catalog's pictures (docs/CONTRIBUTING.md, "Adding pictures for your mod"): only these paths, only a PNG icon or a
+# JPEG screenshot with no metadata, each under 1 MB (the size check below already holds for them).
+MOD_PICTURE = re.compile(r"\Apackaging/mod-images/[a-z0-9][a-z0-9.\-]*/(?:icon\.png|[1-6]\.jpg)\Z")
+
+
+def bare_jpeg(p):
+    """A JPEG whose segments are all picture data: no EXIF, XMP, comment or other application block (APP0 JFIF is fine)."""
+    data = p.read_bytes()
+    if data[:3] != b"\xff\xd8\xff": return False
+    i = 2
+    while i + 4 <= len(data):
+        if data[i] != 0xFF: return False
+        marker = data[i + 1]
+        if marker == 0xFF: i += 1; continue
+        if marker == 0xD9: return i + 2 == len(data)
+        if marker == 0xDA: return data.rfind(b"\xff\xd9") == len(data) - 2      # the scan itself runs to the end
+        if marker in (0xFE, 0xE1, 0xE2, 0xED, 0xEE, 0xEF) or 0xE3 <= marker <= 0xEC: return False   # COM, EXIF/XMP, ICC, IPTC...
+        n = int.from_bytes(data[i + 2:i + 4], "big")
+        if n < 2: return False
+        i += 2 + n
+    return False
+
+
+def bare_png_pixels(p):
+    """A PNG with no text, EXIF or time chunks (colour and gamma chunks are picture data)."""
+    data = p.read_bytes()
+    if data[:8] != b"\x89PNG\r\n\x1a\n": return False
+    i, kinds = 8, set()
+    while i + 8 <= len(data):
+        n = int.from_bytes(data[i:i + 4], "big"); kinds.add(data[i + 4:i + 8]); i += 12 + n
+    return i == len(data) and not kinds & {b"tEXt", b"zTXt", b"iTXt", b"eXIf", b"tIME"}
+
+
 def program_strings(p):
     data = p.read_bytes()
     if data[:4] != b"\x7fELF" and data[:2] != b"MZ": return None
@@ -178,7 +242,9 @@ def bare_png(p):
     return i == len(data) and kinds <= {b"IHDR", b"IDAT", b"IEND"}
 
 
-def scan(paths):
+def scan(paths, deny=None):
+    """Every check on the given repository paths; deny: the local deny patterns (default: the local deny file's)."""
+    deny = local_deny() if deny is None else deny
     found = []
     for rel in paths:
         if rel in SKIP: continue
@@ -187,30 +253,38 @@ def scan(paths):
         if rel in BUNDLES:
             data = bundle_bytes(p.read_bytes())
             if data is None: found.append((rel, 0, "not a readable Unity asset bundle", ""))
-            else: found.extend(scan_text(rel, "\n".join(m.decode("ascii") for m in re.findall(rb"[\x20-\x7e]{4,}", data))))
+            else: found.extend(scan_text(rel, deny=deny, text="\n".join(m.decode("ascii") for m in re.findall(rb"[\x20-\x7e]{4,}", data))))
             continue
         if rel in PROGRAMS:
             text = program_strings(p)
             if text is None: found.append((rel, 0, "not an ELF or PE program", ""))
-            else: found.extend(scan_text(rel, text))
+            else: found.extend(scan_text(rel, deny=deny, text=text))
             continue
         if BINARY.search(rel):
             found.append((rel, 0, "a binary file", "")); continue
         if p.stat().st_size > 1_000_000:
             found.append((rel, 0, "a file over 1 MB", "")); continue
+        if MOD_PICTURE.match(rel):
+            ok = bare_jpeg(p) if rel.endswith(".jpg") else bare_png_pixels(p)
+            if not ok: found.append((rel, 0, "a catalog picture with metadata (or not a PNG/JPEG)", ""))
+            continue
         if rel in IMAGES:
             if not bare_png(p): found.append((rel, 0, "an image with metadata (or not a PNG)", ""))
             continue
         try: text = p.read_text(encoding="utf-8")
         except UnicodeDecodeError:
             found.append((rel, 0, "a non-text file", "")); continue
-        found.extend(scan_text(rel, text))
+        found.extend(scan_text(rel, deny=deny, text=text))
     return found
 
 
-def scan_text(rel, text):
-    """The content checks for one file's text; rel is its repository path (it decides the stub exemption)."""
+def scan_text(rel, text, deny=()):
+    """The content checks for one file's text; rel is its repository path (it decides the stub exemption); deny: the
+    local deny patterns (names that must not be published)."""
     found = []
+    for rx in deny:
+        for m in rx.finditer(text):
+            found.append((rel, text.count("\n", 0, m.start()) + 1, DENIED, m.group(0)[:60]))
     for what, rx in CHECKS:
         for m in rx.finditer(text):
             if what.startswith("a LAN") and ALLOWED_IP.match(m.group(0)): continue

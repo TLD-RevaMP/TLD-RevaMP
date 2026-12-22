@@ -83,7 +83,7 @@ class Agent:
     def __init__(self, remote=REMOTE_HOST):
         remote = remote or tldenv.need_second()
         lock_machines()
-        env = dict(os.environ, TLD_REMOTE=remote)
+        env = tldenv.second_env(remote)
         with phase("agent"):
             self.p = subprocess.Popen([sys.executable, str(ROOT / "tools/mpagent.py")], env=env, stdin=subprocess.PIPE,
                                       stdout=subprocess.PIPE, text=True, bufsize=1)
@@ -119,9 +119,17 @@ def local_build_hash():
     return hashlib.sha1(dll.read_bytes()).hexdigest()
 
 
-def running_build(remote=None):
+def bridge_of(remote=None):
+    """A bridge to this machine's game (None), the second machine's (ssh), or the second copy on this machine (TLD_SECOND_LOCAL)."""
     from bench import Bridge
-    try: return Bridge(remote)("ping").get("build")
+    if remote and not tldenv.is_ssh(remote):
+        c = tldenv.second_copy()
+        return Bridge(port=int(c["TLD_BRIDGE_PORT"]), game_dir=c["TLD_DIR"], compat=c.get("TLD_TEST_COMPAT"), steam_ns=c.get("TLD_STEAM_NS") or None)
+    return Bridge(remote)
+
+
+def running_build(remote=None):
+    try: return bridge_of(remote)("ping").get("build")
     except Exception: return None
 
 
@@ -181,8 +189,8 @@ def _want_deployed():
 def deployed_ok(remote=None):
     """Does this machine's (or the second one's) game already have exactly this build's files, and the bridge on?"""
     want = _want_deployed()
-    if remote is None:
-        g = tldenv.GAME_DIR
+    if remote is None or not tldenv.is_ssh(remote):
+        g = tldenv.GAME_DIR if remote is None else pathlib.Path(tldenv.second_copy()["TLD_DIR"])
         have = {k: _sha1(g / k) for k in want}
         cfg = g / "BepInEx/config/tldrevamp.core.cfg"
         bridge = cfg.exists() and any(l.strip() == "Bridge = true" for l in cfg.read_text().splitlines())
@@ -281,7 +289,7 @@ def ensure_both(build=True, restart=True):
     deploy when a game already has the files."""
     lock_machines()
     t0 = time.time()
-    env = dict(os.environ, TLD_REMOTE=REMOTE_HOST)
+    env = tldenv.second_env(REMOTE_HOST)
     game_py = [sys.executable, str(ROOT / "tools/game.py")]
     need_build = build and build_needed()
     if restart and not need_build:
@@ -305,7 +313,7 @@ def ensure_both(build=True, restart=True):
         # bridge answering ping with the expected build.
         def go():
             try: launch()
-            except SystemExit as ex: print(f"ensure_both: the {label}'s launch: {ex}", flush=True)
+            except (SystemExit, RuntimeError) as ex: print(f"ensure_both: the {label}'s launch: {ex}", flush=True)
         go()
         t1 = time.time(); retried = False
         while time.time() - t1 < 180:
@@ -319,21 +327,31 @@ def ensure_both(build=True, restart=True):
         print(f"ensure_both: {label} bridge up on {got} after {time.time() - t0:.0f}s", flush=True)
 
     def kept(label, remote):
-        from bench import Bridge
-        b = Bridge(remote)
+        b = bridge_of(remote)
         for c in ("mp stop", "net relay off", "timescale 1"):
             try: b(c)
             except Exception: pass
         KEPT.add(label)
         print(f"ensure_both: the {label}'s game kept (build {want}), session stopped", flush=True)
 
+    # both games on this machine (TLD_SECOND_LOCAL): two launches in one second raced for the bench's GPU lease, one granted
+    # and the other refused ("hidden PID/window/listener proof timed out", modsync_twoplayer 2026-12-19): the second copy's
+    # launch waits until this machine's own launch call has returned
+    desktop_launched = threading.Event()
+
+    def launch_desktop():
+        try: game.launch()
+        finally: desktop_launched.set()
+
     def desktop():
-        if not restart and not need_build and running_build() == want and deployed_ok() and _in_test_prefix(None):
-            return kept("desktop", None)
-        print("desktop: loading build", want, flush=True)
-        if game.running(): game.quit_game()
-        if not deployed_ok(): game.deploy_local()
-        bring_up("desktop", game.launch, game.running, running_build)
+        try:
+            if not restart and not need_build and running_build() == want and deployed_ok() and _in_test_prefix(None):
+                return kept("desktop", None)
+            print("desktop: loading build", want, flush=True)
+            if game.running(): game.quit_game()
+            if not deployed_ok(): game.deploy_local()
+            bring_up("desktop", launch_desktop, game.running, running_build)
+        finally: desktop_launched.set()
 
     def laptop():
         if lap_quit: lap_quit.result()
@@ -347,8 +365,14 @@ def ensure_both(build=True, restart=True):
         elif not restart: subprocess.run(game_py + ["quit"], env=env)
         def alive():
             import launchguard
+            if not tldenv.is_ssh(REMOTE_HOST):
+                c = tldenv.second_copy()
+                return launchguard.run(launchguard.specification(False, c["TLD_DIR"], c["TLD_TEST_COMPAT"], int(c["TLD_BRIDGE_PORT"]), c.get("TLD_STEAM_NS", "")), "status")["running"]
             return launchguard.run(launchguard.specification(True), "status", REMOTE_HOST)["running"]
-        bring_up("laptop", lambda: subprocess.run(game_py + ["launch"], env=env), alive, lambda: running_build(REMOTE_HOST))
+        def launch_laptop():
+            if tldenv.SECOND_LOCAL: desktop_launched.wait(600)
+            subprocess.run(game_py + ["launch"], env=env)
+        bring_up("laptop", launch_laptop, alive, lambda: running_build(REMOTE_HOST))
 
     sides = [_Side(desktop), _Side(laptop)]
     for s in sides: s.join()
@@ -385,13 +409,14 @@ def seeded_both(L):
 
 def _game_prefixes(remote=None):
     """Only the exact leased copy on the selected machine; unrelated games are irrelevant."""
-    want = tldenv.REMOTE_TEST_COMPAT if remote else tldenv.TEST_COMPAT
-    game_dir = tldenv.REMOTE_GAME if remote else str(tldenv.GAME_DIR)
+    local_second = bool(remote) and not tldenv.is_ssh(remote)
+    want = (tldenv.second_copy().get("TLD_TEST_COMPAT", "") if local_second else tldenv.REMOTE_TEST_COMPAT) if remote else tldenv.TEST_COMPAT
+    game_dir = (tldenv.second_copy()["TLD_DIR"] if local_second else tldenv.REMOTE_GAME) if remote else str(tldenv.GAME_DIR)
     # each game as "<its game folder>|<its prefix>": when both test games run on one machine (TLD_JOIN=ip), the other
     # side's game is there too, and only the one started from this side's game folder is this side's
     cmd = (f'echo "want={want}"; echo "game={game_dir}"; for p in $(pgrep -f "TheLongDrive[.]exe"); do e=$(tr "\\0" "\\n" < /proc/$p/environ 2>/dev/null); '
            'echo "$(echo "$e" | grep -m1 "^STEAM_COMPAT_INSTALL_PATH=" | cut -d= -f2-)|$(echo "$e" | grep -m1 "^STEAM_COMPAT_DATA_PATH=" | cut -d= -f2-)"; done | sort -u')
-    if remote: r = subprocess.run(tldenv.ssh_args(remote)[:-1] + bench.SSH_MUX + [remote, cmd], capture_output=True, text=True)
+    if tldenv.is_ssh(remote): r = subprocess.run(tldenv.ssh_args(remote)[:-1] + bench.SSH_MUX + [remote, cmd], capture_output=True, text=True)
     else: r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True)
     lines = r.stdout.splitlines()
     want = lines[0][5:].rstrip("/") if lines and lines[0].startswith("want=") else ""
@@ -456,6 +481,8 @@ def _wanted_data_path(game_dir, remote=None):
     """
     if not game_dir:
         return ""
+    if remote and not tldenv.is_ssh(remote):
+        return os.path.join(os.path.expandvars(str(game_dir)), "TheLongDrive_Data")
     if remote:
         q = tldenv.remote_quote
         cmd = f"echo {q(str(game_dir).rstrip('/') + '/TheLongDrive_Data')}"
@@ -523,8 +550,8 @@ def cleanup_run(remote=None, ports=None):
         return {"tunnel": {}, "sockets": [], "kept": ["already cleaned up"]}
     _CLEANED.add(key)
     out = {"tunnel": {}, "sockets": [], "kept": []}
-    if not remote:
-        return out
+    if not tldenv.is_ssh(remote):
+        return out   # no remote, or the second copy on this machine: no tunnel or control socket was made
     out["tunnel"] = bench.close_tunnel(remote, ports.tunnel_port)
     out["sockets"] = relaynet.remove_control_socket(ports)
     if not out["tunnel"].get("forward") and not out["tunnel"].get("master"):
@@ -582,7 +609,7 @@ def preflight(h, L):
     import testdisplay
     for label, side, remote in sides:
         try:
-            profile = "remote" if remote else "desktop"
+            profile = "remote" if tldenv.is_ssh(remote) else "desktop"
             testdisplay.check(testdisplay.verify(side, profile), profile)
         except RuntimeError as ex:
             bad.append(f"{label} profile: {ex}")
@@ -604,7 +631,8 @@ def preflight(h, L):
     # the ownership checks: the bridge each machine answers on, the build each reports, and the tunnel.
     # These are SCENARIO checks (is this the right build, on the right port, in the right prefix), so they are
     # skipped with TLD_PREFLIGHT=0 - unlike the safety profile above, which is never skipped.
-    if skip_scenario:
+    if skip_scenario or tldenv.SECOND_LOCAL:
+        # (TLD_SECOND_LOCAL: no tunnel or second machine whose ownership there is to check; both bridges were proven above)
         if bad: sys.exit("PREFLIGHT FAILED:\n  " + "\n  ".join(bad))
         return
     facts = {"host_prefix": (tldenv.TEST_COMPAT, in_prefix.get("desktop") and _prefixes_of(None) or []),
@@ -705,10 +733,10 @@ def join_both(h, L, tries=3, wait=60, rehost=True):
 def restart_both(build=True):
     if build:
         game.build()
-        r = subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "deploy"], env=dict(os.environ, TLD_REMOTE=REMOTE_HOST))
+        r = subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "deploy"], env=tldenv.second_env(REMOTE_HOST))
         if r.returncode != 0: sys.exit("deploy failed")
     game.quit_game(); game.launch()
-    env = dict(os.environ, TLD_REMOTE=REMOTE_HOST)
+    env = tldenv.second_env(REMOTE_HOST)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "quit"], env=env)
     subprocess.run([sys.executable, str(ROOT / "tools/game.py"), "launch"], env=env)
 

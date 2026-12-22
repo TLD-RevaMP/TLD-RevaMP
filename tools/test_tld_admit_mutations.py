@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import tempfile
+import unittest
 
 ROOT = Path(__file__).resolve().parent
 CORE_SOURCE = (ROOT / 'tld_admit_core.c').read_text()
@@ -143,7 +144,7 @@ def main():
         mock_live.mkdir(mode=0o700)
 
         systemctl_anchor = '"/usr/bin/systemctl"'
-        assert ADMIT_SOURCE.count(systemctl_anchor) == 5, 'systemctl replacement anchor changed'
+        assert ADMIT_SOURCE.count(systemctl_anchor) == 6, 'systemctl replacement anchor changed'
         live_anchor = "Path(f'/run/user/{os.getuid()}/tld-admission')"
         assert TEST_SOURCE.count(live_anchor) == 1, 'live-state replacement anchor changed'
 
@@ -176,6 +177,8 @@ def main():
         }
 
         env = dict(os.environ)
+        # the policy tests' opt-in: here they meet only the fake systemctl and the private runtime folder below
+        env['TLD_REAL_BROKER_TESTS'] = '1'
         env['PATH'] = str(fake_bin) + os.pathsep + env.get('PATH', '')
         env['XDG_RUNTIME_DIR'] = str(private_xdg)
 
@@ -243,6 +246,15 @@ def main():
         print('killed mutation: private runtime writes live state', flush=True)
 
     print(f'{len(MUTATIONS) + 2} safety mutations detected')
+
+
+class SafetyMutations(unittest.TestCase):
+    """The same run under `python3 -m unittest` (as a script it found no tests there and reported 0 run)."""
+
+    def test_every_safety_mutation_is_detected(self):
+        if shutil.which(os.environ.get('CC', 'cc')) is None:
+            self.skipTest('no C compiler (cc, or $CC): the broker variants cannot be built')
+        main()   # every check is an assert: a surviving mutation or a broken baseline raises here
 
 
 if __name__ == '__main__':

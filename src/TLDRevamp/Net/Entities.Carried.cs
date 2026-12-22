@@ -16,13 +16,13 @@ namespace TLDRevamp.Net
         public static long CarriedSent, CarriedSwitches, CarriedNoCar, CarriedReleasedClaims, CarriedTakeovers;
 
         /// Owner: the car our player sits in, if this held item rides in it; its pose in the car's frame.
-        internal static uint CarriedBy(Ent e, Transform t, Quaternion q, out Vector3 lp, out Quaternion lq)
+        /// `tp`, `q`: the pose the state sends (OwnerPose.Read); the car's frame is read the same way.
+        internal static uint CarriedBy(Ent e, Vector3 tp, Quaternion q, out Vector3 lp, out Quaternion lq)
         {
             lp = default; lq = Quaternion.identity;
             EntitySeats.LocalSeat(out uint car, out _);
             if (car == 0 || car == e.NetId || !Entities.TryGetEntity(car, out var c) || c.Root == null) return 0;
-            var ct = c.Root.transform;
-            lp = ct.InverseTransformPoint(t.position); lq = Quaternion.Inverse(ct.rotation) * q;
+            OwnerPose.InFrame(c.Root.transform, tp, q, out lp, out lq);
             CarriedSent++;
             return car;
         }

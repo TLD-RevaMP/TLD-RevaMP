@@ -223,6 +223,38 @@ namespace TLDRevamp.Fixes
             }
         }
 
+        /// The road atlas, a step at a time: the shadow's dots of the chunks FinishedShadow(chunk) will read (the 3 x 3
+        /// around it; main road only: those on x = 0, and the chunk above's too). Makes at most one missing dot chunk
+        /// (the game's UpdDotChunk, terrain heights at its dots) and says whether they were all there already.
+        internal static bool ShadowDotsReady(roadGenScript real, Vector3d chunk)
+        {
+            if (!ShadowUsable(real)) return true;
+            var g = Get(real).G;
+            bool mainOnly = !g.hasSideRoad;
+            for (int dz = -1; dz <= (mainOnly ? 2 : 1); dz++)
+                for (int dx = -1; dx <= 1; dx++)
+                {
+                    var c = mainscript.GetChunkPos(chunk, dx, dz, g.chunkSize);
+                    if (mainOnly && c.x != 0.0) continue;
+                    if (g.chunks.ContainsKey(c)) continue;
+                    g.UpdDotChunk(c);
+                    return false;
+                }
+            return true;
+        }
+
+        /// The road atlas (WorldGen.RoadAtlasService): road chunk `chunk` finished in this generator's shadow (its dots, the
+        /// 3x3 around it, its own roads and its links up and right, by the game's code and every fix on it, nothing
+        /// generated or placed), on the main thread. The shadow, to read right away (its far chunks are dropped again
+        /// by Evict), or null when it can't stand for this generator.
+        internal static roadGenScript FinishedShadow(roadGenScript real, Vector3d chunk)
+        {
+            if (!ShadowUsable(real)) return null;
+            var s = Get(real);
+            Finish(s, new List<Vector3d> { chunk });
+            return s.G;
+        }
+
         // ------------------------------------------------------------------ the lookup
 
         private struct Cand { public roadGenScript.roadClass R; public int Index; public double Lb; }

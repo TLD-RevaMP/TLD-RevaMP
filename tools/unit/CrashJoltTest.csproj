@@ -1,0 +1,5 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- offline unit test of CrashJolt's rule (how much of a car's one-frame speed change counts as a crash) -->
+  <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
+  <ItemGroup><Compile Include="CrashJoltTest.cs" /><Compile Include="../../src/TLDRevamp/Fixes/GameBugs/CrashJoltRules.cs" /></ItemGroup>
+</Project>

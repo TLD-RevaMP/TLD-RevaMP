@@ -580,8 +580,9 @@ namespace TLDRevamp.Net
             if (attachedRides && !lockChange && (!(e.SentHeld || e.SentStored))) { e.RestWindow = default; StatesSkippedAttached++; return; }
             var rb = e.Root.GetComponent<Rigidbody>();
             var t = RagdollFrame(e);
-            var g = mainscript.GlobalFromUnityPos(t.position);
-            var q = t.rotation;
+            var poseBody = t == e.Root.transform ? rb : t.GetComponent<Rigidbody>();
+            OwnerPose.Read(t, poseBody, out var tp, out var q);   // the body's pose at the stamp's physics step
+            var g = mainscript.GlobalFromUnityPos(tp);
             bool stored = IsStored(e.Root), wStored = stored != e.SentStored;
             bool held = IsHeld(e.Root), wHeld = held != e.SentHeld;
             bool handPose = EntityHands.LocalHandPose(e, held, stored, locked, out var handPos, out var handRot);
@@ -605,7 +606,6 @@ namespace TLDRevamp.Net
             bool wSig = e.SigRepeat > 0;
             if (wSig) e.SigRepeat--;
             bool limbs = EntityRagdolls.RagdollMoved(e);
-            var poseBody = t == e.Root.transform ? rb : t.GetComponent<Rigidbody>();
             bool wAwake = poseBody != null && !poseBody.isKinematic && !poseBody.IsSleeping() &&
                           (poseBody.velocity.sqrMagnitude > RestSpeed * RestSpeed || poseBody.angularVelocity.sqrMagnitude > RestSpin * RestSpin);
             bool corpseRoot = t != e.Root.transform && rb != null && rb.velocity.sqrMagnitude > RestSpeed * RestSpeed;
@@ -672,7 +672,7 @@ namespace TLDRevamp.Net
             stamp = EntityProxyPresentation.PoseStamp(stamp, e.LastPoseStamp, first);
             e.LastPoseStamp = stamp;
             Vector3 lp = default; Quaternion lq = Quaternion.identity;
-            uint carriedBy = held ? EntityHands.CarriedBy(e, t, q, out lp, out lq) : !stored && !locked && !compact ? RidingCar(e, t, q, out lp, out lq, resting: final || !moving) : 0;
+            uint carriedBy = held ? EntityHands.CarriedBy(e, tp, q, out lp, out lq) : !stored && !locked && !compact ? RidingCar(e, t, tp, q, out lp, out lq, resting: final || !moving) : 0;
             if (locked && lockFrame != 0) { carriedBy = lockFrame; lp = lockPos; lq = lockRot; }
             else if (lockContainer != 0) { lp = lockPos; lq = lockRot; }
             WS.Reset();

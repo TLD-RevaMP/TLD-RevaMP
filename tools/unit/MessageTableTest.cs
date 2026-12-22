@@ -69,8 +69,8 @@ static class MessageTableTest
         int serverAt = mp.IndexOf("switch (type)"), serverEnd = mp.IndexOf("void OnTransport", serverAt), clientAt = mp.IndexOf("switch (type)", serverEnd);
         Check("ModsNeeded replaces every host file transfer route", mp.Contains("case Protocol.ModsNeeded:") &&
             !mp.Contains("ModFetch") && !mp.Contains("ModChunk") && !mp.Contains("ModOffer") && !mp.Contains("UploadTick"));
-        Check("required list is sent reliably before readable refusal", mp.Contains("ModsNeeded.Write(_w, Session.MyName(), mods.Needed, mods.Problems);") &&
-            mp.Contains("T.Send(c, _w, SteamTransport.SendReliable);\n                Reject(c, mods.Describe(), Protocol.RejectOther);"));
+        Check("required list is sent reliably before readable refusal", mp.Contains("ModSync.Write(_w, hostList);") &&
+            mp.Contains("T.Send(c, _w, SteamTransport.SendReliable);\n                Reject(c, JoinErrors.ModsHeader("));
         Check("Mp.cs has its two dispatchers", serverAt > 0 && serverEnd > serverAt && clientAt > serverEnd);
         string Method(string owner, string name)
         {

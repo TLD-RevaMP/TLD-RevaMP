@@ -216,8 +216,14 @@ static class SettingsFeatureSourceTest
             data.Contains("public static string MalformedSnapshotReason()") &&
             !data.Contains("public static string MalformedSnapshotReason(int"),
             "the reason helper still takes a protocol number: the wording must not be protocol-shaped");
+        // in THIS refusal, from its reason to the return that ends it: Welcome has other refusals with the same
+        // code, so a code anywhere in the handler passed even with the malformed-snapshot refusal's own one gone
+        int reasonAt = welcome.IndexOf("MalformedSnapshotReason()", StringComparison.Ordinal);
+        int reasonEnd = reasonAt < 0 ? -1 : welcome.IndexOf("return;", reasonAt, StringComparison.Ordinal);
         Check("S-P1.19 the refusal carries a reject code",
-            welcome.Contains("RejectCode = Protocol.RejectOther"));
+            reasonAt >= 0 && reasonEnd > reasonAt &&
+            welcome.Substring(reasonAt, reasonEnd - reasonAt).Contains("RejectCode = Protocol.RejectOther"),
+            "the malformed-snapshot refusal sets no reject code of its own");
 
         // the refusal ABORTS the handler: the rest of Welcome (the terrain mode, the world load) is not
         // processed, so a malformed snapshot is neither applied nor half-applied.

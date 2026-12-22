@@ -484,6 +484,7 @@ namespace TLDRevamp
     internal static class SessionLog { internal static void Event(string kind, uint net = 0, uint other = 0, int item = -1, int slot = -1, int from = -1, int to = -1, string result = null, uint epoch = 0, int count = 0, float value = 0) { } }
     internal static class Json { internal static string Str(string s) => "\"" + s + "\""; }
 }
+namespace TLDRevamp.Fixes { internal static class JoinedBodies { internal static void Invalidate() { } } }
 namespace HarmonyLib
 {
     [AttributeUsage(AttributeTargets.Class)] public class HarmonyPatch : Attribute { public HarmonyPatch(Type t, string s) { } public HarmonyPatch(Type t, string s, Type[] args) { } }

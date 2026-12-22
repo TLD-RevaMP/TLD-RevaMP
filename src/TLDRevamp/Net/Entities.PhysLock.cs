@@ -245,22 +245,35 @@ namespace TLDRevamp.Net
         internal static float OwnGhostDepenetration = 1f;   // m/s
         internal static void EndGhostOnOwn(Ent e)
         {
-            if (e.Root != null && ReleaseOverlapsCar(e))
-            {
-                float back = Time.realtimeSinceStartup + GentleS;
-                foreach (var rb in e.Root.GetComponentsInChildren<Rigidbody>(true))
-                {
-                    rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero;
-                    if (!_gentle.ContainsKey(rb)) _gentle[rb] = (rb.maxDepenetrationVelocity, back);
-                    rb.maxDepenetrationVelocity = OwnGhostDepenetration;
-                }
-                GhostsEndedInCar++;
-            }
+            if (Gentle(e, stop: true)) GhostsEndedInCar++;
             e.ReleaseGhost = false;
             Entities.ShowLockCollisions(e);
             GhostsEndedOnOwn++;
         }
         public static long GhostsEndedInCar;
+
+        /// A copy made ours by a claim (a car's contents claimed with the car, a cargo, body or item claim): the kinematic
+        /// copy sat where the network put it, a limb or a corner a few centimetres into the car's colliders, and turned
+        /// dynamic with the game's 10 m/s way out of an overlap. A player's corpse claimed with the car it lay in (12-19)
+        /// pushed the car 94 km/h in one step: the game counted a crash and the driver died. Out gently instead, as a ghost
+        /// ending inside a car; its motion stays (it moves with the car).
+        public static long ClaimedInCarGentle;
+        internal static void GentleClaimInCar(Ent e) { if (Gentle(e, stop: false)) ClaimedInCarGentle++; }
+
+        /// Every body of `e` that overlaps a car: maxDepenetrationVelocity OwnGhostDepenetration for GentleS, then its own value
+        /// again (GentleTick). `stop`: its motion zeroed too.
+        private static bool Gentle(Ent e, bool stop)
+        {
+            if (e.Root == null || !ReleaseOverlapsCar(e)) return false;
+            float back = Time.realtimeSinceStartup + GentleS;
+            foreach (var rb in e.Root.GetComponentsInChildren<Rigidbody>(true))
+            {
+                if (stop) { rb.velocity = Vector3.zero; rb.angularVelocity = Vector3.zero; }
+                if (!_gentle.ContainsKey(rb)) _gentle[rb] = (rb.maxDepenetrationVelocity, back);
+                rb.maxDepenetrationVelocity = OwnGhostDepenetration;
+            }
+            return true;
+        }
         internal static float GentleS = 3f;   // the gentle way out of the car lasts this long, then the body's own value again
         private static readonly System.Collections.Generic.Dictionary<Rigidbody, (float was, float until)> _gentle = new System.Collections.Generic.Dictionary<Rigidbody, (float, float)>();
         private static readonly System.Collections.Generic.List<Rigidbody> _gentleDone = new System.Collections.Generic.List<Rigidbody>();

@@ -2,6 +2,7 @@
 import hashlib
 import json
 import os
+import re
 import pathlib
 import shlex
 import subprocess
@@ -10,7 +11,7 @@ import sys
 import tldenv
 
 
-def specification(remote=False, game_dir=None, compat=None, port=None):
+def specification(remote=False, game_dir=None, compat=None, port=None, steam_ns=None):
     raw_port = port if port is not None else os.environ.get('TLD_REMOTE_BRIDGE_PORT' if remote else 'TLD_BRIDGE_PORT')
     if raw_port is None:
         raise RuntimeError('set an explicit unique TLD_BRIDGE_PORT / TLD_REMOTE_BRIDGE_PORT')
@@ -22,7 +23,14 @@ def specification(remote=False, game_dir=None, compat=None, port=None):
             'proton': str(tldenv.REMOTE_PROTON if remote else tldenv.PROTON),
             'slr': str(tldenv.REMOTE_SLR if remote else tldenv.SLR),
             'profile': 'remote' if remote else 'desktop', 'port': int(raw_port),
-            'desktop': tldenv.REMOTE_DESKTOP if remote else tldenv.DESKTOP}
+            'desktop': tldenv.REMOTE_DESKTOP if remote else tldenv.DESKTOP,
+            # the quiet window's owner (~/QUIET-WINDOW on the target): its own launches pass, nobody else's
+            'quiet_owner': os.environ.get('TLD_QUIET_OWNER', '').strip(),
+            # a game of a SECOND Steam client (another account) runs in that client's namespace: its run folder on the
+            # target (tools/steamns.sh); empty: the user's own, first client
+            # (steam_ns given: this copy's, whatever the environment says: two copies of one run on different clients)
+            'steam_ns_by_slr': os.environ.get('TLD_REMOTE_STEAM_NS_BY_SLR' if remote else 'TLD_STEAM_NS_BY_SLR', '') in ('1', 'true', 'yes'),
+            'steam_ns': (os.environ.get('TLD_REMOTE_STEAM_NS' if remote else 'TLD_STEAM_NS', '') if steam_ns is None else steam_ns).strip()}
 
 
 BROKER_STAGE_SCRIPT = """
@@ -111,8 +119,16 @@ def program(spec, action):
     folder = pathlib.Path(__file__).parent
     sources = {name: (folder / (name+'.py')).read_text() for name in ('testdisplay', 'testlaunch')}
     shim = folder / 'launchshim.py'
+    steamns = folder / 'steamns.sh'
+    if not steamns.is_file():
+        raise RuntimeError('steamns.sh is missing; the target cannot start a game for a second Steam client')
     if not shim.is_file():
         raise RuntimeError('the launch shim is missing; the target cannot compose a contained launch')
+    # testdisplay seeds a fresh prefix from settings-template.tldc next to its own __file__, which on the target is
+    # the temporary folder below: the template has to travel with it (without it a new copy's first launch refused)
+    template = folder / 'settings-template.tldc'
+    if not template.is_file():
+        raise RuntimeError('the settings template is missing; a fresh prefix could not be seeded')
     # The broker may live in another checkout on the target; the guard looks for it there.
     broker_dir = str(folder)
     return ('import sys, types, pathlib, json, os, tempfile\n'
@@ -120,20 +136,33 @@ def program(spec, action):
             '_dir=_tf.mkdtemp(prefix="tld-launch-")\n'
             'os.chmod(_dir,0o700)\n'
             '__file__=os.path.join(_dir,"tld-guard-program.py")\n'
+            f'open(os.path.join(_dir,"settings-template.tldc"),"w",encoding="utf-8").write({template.read_text(encoding="utf-8")!r})\n'
             't=types.ModuleType("tldenv"); t.APP_ID="1017180"; '
             f't.STEAM=pathlib.Path(os.path.expanduser(os.path.expandvars({spec["steam"]!r}))); sys.modules["tldenv"]=t\n'
             f't=types.ModuleType("testprefix"); t.LOW_GFX={LOW_GFX!r}; sys.modules["testprefix"]=t\n'
             + ''.join(f'm=types.ModuleType({name!r}); sys.modules[{name!r}]=m; m.__dict__["__file__"]=os.path.join(_dir,{name!r}+".py"); exec({src!r},m.__dict__)\n' for name,src in sources.items())
             + f'shim_src={shim.read_text()!r}\n'
+            + f'steamns_src={steamns.read_text()!r}\n'
             + f'os.environ["TLD_ADMIT_SEARCH_DIR"]={broker_dir!r}\n'
+            + _forwarded_size()
             + BROKER_STAGE_SCRIPT
             + 'import sys as _sys\n'
             + 'shim_path=os.path.join(_dir,"launchshim.py")\n'
             + 'open(shim_path,"w",encoding="utf-8").write(shim_src)\n'
             + 'os.chmod(shim_path,0o700)\n'
+            + 'steamns_path=os.path.join(_dir,"steamns.sh")\n'
+            + 'open(steamns_path,"w",encoding="utf-8").write(steamns_src)\n'
+            + '_sys.modules["testlaunch"].__dict__["STEAMNS_PATH"]=steamns_path\n'
             + '_sys.modules["testlaunch"].__dict__["SHIM_PATH"]=shim_path\n'
             + f'try:\n    result=sys.modules["testlaunch"].operate({spec!r}, {action!r})\n    print(json.dumps(result))\n'
             + 'except Exception as exc:\n    print(json.dumps({"guard_error": str(exc) if isinstance(exc, RuntimeError) else "target identity/preflight unavailable: " + type(exc).__name__ + ": " + str(exc)[:200]}))\n    sys.exit(64)\n')
+
+
+def _forwarded_size():
+    """This run's TLD_TEST_SIZE (testdisplay.profile), for the target's guard program too: it writes the game's window
+    size and checks it, so both sides must agree. Only a plain WxH is forwarded."""
+    size = os.environ.get('TLD_TEST_SIZE', '').lower()
+    return f'os.environ["TLD_TEST_SIZE"]={size!r}\n' if re.fullmatch(r'\d{3,4}x\d{3,4}', size) else ''
 
 
 def command(spec, action):

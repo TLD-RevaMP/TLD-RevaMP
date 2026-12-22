@@ -59,6 +59,10 @@ wearing) runs only where it counts. `MpApi.SessionTime` is the host's clock on e
 happen at the same moment everywhere (a video's position). `MpApi.SendEvent` / `OnEvent` carry short messages that
 are not object state.
 
+On a joiner, `SessionStarted` comes once the host has accepted it: its world is loaded and its player stands in it.
+An object shared before that (in `Awake`, or while the joiner's world loads) stays on that machine until then and is
+shared at that moment, with no re-share needed. An event a joiner sends before then is lost.
+
 Limits, checked by the host before anything is passed on: records up to `MaxRecordBytes` (8 KB by default), edits
 and events up to 1 KB, 60 messages a second per player (bursts of 120), 1,000 objects per player, finite positions,
 records and poses only from the current owner. Bridge: `mp mods` (counters, objects). Reflection paths name the real member
@@ -134,6 +138,69 @@ At most `MaxObjectDataBytes` (4 KB) per item and mod, 16 mods per item: `SetObje
 mod's data. The server, every player and the world file hold the same limit, so data past it is neither shared nor
 saved. The handler gets a copy of the bytes.
 
+## Breaks RevaMP makes
+
+In a session RevaMP makes other players' breaks on this machine with the game's own `breakablescript.Break` (API 8):
+a creature another player kills dies here too, and a player who joins late gets everything broken before (that is how
+the corpses show up). A mod that patches `Break` to count kills or breaks can tell these apart while `Break` runs:
+
+```csharp
+[HarmonyPatch(typeof(breakablescript), "Break")]
+static class CountKills
+{
+    static void Postfix(breakablescript __instance)
+    {
+        if (MpApi.BreakIsPast) return;            // made again for a late joiner or an object back in view: counted before
+        if (MpApi.BreakFromOtherPlayer) { /* another player's kill, seen here */ }
+        else { /* this machine's own */ }
+    }
+}
+```
+
+- **`BreakFromOtherPlayer`**: the break is another player's, shown on this machine's copy.
+- **`BreakIsPast`**: a past break made again: everything a late joiner gets, and a broken object that comes back
+  into view. Always together with `BreakFromOtherPlayer`. Without this check, each join counts the session's kills
+  again.
+- Pieces of the world (a fence, a sign) say only `BreakFromOtherPlayer`: a joiner's past and live ones arrive alike.
+- Both are false outside `Break`, outside a session, and with a RevaMP before API 8. To load with an older RevaMP, read
+  them in a method of their own (`MissingMethodException` there means they don't exist yet).
+
+## The road atlas
+
+Any part of the world's road network, worked out from the seed without loading it (API 9): for a far map, road signs,
+a route planner. Roads come in 10 km road chunks; each holds its dots (road ends and junctions) and the road links the
+game keeps there (those between its own dots and those to the chunks above and right):
+
+```csharp
+if (RoadAtlas.Available)
+{
+    RoadAtlas.ChunkAt(x, z, out int i, out int j);
+    var chunk = RoadAtlas.Chunk(i, j);   // null while it is made: ask again later (RoadAtlas.OnChunkReady)
+    if (chunk != null)
+        foreach (var link in chunk.Links)   // link.Kind (Main / Side / SideEmpty), link.Length (m), link.Path (x, z every ~10 m)
+            Draw(link.Coarse);              // the course within 15 m, a few points per km
+}
+```
+
+- **The same for every player:** the links come from the game's own road generator with RevaMP's same-world fixes,
+  run on a copy that places nothing; each course is the game's road builder on flat ground (the game steps 10 m in 3D,
+  so on a slope its points sit a little farther apart along the same line: about 1 mm a metre on a 5 % grade). A link's `From` and `To` are
+  dot ids (`RoadAtlas.NodeId(i, j, dot)`): a junction is the dot several links share.
+- **Buildings:** `RoadAtlas.Places(i, j)` gives the buildings the game puts in a road chunk (about one per 10 km²),
+  each with its building id and prefab name, whether it stands by the main road, a side road or away from roads, and
+  the link it stands by (`From`, `To`, `Along`). It needs the 3 x 3 road chunks around (asking queues them). Made by
+  the game's own building generator code; about 96 % stand within 60 m of where the game puts them (the game pushes
+  a building farther out on a sloped road; a few go to another road nearby).
+- **Cost:** a chunk's links take about a millisecond of the main thread (in RevaMP's per-frame budget, nearest chunks
+  first), their courses a few milliseconds on a worker thread. The objects never change once handed out, so a mod can
+  read them on its own worker; it should, for anything that walks many chunks.
+- **Kept:** up to `MaxChunks` (240) chunks, the farthest from the player dropped first and made again when asked.
+  `World` changes when the world does; a chunk is only good for the world it came from.
+- **Not available** (`Available` false): old 2023 terrain, image maps, and without RevaMP. A terrain that lays its
+  own road courses (Biomes' hairpins on its main road) gets the game's course here.
+- To load with a RevaMP before API 9, touch `RoadAtlas` only in a method of its own (`TypeLoadException` there means
+  it doesn't exist yet).
+
 ## 1. Why this is needed
 
 TLD Revamp shares the game's own things: cars, items, parts, building contents, doors and switches, the radio,
@@ -190,16 +257,23 @@ disabled, the required-mods screen offers **Enable** for it; the player restarts
 The required-mods screen recognizes the multiplayer registration id even when it differs from the plugin GUID;
 the browser records that association when queuing a change. No wire fields were added (protocol 45).
 
-- **The host has a mod the joiner lacks, or another version or file of it:** the host sends `ModsNeeded`
-  (`Net/ModsNeeded.cs`), then refuses the join with a readable reason. The mods screen fetches the same live catalog
-  as the browser and offers only a release whose DLL SHA-256 equals the host's hash. The host never sends files.
-  Install downloads from the catalog, verifies the bytes, saves them under `BepInEx/plugins/TLDRevampMods/` and sets
-  an older managed copy aside (`.replaced`). Install all handles every installable row in turn. Restart the game,
-  then join again: BepInEx loads plugins once. Disabled required mods offer Enable. A hand-installed copy is
-  replaced the same way (it is set aside as `.replaced`) unless its DLL also holds other plugins. Mods absent from the catalog name their author as the download route. Copy list copies each
-  name and version with its catalog source link, followed by problem lines.
-- **The joiner has a mod the host doesn't, or a type version differs:** the screen includes the remove or update
-  line, and the host logs `[anomaly] mods differ`.
+- **Mod sync (protocol 65):** the joiner's Hello lists every mod it runs (BepInEx plugins and TLD Loader mods, each
+  with its DLL's SHA-256); RevaMP's own folder is left out. Every mod must match (`ModSync.StrictPlugins`, on; TLD
+  Loader mods while `Mods.LoaderModsMustMatch` is on). With a refusal the host sends `ModsNeeded` with its list
+  (`Net/ModSync.cs`: hashes and download sources, never files) and names, in its log and chat, files it installed by
+  hand that the joiner lacks.
+  The joiner gets one question (`Net/ModSyncPrompt.cs`): the mods it lacks, labelled Official RevaMP (every file in the
+  joiner's own catalog) or Third party, downloaded only from the stated source, checked against the host's and the
+  catalog's hashes, and put in a mod set for that host that the preloader uses for one start (`Net/ModSets.cs`). The
+  player's own mods are back at the next start. A file with no download source is named on the same screen: its file
+  name, the folder it goes in, version, size and the first 8 digits of its hash (Copy list gives full paths and
+  hashes), for the joiner to get from the host and put there; the next join takes it from there.
+  A host may also name a mod mirror (`Mods.MirrorUrl`, Settings → Revamp, empty by default): an https address of its
+  own list in the mod catalog's format, for mods the catalog doesn't have. Joiners see those as Third party with the
+  mirror's domain and a one-line warning, download them only from the addresses that list gives, and keep a file only
+  when it matches both the list's and the host's SHA-256. No address on the way may resolve into a private network.
+- **The joiner has a mod the host doesn't:** a difference too; the host's set leaves it out, and the host logs
+  `[anomaly] mods differ`.
 
 The catalog is the list of installable releases. The DLL hash proves that the downloaded file matches that list
 and the host's file. Hand-installed mods still load normally. A modified game can lie about its own hashes: this
@@ -472,12 +546,55 @@ with the multiplayer API.
 The Mods screen is a list like the RevaMP launcher's Mods page, drawn with the game's own menu pieces: tabs **All mods**
 and **Installed**, a search (name, author, description, id, tags), a sort (*Most downloaded*, *Recently updated*,
 *Name*), and one row per mod with its buttons. A mod may carry optional `"tags"` in the catalog (at most six short
-words; the launcher shows them too) and an optional `"icon"`: an https PNG or JPEG of at most 256 KB, shown in the
-row at 95% of its height, at its left edge (cropped to a square, kept a week in `BepInEx/cache/tldrevamp-modicons/`; the
-launcher reads the same field). A mod without one shows its initials on a plain square in a colour from its id. Download counts and dates come from GitHub's release lists of the repositories
+words; the launcher shows them too) and an optional `"icon"`: a PNG or JPEG of at most 256 KB, shown in the row at
+95% of its height, at its left edge (cropped to a square; the launcher reads the same field). A mod without one shows its
+initials on a plain square in a colour from its id; one whose icon is still on its way shows the square plain.
+Clicking a row opens the mod's card (see "Mod pictures" below). Download counts and dates come from GitHub's release lists of the repositories
 the catalog's URLs name (`api.github.com/repos/<owner>/<repo>/releases`), summed over a mod's versions by tag/file;
 each list is kept for an hour in `BepInEx/cache/tldrevamp-modstats/`, and a list that can't be fetched leaves its
 mods without numbers. The required-mods screen shown when joining (below) keeps the tapes.
+
+### Mod pictures
+
+A catalog mod may show what it looks like before it is installed (docs/plans/MOD-MENU-IMAGES.md). Its catalog entry
+may carry, besides `"icon"`:
+
+```json
+"iconSha256": "<sha256 of the icon file>", "iconSize": 41213,
+"screenshots": [ { "url": "https://.../1.jpg", "sha256": "<sha256>", "size": 301877, "caption": "The radio in the dash" } ]
+```
+
+- `screenshots`: at most six, each a PNG or JPEG of at most 1 MB and 2560x1440 pixels (1920x1080 JPEG is best), with
+  its `sha256` and `size` (an entry without them is dropped); `caption` at most 80 characters.
+- `iconSha256` and `iconSize` together: the icon is checked and kept by its hash. Without them it is kept a week by its
+  address and fetched again after that.
+- Addresses are `https` (no query, fragment, user or port) or a relative path. A relative path is read against the
+  catalog's optional top-level `"imageBase"` (an https folder ending in `/`, or a folder relative to the catalog, like
+  `"mod-images/"`), else against the catalog's own address, so a `file://` test catalog's pictures can sit beside it.
+  `imageBase` is the one place that says where the pictures are kept: entries stay `"<mod id>/icon.png"`. The catalog
+  in this repository has `"imageBase": "mod-images/"`: the pictures are in `packaging/mod-images/<mod id>/`, next to it
+  (`docs/CONTRIBUTING.md`, "Adding pictures for your mod").
+- The catalog's optional top-level `"imageMirror"` (an https folder ending in `/`) is asked once for `<sha256>` when a
+  picture's own address fails; the hash check means it can serve nothing else.
+- Old RevaMP ignores all of these.
+
+`tools/modimages.py <id> <icon> <screenshot>...` makes them: the icon cut square at 256x256, the screenshots scaled to
+fit 1920x1080 as JPEGs under 1 MB, every picture's metadata (EXIF: camera, place, user name) left out, and the catalog
+lines printed with hashes and sizes. Pictures show the mod itself in the game: no adverts, no other mods' work, and
+nobody makes pictures for another author's mod without them.
+
+In game, clicking a row opens the mod's card: its screenshots (a big picture with the game's arrows, the count and the
+caption, a strip of thumbnails; clicking the picture fills the screen with it; Left/Right page, Esc steps back), the whole
+description, the numbers and the row's main button. A mod without screenshots says "No pictures yet". Rows with
+pictures say how many. Pictures are fetched only when something on screen needs them (icons for the rows, screenshots
+for an open card), two at a time, with plain GETs that carry no id, version or cookie; the image host sees the player's
+address, as for any download. Each is checked against its catalog hash and pixel limits (read from the file's header,
+before any decoder), kept in `BepInEx/cache/tldrevamp-modimages/<sha256>.img` (48 MB at most, least recently used
+first) and never fetched again; a picture that fails isn't asked for again in that game run. Decoding is Unity's
+texture download reading the kept file, off the main thread; icons and thumbnails are scaled down on the GPU, and a
+card holds at most three full pictures. Closing the Mods list frees every picture's texture (the files stay).
+`tools/unit/ModImageCacheTest.csproj` tests the cache and checks; the bridge's `mods view detail=<id> gallery=...` and
+`mods images` drive and count them in game.
 
 Managed installs have **Disable / Enable** and **Remove** controls, including local entries when the catalog is
 offline. A row's state reads **On**, **Off**, **On at next start** or **Off at next start** (with *· update to v…*
@@ -500,6 +617,20 @@ version older than the one **Install** would take is *kept*: `BepInEx/disabled-m
 *· kept (newest v…)*, and the start-up check offers no update for it. Any other install of the mod (**Update**, a newer
 version from **Versions**, the start-up updates, the required-mods screen) clears the keep.
 
+An installed mod with a BepInEx config (`Config.Bind`) has **Settings**: a card with one row per setting, in the order
+the mod binds them (sections in the order they first appear), with the setting's description under it. A `bool` is an
+**On / Off** button, an enum or an `AcceptableValueList` cycles its values, an `int`, `float` or `double` with an
+`AcceptableValueRange` is a slider over the range (whole numbers for an `int`), a `UnityEngine.Color` gets R, G and B
+sliders (0-255) with a swatch and its hex (its alpha is kept), a `KeyCode` or `KeyboardShortcut` waits for a key, and
+a `string` or a number without a range is typed. A slider's number can be clicked and typed exactly (clamped to the
+range, whole for an `int`; not rounded to the slider's steps). Any other type shows its value and points at the file. Changes go
+straight to the config, so the mod's `SettingChanged` fires at once; a slider's file write waits for the end of the
+drag. A value the mod changes while the card is open shows on the card. A setting tagged read-only the way BepInEx's
+ConfigurationManager reads it (a tag object with a public `bool ReadOnly = true`, usually a `ConfigurationManagerAttributes`
+class the mod declares: `new ConfigDescription("...", null, new ConfigurationManagerAttributes { ReadOnly = true })`) is
+shown, not changed: its value as plain text across the row, wrapped, for status lines the mod writes. A mod doesn't
+need to patch the card for any of this.
+
 `TLDRevamp.Preloader.dll` is installed under `BepInEx/patchers/TLDRevamp/`. Its initializer replays durable intent
 before the chainloader scans plugins. BepInEx 5.4.23's `TypeLoader.FindPluginTypes` uses
 `Directory.GetFiles(..., "*.dll", SearchOption.AllDirectories)`; naming a subfolder "disabled" does not disable it.
@@ -520,9 +651,11 @@ Bridge commands: bare `mods` retains the Loader-mod status command; `mods list` 
 registration used by Hello), and a readable state. `mods enable <id>` / `mods disable <id>` queue changes;
 `mods remove <id>` queues removal using the same file path as the screen. Existing `mp mods` is unchanged.
 For the list itself: `mods open` / `mods close`; `mods view [search=<text>|-] [tab=all|installed] [sort=0|1|2]
-[scroll=<0..1>] [ask=<question>] [press=<id>:<button label>] [pick=<version>|close]` sets what a player would and
-returns the rows as shown, and the open Versions card's rows (`+` stands for a space; `pick` presses a version's button
-on that card); `mods ui` dumps the menu's layout and `mods sprite <name>` saves a UI sprite's texture.
+[scroll=<0..1>] [ask=<question>] [press=<id>:<button label>] [pick=<version>|close|unverified] [answer=yes|no]` sets
+what a player would and returns the rows as shown, and the open Versions card's rows (`+` stands for a space; `pick`
+presses a version's button on that card, `pick=unverified` its Unverified switch; `answer` clicks the open question's
+Yes or No); `mods settings <plugin id>` opens a mod's settings card; `mods ui` dumps the menu's layout and
+`mods sprite <name>` saves a UI sprite's texture.
 The external `modtogglecheck.py --selftest` is offline; its live mode works only on one hidden, isolated test copy of
 the game and verifies loading, disabling, enabling and removal while disabled across restarts. It must be run
 separately.

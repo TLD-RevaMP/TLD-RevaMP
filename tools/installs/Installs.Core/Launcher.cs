@@ -73,8 +73,10 @@ public static class Launcher
     }
 
     /// <summary>Start the copy's game with its launch options (or <paramref name="options"/> instead, for this launch only), then
-    /// <paramref name="args"/>. Windows: returns once the game is up; <paramref name="onExit"/> runs when it closes.</summary>
-    public static Process? Launch(Store store, CopyInfo c, Action<string> log, bool force = false, IEnumerable<string>? args = null, Action? onExit = null, string? options = null)
+    /// <paramref name="args"/>. Windows: returns once the game is up; <paramref name="onExit"/> runs when it closes. On Windows
+    /// it goes through Steam when Steam is set up for it (<see cref="SteamLaunch"/>), so Steam's overlay works in the game;
+    /// <paramref name="direct"/> starts it here regardless.</summary>
+    public static Process? Launch(Store store, CopyInfo c, Action<string> log, bool force = false, IEnumerable<string>? args = null, Action? onExit = null, string? options = null, bool direct = false)
     {
         var opts = LaunchOptions.Parse(options ?? c.LaunchOptions);
         RefuseAutomatedTestLaunch(args, opts);
@@ -88,13 +90,72 @@ public static class Launcher
             c = new Builder(store, log).Build(c.Name, force: false).GetAwaiter().GetResult();
         Builder.EnsureTelemetry(c, log);   // copies made before telemetry was on by default
         Process? p;
-        if (Env.Windows) p = LaunchWindows(store, c, log, args, onExit, force, opts);
+        if (Env.Windows) p = !direct && ThroughSteam(running, log) ? LaunchThroughSteam(store, c, log, args, onExit, opts, options) : LaunchWindows(store, c, log, args, onExit, force, opts);
         else { LaunchLinux(g, c, args, opts); p = null; }
         c.LastLaunched = DateTime.UtcNow;
         c.Save();
         log($"Started '{c.Name}' ({Builder.Describe(c)})" + (opts.IsEmpty ? "" : $"; launch options: {opts.Describe()}"));
         if (SecondAccount.Supported(c) && SecondAccount.IsRunning(c) && SecondAccount.Behind(c) is { } behind)
             log($"  warning: the second account's game is behind this copy ({behind}): stop it and launch it again on the 2nd account");
+        return p;
+    }
+
+    /// <summary>Windows: should this launch go through Steam? Only when Steam's launch option starts TLD Copies, and Steam
+    /// isn't already running The Long Drive (it starts a game once; a second copy then starts here, without the overlay).</summary>
+    internal static bool ThroughSteam(bool alreadyRunning, Action<string> log, string? option = null, bool readOption = true)
+    {
+        if (alreadyRunning || !SteamLaunch.Ready(out _, option, readOption)) return false;
+        if (SteamLaunch.RunningAppId() == Steam.AppId)
+        {
+            log("  Steam is already running The Long Drive: this copy starts directly, without Steam's overlay");
+            return false;
+        }
+        return true;
+    }
+
+    /// <summary>Windows: leave the request, ask Steam to start the game (Steam starts TLD Copies, which starts this copy:
+    /// <see cref="SteamLaunch.RunFromSteam"/>), then wait for the copy's game. When Steam doesn't take the request in time,
+    /// the copy starts directly instead.</summary>
+    static Process LaunchThroughSteam(Store store, CopyInfo c, Action<string> log, IEnumerable<string>? args, Action? onExit, LaunchOptions opts, string? options)
+    {
+        var t0 = DateTime.UtcNow;
+        SteamLaunch.Write(new(store.Root, c.Name, (args ?? []).ToList(), options, t0));
+        log("  through Steam, so its overlay (Shift+Tab) works in the game");
+        using (Process.Start(new ProcessStartInfo($"steam://rungameid/{Steam.AppId}") { UseShellExecute = true })) { }
+        while (DateTime.UtcNow - t0 < SteamLaunch.WaitForGame)
+        {
+            Thread.Sleep(500);
+            foreach (var pid in PidsAt(c.Exe))
+            {
+                Process p;
+                try { p = Process.GetProcessById(pid); } catch (ArgumentException) { continue; }
+                int exited = 0;
+                void Once() { if (Interlocked.Exchange(ref exited, 1) == 0) onExit?.Invoke(); }
+                p.EnableRaisingEvents = true;
+                p.Exited += (_, _) => Once();
+                if (p.HasExited) Once();
+                return p;
+            }
+            if (!File.Exists(SteamLaunch.RequestFile) && SteamLaunch.LogSince(t0) is { } last && last.StartsWith("failed: "))
+                throw new UserError("Steam started TLD Copies, but the copy didn't start: " + last["failed: ".Length..]);
+        }
+        if (SteamLaunch.Withdraw())
+        {
+            log($"  Steam didn't start the game within {(int)SteamLaunch.WaitForGame.TotalSeconds} s: starting it directly (no Steam overlay)");
+            return LaunchWindows(store, c, log, args, onExit, false, opts);
+        }
+        throw new UserError($"Steam took the launch but the game didn't appear in {(int)SteamLaunch.WaitForGame.TotalSeconds} s" +
+                            (SteamLaunch.LogSince(t0) is { } l ? ": " + l : $" (see {SteamLaunch.LogFile})"));
+    }
+
+    /// <summary>Windows, in TLD Copies started by Steam: start the requested copy here (Steam's overlay comes with it).</summary>
+    internal static Process LaunchFromSteam(Store store, CopyInfo c, Action<string> log, IEnumerable<string>? args, string? options)
+    {
+        var opts = LaunchOptions.Parse(options ?? c.LaunchOptions);
+        RefuseAutomatedTestLaunch(args, opts);
+        opts.CheckWrapper();
+        var p = LaunchWindows(store, c, log, args, null, false, opts);
+        log($"Started '{c.Name}' ({Builder.Describe(c)})" + (opts.IsEmpty ? "" : $"; launch options: {opts.Describe()}"));
         return p;
     }
 
@@ -230,7 +291,7 @@ public static class Launcher
     public static CheckResult Check(Store store, CopyInfo c, Action<string> log, int timeout = 300, bool force = false)
     {
         var t0 = DateTime.UtcNow;
-        Launch(store, c, log, force);
+        Launch(store, c, log, force, direct: true);
         try
         {
             string? loaded = null, build = null; bool? bridgeLine = null;

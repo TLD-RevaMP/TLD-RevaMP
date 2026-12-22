@@ -22,6 +22,9 @@ BRIDGE = ROOT / "src" / "TLDRevamp" / "Fixes" / "VR" / "OpenXrBridge.cs"
 LIFECYCLE = ROOT / "src" / "TLDRevamp" / "VR" / "VrLoaderLifecycle.cs"
 POLICY = ROOT / "src" / "TLDRevamp" / "VR" / "VrLoaderPolicy.cs"
 DEBUG = ROOT / "src" / "TLDRevamp.Dev" / "DebugBridge.cs"
+# the developer halves the dev split moved out of the shipped plugin: the bridge's `openxr` command and its verb policy
+DEV_BRIDGE = ROOT / "src" / "TLDRevamp.Dev" / "Fixes" / "OpenXrBridge.cs"
+COMMANDS = ROOT / "src" / "TLDRevamp.Dev" / "VR" / "VrBridgeCommandPolicy.cs"
 
 BEHAVIOUR_PROJECT = "tools/unit/OpenXrBridgeBehaviourTest.csproj"
 SOURCE_PROJECT = "tools/unit/OpenXrBridgeTest.csproj"
@@ -38,6 +41,27 @@ def run_project(project, tree):
     return result.returncode, result.stdout + result.stderr
 
 
+def guard_files():
+    """Every file the two guards need, read from the guards themselves so the copy follows them (a hand-kept list
+    went stale when the dev split moved half the bridge into TLDRevamp.Dev): both projects and their compile items,
+    the shared Directory.Build.props and what it compiles into every test, and the sources the source guard reads
+    by path (its Read("...") calls)."""
+    unit = "tools/unit"
+    files = set()
+    for project in (SOURCE_PROJECT, BEHAVIOUR_PROJECT, unit + "/Directory.Build.props"):
+        files.add(project)
+        text = (ROOT / project).read_text(encoding="utf-8")
+        for include in re.findall(r'<Compile Include="([^"]+)"', text):
+            include = include.replace("$(MSBuildThisFileDirectory)", "")
+            files.add(os.path.normpath(os.path.join(unit, include)).replace(os.sep, "/"))
+    source_guard = (ROOT / unit / "OpenXrBridgeTest.cs").read_text(encoding="utf-8")
+    files.update(re.findall(r'Read\("([^"]+)"\)', source_guard))
+    missing = [f for f in files if not (ROOT / f).is_file()]
+    if missing:
+        raise AssertionError("the guards name files that are not in the repository: " + ", ".join(sorted(missing)))
+    return sorted(files)
+
+
 class VrMutationTest(unittest.TestCase):
     """Each case: break the production rule, and the matching guard must fail."""
 
@@ -47,33 +71,15 @@ class VrMutationTest(unittest.TestCase):
         `edits` maps a relative source path to (old, new)."""
         tmp = pathlib.Path(tempfile.mkdtemp(prefix="tld-vr-mut-"))
         self.addCleanup(shutil.rmtree, tmp, True)
-        for rel in ("src/TLDRevamp/Fixes/VR/OpenXrBridge.cs",
-                    "src/TLDRevamp/VR/VrLoaderLifecycle.cs",
-                    "src/TLDRevamp/VR/VrLoaderPolicy.cs",
-                    "src/TLDRevamp.Dev/DebugBridge.cs"):
-            target = tmp / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / rel, target)
-        # the guards and their stubs
-        for rel in ("tools/unit/OpenXrBridgeBehaviourTest.cs",
-                    "tools/unit/OpenXrBridgeBehaviourTest.csproj",
-                    "tools/unit/OpenXrBridgeStubs.cs",
-                    "tools/unit/OpenXrBridgeTest.cs"):
-            target = tmp / rel
-            target.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy(ROOT / rel, target)
-        shutil.copy(ROOT / "tools/unit/OpenXrBridgeTest.csproj", tmp / "tools/unit/OpenXrBridgeTest.csproj")
-        # the props file: every project owns its own output tree
-        shutil.copy(ROOT / "tools/unit/Directory.Build.props", tmp / "tools/unit/Directory.Build.props")
-        # ... and the crash guard that props file compiles into every test
-        shutil.copy(ROOT / "tools/unit/TestCrashGuard.cs", tmp / "tools/unit/TestCrashGuard.cs")
-        # the sources the guards read by relative path
-        for rel in ("src/TLDRevamp/Plugin.cs", "src/TLDRevamp/Fixes/VR/VrContractBridge.cs"):
+        files = guard_files()
+        for rel in files:
             target = tmp / rel
             target.parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(ROOT / rel, target)
 
         for rel, changes in edits.items():
+            # a mutation in a file no guard compiles or reads could never be caught: that is the test's own bug
+            self.assertIn(rel, files, f"{name}: no guard sees {rel} (guard_files: {files})")
             path = tmp / rel
             text = path.read_text(encoding="utf-8")
             # a file may carry SEVERAL edits: a mutation that needs more than one change must not be
@@ -185,7 +191,7 @@ class VrMutationTest(unittest.TestCase):
         self.assert_caught(
             "the query classified as a mutation",
             BEHAVIOUR_PROJECT,
-            {str(POLICY.relative_to(ROOT)): (
+            {str(COMMANDS.relative_to(ROOT)): (
                 '        public static readonly string[] QueryVerbs = { "state" };',
                 '        public static readonly string[] QueryVerbs = { };')},
         )
@@ -195,7 +201,7 @@ class VrMutationTest(unittest.TestCase):
         self.assert_caught(
             "the mutation classified as a query",
             BEHAVIOUR_PROJECT,
-            {str(POLICY.relative_to(ROOT)): (
+            {str(COMMANDS.relative_to(ROOT)): (
                 '        public static readonly string[] MutationVerbs = { "start", "retry", "stop", "recenter" };',
                 '        public static readonly string[] MutationVerbs = { };')},
         )
@@ -205,7 +211,7 @@ class VrMutationTest(unittest.TestCase):
         self.assert_caught(
             "the recenter origin classified as a query",
             BEHAVIOUR_PROJECT,
-            {str(POLICY.relative_to(ROOT)): (
+            {str(COMMANDS.relative_to(ROOT)): (
                 '            if (what == "recenter origin") return VrBridgeVerb.Mutation;',
                 '            if (what == "recenter origin") return VrBridgeVerb.Query;')},
         )
@@ -233,7 +239,7 @@ class VrMutationTest(unittest.TestCase):
         self.assert_caught(
             "the stale syntax left in the help",
             SOURCE_PROJECT,
-            {str(POLICY.relative_to(ROOT)): (
+            {str(COMMANDS.relative_to(ROOT)): (
                 'public const string Syntax = "openxr [state|start|retry|stop|recenter [origin]]";',
                 'public const string Syntax = "openxr [state|start|stop|recenter]";'),
              },
@@ -309,7 +315,9 @@ class VrMutationTest(unittest.TestCase):
                 ("                    var origin = VrTrackingPolicy.OriginFor(requestOrigin, false, input != null, input != null);",
                  "                    var origin = VrTrackingPolicy.OriginFor(requestOrigin || _requestOrigin, false, input != null, input != null);"),
                 ("        internal static long RecenterCount, StartCount, StopCount;",
-                 "        internal static long RecenterCount, StartCount, StopCount;\n        internal static bool _requestOrigin;"),
+                 "        internal static long RecenterCount, StartCount, StopCount;\n        internal static bool _requestOrigin;")],
+             # the `openxr recenter origin` command lives in the developer half since the dev split
+             str(DEV_BRIDGE.relative_to(ROOT)): [
                 ('            if (what == "recenter origin") { Recenter(true); return State(); }',
                  '            if (what == "recenter origin") { _requestOrigin = true; Recenter(true); return State(); }')]},
         )

@@ -16,6 +16,7 @@ if [ -z "${DOTNET:-}" ]; then
 fi
 if [ $# -gt 0 ]; then projects=(); for n in "$@"; do projects+=("tools/unit/$n.csproj"); done
 else projects=(tools/unit/*.csproj); fi
+export DOTNET_ROLL_FORWARD="${DOTNET_ROLL_FORWARD:-Major}"   # a machine with only a newer .NET runs them too
 failed=(); passed=0
 for project in "${projects[@]}"; do
   name=$(basename "$project" .csproj)

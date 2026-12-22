@@ -132,8 +132,13 @@ def backup_saves():
                f'[ -d "{RDOCS}/Saves" ] && cp -a "{RDOCS}/Saves" "$B/Saves"; cp -a "{RDOCS}"/*.tldc "$B/" 2>/dev/null || true; echo "$B"')
         if r.returncode != 0: sys.exit("remote save backup failed: " + r.stderr)
         return pathlib.PurePosixPath(r.stdout.strip())
-    dest = BACKUPS / f"saves-{datetime.datetime.now():%Y%m%d-%H%M%S}"
-    dest.mkdir(parents=True, exist_ok=True)
+    # made atomically, with a suffix when taken: with both test games on this machine (TLD_SECOND_LOCAL) the second copy's
+    # backup is local too, and two of one second were the same folder (FileExistsError, modsync_twoplayer 2026-12-19)
+    stamp = f"saves-{datetime.datetime.now():%Y%m%d-%H%M%S}"
+    for n in range(100):
+        dest = BACKUPS / (stamp if n == 0 else f"{stamp}-{n}")
+        try: dest.mkdir(parents=True); break
+        except FileExistsError: continue
     if SAVES.exists():
         shutil.copytree(SAVES, dest / "Saves")
     for f in DOCS.glob("*.tldc"):
@@ -177,14 +182,14 @@ class ProtectedSession:
         return False
 
 
-def prefix_launch_cmd(args=(), compat=None, game_dir=None, port=None):
+def prefix_launch_cmd(args=(), compat=None, game_dir=None, port=None, steam_ns=None):
     """Return only the target-side guarded launcher, including every prefix override caller."""
     import launchguard
     if compat is not None and game_dir is None:
         raise RuntimeError("a prefix override requires its own explicit game directory and port")
     if compat is not None and port is None:
         raise RuntimeError("a prefix override requires its own explicit port")
-    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port)
+    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port, steam_ns)
     spec["args"] = list(args)
     return launchguard.command(spec, "launch")
 
@@ -197,11 +202,18 @@ def start(args=(), admit_wait=300, cmd=None):
     deadline = time.monotonic() + admit_wait
     while True:
         result = sh(cmd or prefix_launch_cmd(args))   # cmd: another copy's own guarded launch (tools/thirdplayer.py)
-        if not result.returncode: return
+        if not result.returncode:
+            try:
+                warning = json.loads(result.stdout).get("warning")
+            except (ValueError, AttributeError):
+                warning = None
+            if warning: print("  launch: " + warning, flush=True)
+            return
         try:
             reason = json.loads(result.stdout).get("guard_error", "target unavailable")
         except ValueError:
-            reason = "target unavailable"
+            # nothing came back: the target couldn't be asked, its quiet window neither. A refusal, not "no window".
+            reason = "target unavailable (unreachable, or its guard failed): its quiet window couldn't be checked, no launch"
         if "admission broker refused" not in reason or time.monotonic() > deadline:
             raise RuntimeError("guarded hidden launch refused: " + reason)
         print("  the admission broker paused launches (memory pressure): waiting for it", flush=True)
@@ -221,17 +233,18 @@ def start(args=(), admit_wait=300, cmd=None):
 def follow_steam():
     """When this machine's game is a copy (tools/installs: TLD_DIR=<copies>/test/game) and Steam has updated its own
     game since, bring the copy's game files up to Steam's first, so the tests keep running the build Steam has (and the
-    second machine gets from Steam)."""
+    second machine gets from Steam). With TLD_GAME_SOURCE set (a frozen Unity game, tools/freezegame.py) the copy
+    follows that instead, so a Steam update doesn't reach it."""
     info = tldenv.GAME_DIR.parent / "copy.json"
     if REMOTE or not info.exists(): return
     try:
         have = json.loads(info.read_text()).get("GameBuildId")
-        acf = (tldenv.STEAM / f"steamapps/appmanifest_{APP_ID}.acf").read_text()
+        acf = (tldenv.GAME_SOURCE / f"steamapps/appmanifest_{APP_ID}.acf").read_text()
     except (OSError, ValueError): return
     import re
     m = re.search(r'"buildid"\s+"(\d+)"', acf)
     if not m or m.group(1) == have: return
-    print(f"the copy {tldenv.GAME_DIR.parent.name} has game build {have}, Steam has {m.group(1)}: updating its game files")
+    print(f"the copy {tldenv.GAME_DIR.parent.name} has game build {have}, {'the frozen game' if tldenv.GAME_SOURCE != tldenv.STEAM else 'Steam'} has {m.group(1)}: updating its game files")
     r = subprocess.run(["dotnet", "run", "--project", str(ROOT / "tools/installs/Installs.Cli"), "-c", "Release", "--",
                         "sync", tldenv.GAME_DIR.parent.name, "--root", str(tldenv.GAME_DIR.parent.parent)])
     if r.returncode != 0: print("!! updating the copy's game files failed: the test runs the old game build")
@@ -277,12 +290,12 @@ def quit_game(timeout=60):
     kill_prefix()
 
 
-def kill_prefix(compat=None, game_dir=None, port=None):
+def kill_prefix(compat=None, game_dir=None, port=None, steam_ns=None):
     """Signal only exact leased PID/start identities on the selected machine; no name/regex kills."""
     import launchguard
     if compat is not None and (game_dir is None or port is None):
         raise RuntimeError("cleanup override requires game directory, prefix and port")
-    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port)
+    spec = launchguard.specification(bool(REMOTE), game_dir, compat, port, steam_ns)
     # Right after a quit, Wine's processes are still exiting: one can change identity between the guard's check and its
     # signal, and the guard refuses rather than signal a PID it can no longer prove. Asking again once they are gone is safe.
     deadline = time.monotonic() + 15
@@ -446,6 +459,7 @@ def deploy_local():
 
 def deploy():
     """Copy the built plugin to TLD_REMOTE (the game there must be restarted to load it)."""
+    if not REMOTE: return deploy_local()   # the second copy on this machine (TLD_SECOND_LOCAL: its settings are this run's own)
     require_test_identity()
     if not PRELOADER_DLL.exists():
         raise RuntimeError("built preloader missing; build the preloader before deploy")

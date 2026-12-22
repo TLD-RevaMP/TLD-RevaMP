@@ -67,6 +67,12 @@ namespace TLDRevamp.Net
         public static float StoreMargin = 1.25f;
         public static float InterestInterval = 0.5f, SettingsInterval = 1f;
         public static string LastDrop = "";
+        /// A joiner's mod session starts only once its Ready has gone to the host (ModSessionGate): shares sent before
+        /// it were dropped by the host and never sent again.
+        public static bool StartAfterReady = true;
+        /// A stop with no session (hosting and joining stop first) leaves the objects mods shared before the session
+        /// (ModSessionGate.ResetOnStop): they go out when it starts.
+        public static bool KeepWithoutSession = true;
 
         internal static readonly ModObjects I = new ModObjects();
         private static readonly NetWriter W = new NetWriter();
@@ -311,7 +317,8 @@ namespace TLDRevamp.Net
                 W.Reset(); W.U8(ModClock); W.F64(Time.realtimeSinceStartupAsDouble);
                 ToServer(W, true);
             }
-            bool now = Entities.InSession && mainscript.s != null && mainscript.s.player != null;
+            bool now = ModSessionGate.MayStart(Entities.InSession, mainscript.s != null && mainscript.s.player != null,
+                Mp.Client != null && !Entities.IsHost, Mp.Client != null && Mp.Client.Ready, StartAfterReady);
             if (now && !_started) SessionStart();
             if (!_started) return;
             if (I.IsHost) ServerTick(Time.unscaledDeltaTime);
@@ -419,8 +426,9 @@ namespace TLDRevamp.Net
 
         /// Session over (Mp.Stop). The host keeps every object where it is, as its own (copies become real objects); a
         /// client goes back to its own world, so everything shared there disappears from it.
-        public static void Reset(bool wasHost)
+        public static void Reset(bool wasHost, bool hadSession = true)
         {
+            if (!ModSessionGate.ResetOnStop(hadSession, KeepWithoutSession)) return;
             bool was = _started;
             _started = false;
             PendingByTag.Clear();
