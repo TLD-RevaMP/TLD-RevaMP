@@ -47,8 +47,10 @@ namespace TLDRevamp.Net
             ["rv_mode"] = Clip(Mode, 16),
             ["rv_mods"] = Num(Mods),
             ["rv_place"] = Clip(Place, MaxPlace),
-            // the game's own lobby list shows these three to players without RevaMP
+            // the game's own lobby list shows these to players without RevaMP, who can't get in: its map column says why
+            // before they click (asked 2026-12-22: the games stay visible there). The lock asks before it lets them try.
             ["name"] = "[RevaMP] " + CleanName(HostName),
+            ["map"] = "Needs the RevaMP mod",
             ["version"] = "RevaMP " + Clip(Version, MaxVersion),
             ["password"] = "1",
         };
