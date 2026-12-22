@@ -114,6 +114,7 @@ namespace TLDRevamp.Net
     static class Tpa { internal static int[] Choices = { -1, 0, 60, 300, 900 }; internal static bool Enabled; internal static int CooldownS; }
     static class Hardcore { internal static bool Own; internal static void SetOwn(bool on) { Own = on; } }
     enum Visibility : byte { Private, FriendsOnly, Public }
+    static class GuestSave { internal const string Slot = "Saved by guest"; internal static bool Enabled = true; }
     static class MpScreen { internal static readonly string[] VisibilityNames = { "Private", "Friends only", "Public" }; internal static Visibility HostVisibility; }
     static class NetMeterTools { internal static bool Show; }
     static class ItemTraffic { internal static bool Show; internal static void SetVisible(bool value) { Show = value; } }

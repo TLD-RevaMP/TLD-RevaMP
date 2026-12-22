@@ -280,6 +280,10 @@ namespace TLDRevamp
                 "Public: everyone sees your game in the Multiplayer screen's list. Set a password there if you want one.\n\nThe same as " +
                 "the button in the Multiplayer screen. People who type your address (LAN) can join unless the game is private.",
                 () => (int)Net.MpScreen.HostVisibility, v => Net.MpScreen.HostVisibility = (Net.Visibility)Math.Max(0, Math.Min(2, v)));
+            Choice("guestSave", "Guests can save (when you host)", new[] { "Off", "On" }, 1,
+                "When a player in your game presses Save, your game saves the world, at most once a minute. It gets its own save, \"" +
+                Net.GuestSave.Slot + "\", so your own saves and autosaves stay as they are.",
+                () => Net.GuestSave.Enabled ? 1 : 0, v => Net.GuestSave.Enabled = v != 0);
             Choice("tpa", "Teleport requests (when you host)", new[] { "Off", "On, no wait", "On, every 1 min", "On, every 5 min", "On, every 15 min" }, 3,
                 "Players in your game can ask to teleport to another player with /tpa <name> in the chat; that player " +
                 "answers /y or /n. The wait is per player, between two requests. The same as the button on your own card " +

@@ -18,7 +18,7 @@ namespace TLDRevamp.Net
         private static readonly List<Row> _rowsUi = new List<Row>();
         private static GameObject _browser; private static RectTransform _rowsParent;
         private static TMP_InputField _search; private static Button _onlyJoinable; private static TextMeshProUGUI _browserNote;
-        private static bool _joinableOnly; private static float _askedAt = -AskEveryS;
+        private static int _show; private static readonly string[] ShowNames = { "Show: all", "Show: joinable", "Show: friends" }; private static float _askedAt = -AskEveryS;
 
         private static void BuildBrowser(Transform t)
         {
@@ -40,7 +40,7 @@ namespace TLDRevamp.Net
 
             _onlyJoinable = UnityEngine.Object.Instantiate(_primary.gameObject, frame, false).GetComponent<Button>();
             _onlyJoinable.name = "TLDRevampOnlyJoinable"; _onlyJoinable.onClick = new Button.ButtonClickedEvent();
-            _onlyJoinable.onClick.AddListener(() => { _joinableOnly = !_joinableOnly; Refresh(); });
+            _onlyJoinable.onClick.AddListener(() => { _show = (_show + 1) % ShowNames.Length; Refresh(); });
             _onlyJoinable.gameObject.SetActive(true); _onlyJoinable.interactable = true;
             ModsScreen.TopLeft((RectTransform)_onlyJoinable.transform, 620f, 120f, 420f, 84f);
 
@@ -72,7 +72,7 @@ namespace TLDRevamp.Net
                 else if (e.Friend) { if (e.Hosts != null) { e.Hosts.Hardcore = l.Hardcore; e.Hosts.Mods = l.Mods; e.Hosts.PingMs = l.PingMs; e.Hosts.Public = true; } }
                 else if (e.Hosts != null) e.Hosts = h;
             }
-            _entries.RemoveAll(e => search.Length > 0 && (e.Name ?? "").IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 || _joinableOnly && !CanJoin(e.Hosts));
+            _entries.RemoveAll(e => search.Length > 0 && (e.Name ?? "").IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 || _show == 1 && !CanJoin(e.Hosts) || _show == 2 && !e.Friend);
             _entries.Sort((a, b) =>
             {
                 int c = Rank(a).CompareTo(Rank(b));
@@ -94,7 +94,7 @@ namespace TLDRevamp.Net
         {
             if (_browser.activeSelf != on) _browser.SetActive(on);
             if (!on) return;
-            Label(_onlyJoinable, _joinableOnly ? "Show: joinable" : "Show: all");
+            Label(_onlyJoinable, ShowNames[_show]);
             for (int i = 0; i < Math.Max(_entries.Count, _rowsUi.Count); i++)
             {
                 if (i >= _rowsUi.Count) _rowsUi.Add(NewRow());
@@ -107,7 +107,7 @@ namespace TLDRevamp.Net
             int hosts = 0; foreach (var e in _entries) if (e.Hosts != null) hosts++;
             _browserNote.rectTransform.anchoredPosition = new Vector2(0f, -60f - Math.Min(3, _entries.Count) * (RowH + 10f));
             string note = hosts > 0 || _entries.Count > 3 ? "" : LobbyDirectory.Problem.Length > 0 ? LobbyDirectory.Problem : LobbyDirectory.Busy ? "Looking for games…"
-                : _search.text.Trim().Length > 0 || _joinableOnly ? "No game matches." : "No games right now. Host one, or join with a friend's code.";
+                : _search.text.Trim().Length > 0 || _show == 1 ? "No game matches." : _show == 2 ? "None of your friends are playing right now." : "No games right now. Host one, or join with a friend's code.";
             if (_browserNote.text != note) _browserNote.text = note;
         }
 
