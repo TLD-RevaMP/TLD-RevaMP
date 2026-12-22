@@ -131,14 +131,14 @@ static class ModSyncTest
         Check("a mod the Mods screen installed is listed at its release's own path", browser.Mods[0].Files[0].Path == "ModC/ModC.dll");
         Check("one with no release: in a folder named after it, never TLDRevampMods", browser.Mods[1].Files[0].Path == "own.thing/own.thing-1.0.dll");
 
-        // ---- labels: the joiner decides, from its own signed catalog
-        Check("catalog hashes in a signed catalog: Official", ModSync.LabelOf(host.Mods[0], catalog, true).Label == ModSync.Label.Official);
+        // ---- labels: the joiner decides, from its own catalog
+        Check("catalog hashes in RevaMP's own catalog: Official", ModSync.LabelOf(host.Mods[0], catalog, true).Label == ModSync.Label.Official);
         var lookalike = Mod("fake", Mirror, ModSync.Kind.BepInEx, ("Fake/ModA.dll", H('9'), 10)); lookalike.Name = "Mod A";
         var ll = ModSync.LabelOf(lookalike, catalog, true);
         Check("a look-alike name with other bytes stays Third party with its domain", ll.Label == ModSync.Label.ThirdParty && ll.Domain == "mods.example.net");
         var claims = Mod("fake", ModSync.FromCatalog, ModSync.Kind.BepInEx, ("Fake/x.dll", H('9'), 10));
         Check("a host claiming the catalog for unknown bytes: not available", ModSync.LabelOf(claims, catalog, true).Label == ModSync.Label.Unavailable);
-        Check("an unsigned or other catalog makes nothing Official", ModSync.LabelOf(host.Mods[0], catalog, false).Label == ModSync.Label.Unavailable &&
+        Check("another catalog makes nothing Official", ModSync.LabelOf(host.Mods[0], catalog, false).Label == ModSync.Label.Unavailable &&
             ModSync.LabelOf(host.Mods[1], mirror, false).Label == ModSync.Label.ThirdParty);
         var mirrored = Mod("example.moda", Mirror, ModSync.Kind.BepInEx, ("ModA/ModA.dll", H('a'), 1000), ("ModA/moda.bundle", H('b'), 4000)); mirrored.Name = "Something else";
         var ml = ModSync.LabelOf(mirrored, catalog, true);
@@ -229,8 +229,7 @@ static class ModSyncTest
         Check("a mod with a file the mirror doesn't list: no release", ModSync.MirrorRelease(mirrorList, notThere) == null);
 
         // ---- which catalog makes a mod Official
-        Check("a signed catalog: Official, wherever it was read", ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Signed, true) && ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Signed, false));
-        Check("an unsigned https catalog: only from the built-in address", ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Https, true) && !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Https, false));
+        Check("an https catalog: Official only from the built-in address", ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Https, true) && !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Https, false));
         Check("a local test file or no catalog: never", !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.Local, true) && !ModSync.CatalogOfficial(ModCatalog.CatalogTrust.None, true));
 
         // ---- the words

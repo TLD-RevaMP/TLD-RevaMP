@@ -33,7 +33,7 @@ namespace TLDRevamp.Net
         /// catalog can stand in for a third-party mirror list.
         internal static bool TestCatalogUntrusted;
 
-        /// May the current catalog make a mod Official (ModSync.CatalogOfficial: Signed, or Https read from the built-in address)?
+        /// May the current catalog make a mod Official (ModSync.CatalogOfficial: read over HTTPS from the built-in address)?
         internal static bool CatalogTrusted => !TestCatalogUntrusted && ModCatalog.Current != null && !ModCatalog.CatalogUnavailable &&
             ModSync.CatalogOfficial(ModCatalog.Trust, ModCatalog.Url != null && ModCatalog.CatalogAddress(ModCatalog.Url.Value) == ModCatalog.DefaultUrl);
 

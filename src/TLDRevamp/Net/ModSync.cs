@@ -350,17 +350,17 @@ namespace TLDRevamp.Net
         // ------------------------------------------------------------------ the joiner's side
 
         /// Whether a catalog of this trust can make a mod Official (docs/plans/MOD-SYNC-PLAN.md, "Official RevaMP or Third
-        /// party"): signed by a RevaMP maintainer, from wherever it was read; or, until signing is required, read over HTTPS
-        /// from RevaMP's own built-in address (never an address a host or a player named). Local test files never.
+        /// party"): only one read over HTTPS from RevaMP's own built-in address (never an address a host or a player named).
+        /// Local test files never.
         internal static bool CatalogOfficial(ModCatalog.CatalogTrust trust, bool builtInAddress) =>
-            trust == ModCatalog.CatalogTrust.Signed || trust == ModCatalog.CatalogTrust.Https && builtInAddress;
+            trust == ModCatalog.CatalogTrust.Https && builtInAddress;
 
         public enum Label { Official, ThirdParty, Unavailable }
 
         /// How the joiner's game labels one of the host's mods. The host has no field that says "official": a mod is
-        /// Official only when every one of its files is in a release of RevaMP's signed catalog. catalogSigned: the
-        /// catalog came from the built-in address and its signature checked (the updater's key check); a catalog from
-        /// another address, or one that wasn't checked, makes nothing Official.
+        /// Official only when every one of its files is in a release of RevaMP's own catalog. catalogOfficial: the
+        /// catalog was read over HTTPS from the built-in address; a catalog from
+        /// another address, or a local file, makes nothing Official.
         public sealed class Labelled
         {
             public Mod Mod;
@@ -382,10 +382,10 @@ namespace TLDRevamp.Net
         public static Step MenuStep(bool fetching, bool haveCatalog, bool refetched, bool worldMenu = false) =>
             fetching || worldMenu ? Step.Wait : !haveCatalog && !refetched ? Step.Refetch : Step.Ask;
 
-        public static Labelled LabelOf(Mod m, ModCatalog.Catalog catalog, bool catalogSigned)
+        public static Labelled LabelOf(Mod m, ModCatalog.Catalog catalog, bool catalogOfficial)
         {
             var l = new Labelled { Mod = m, Name = m.Name };
-            if (catalogSigned && catalog?.Mods != null)
+            if (catalogOfficial && catalog?.Mods != null)
                 foreach (var cm in catalog.Mods)
                     foreach (var v in cm.Versions)
                     {
@@ -418,7 +418,7 @@ namespace TLDRevamp.Net
         }
 
         /// stored: file hashes already in the content store (a friend joined before), never downloaded again.
-        public static Plan PlanFor(HostList host, IList<Local> mine, ICollection<string> stored, ModCatalog.Catalog catalog, bool catalogSigned)
+        public static Plan PlanFor(HostList host, IList<Local> mine, ICollection<string> stored, ModCatalog.Catalog catalog, bool catalogOfficial)
         {
             var plan = new Plan();
             var have = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -430,7 +430,7 @@ namespace TLDRevamp.Net
                 if (m.Files.TrueForAll(f => have.Contains(f.Sha256))) continue;
                 Local local = null;
                 foreach (var l in mine) if (l.Kind == m.Kind && l.Id == m.Id) { local = l; break; }
-                var row = new Row { Mod = LabelOf(m, catalog, catalogSigned), Need = local == null ? Need.Get : Need.Update, YouHave = local?.Version };
+                var row = new Row { Mod = LabelOf(m, catalog, catalogOfficial), Need = local == null ? Need.Get : Need.Update, YouHave = local?.Version };
                 foreach (var f in m.Files) if (!have.Contains(f.Sha256)) row.Bytes += f.Size;
                 plan.Rows.Add(row); plan.Bytes += row.Bytes;
                 if (row.Mod.Label == Label.Unavailable) plan.Blocked.Add(row);

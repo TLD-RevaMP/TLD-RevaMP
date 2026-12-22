@@ -1,10 +1,9 @@
 #!/usr/bin/env python3
-"""The RevaMP updater in the real game (docs/plans/AUTO-UPDATE-PLAN.md), on an own test copy with a test key.
+"""The RevaMP updater in the real game (docs/plans/AUTO-UPDATE-PLAN.md), on an own test copy.
 
   TLD_DIR=.../UpdaterM1/game TLD_TEST_COMPAT=.../UpdaterM1/compat TLD_BRIDGE_PORT=27417 python3 tools/updater_test.py
 
-Builds the running version A (0.69.5) and three releases signed with a fresh test key (compiled into every build here
-with -p:UpdaterTestKey, never into a release): B 0.69.6 (good), C 0.69.7 (its TLDRevamp.dll cut in half: never reaches
+Builds the running version A (0.69.5) and the releases it is offered: B 0.69.6 (good), C 0.69.7 (its TLDRevamp.dll cut in half: never reaches
 the main menu), E 0.69.8 (good). The manifest and zips are files (file:// URLs); nothing is published. Starts:
   1  A, offered B: the question shows; Later: nothing downloaded
   2  A, offered B again: Update: the zip is checked and RevaMP's two files staged (the zip's winhttp.dll ignored)
@@ -12,7 +11,7 @@ the main menu), E 0.69.8 (good). The manifest and zips are files (file:// URLs);
   4  B: the trial is over, the previous files kept; offered C: Update
   5, 6  C put in place, fails to load: no main menu (two trial starts)
   7  the preloader rolls back to B, C skipped; the notice shows; offered E: Skip this version
-  8  B: nothing asked (E skipped); an older manifest and one signed by another key are ignored
+  8  B: nothing asked (E skipped); an older manifest is ignored, and one naming a zip of another repository refused
   9  HTTPS timings: the manifest URL pointed at raw.githubusercontent.com, read twice in one run, then another host
   10 HTTPS timing: the first request of a run made from the main menu instead of while the game loads
   11 the join-error panel: Update to join only for a newer host (0.69.9); pressing it asks about that version: Update
@@ -24,7 +23,7 @@ The copy gets its original DLLs and settings back at the end.
 """
 import argparse, datetime, hashlib, json, pathlib, re, shutil, subprocess, sys, time, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import tldenv, game, updatesign
+import tldenv, game
 from bench import Bridge
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -44,11 +43,11 @@ def sha(b): return hashlib.sha256(b).hexdigest()
 def uri(p): return "file:///Z:" + str(p)   # the game runs under Proton: / is drive Z:
 
 
-def build(work, name, version, pub):
+def build(work, name, version):
     out = work / name
     for proj in ("src/TLDRevamp/TLDRevamp.csproj", "src/TLDRevamp.Preloader/TLDRevamp.Preloader.csproj"):
         r = subprocess.run(["dotnet", "build", str(ROOT / proj), "-c", "Release", "-nologo", "-v", "q", "-o", str(out),
-                            f"-p:RevampVersion={version}", f"-p:UpdaterTestKey={pub}"], capture_output=True, text=True)
+                            f"-p:RevampVersion={version}"], capture_output=True, text=True)
         if r.returncode != 0: sys.exit(f"build {name} failed:\n{r.stdout[-3000:]}")
     return out / "TLDRevamp.dll", out / "TLDRevamp.Preloader.dll"
 
@@ -63,12 +62,11 @@ def release(work, version, plugin, pre, broken=False):
             "files": [{"path": PLUGIN, "sha256": sha(pb)}, {"path": PRELOADER, "sha256": sha(xb)}]}
 
 
-def publish(work, seq, version, rel, key, notes="Test release for tools/updater_test.py."):
+def publish(work, seq, version, rel, notes="Test release for tools/updater_test.py."):
     m = {"format": 1, "seq": seq, "issued": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
          "release": dict(version=version, protocol=64, savesChanged=False, notes=notes, **rel), "withdrawn": []}
     p = work / "update.json"
     p.write_text(json.dumps(m) + "\n")
-    updatesign.main(["sign", str(key), str(p)])
 
 
 def set_cfg(cfg, section, values):
@@ -117,25 +115,21 @@ def until(fn, timeout=40, step=0.5):
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--work", help="folder for the test key, builds and releases (default: next to the copy's game)")
+    ap.add_argument("--work", help="folder for the builds and releases (default: next to the copy's game)")
     a = ap.parse_args()
     g = tldenv.GAME_DIR
     if "steamapps" in g.parts or not (g.parent / "copy.json").exists():
         sys.exit("run this on an own test copy (TLD_DIR=<copies>/<name>/game), never a Steam install")
     work = pathlib.Path(a.work).resolve() if a.work else g.parent / "updater-test"
-    if ROOT in work.parents or work == ROOT: sys.exit("--work must be outside the repository (the test key lives there)")
+    if ROOT in work.parents or work == ROOT: sys.exit("--work must be outside the repository")
     if game.running(): sys.exit("this copy's game is running; quit it first")
     if work.exists():
         if a.work: sys.exit(f"{work} exists: give a new folder (this tool deletes it afterwards)")
         shutil.rmtree(work)
     work.mkdir(parents=True)
-    key, other = work / "test.key", work / "other.key"
-    updatesign.main(["keygen", str(other)])
-    updatesign.main(["keygen", str(key)])
-    pub = updatesign.public_key(bytes.fromhex(key.read_text().strip())).hex()
-    print("building A 0.69.5, B 0.69.6, C 0.69.7, E 0.69.8, F 0.69.9 with the test key", flush=True)
-    A = build(work, "a", "0.69.5", pub); B = build(work, "b", "0.69.6", pub)
-    C = build(work, "c", "0.69.7", pub); E = build(work, "e", "0.69.8", pub); F = build(work, "f", "0.69.9", pub)
+    print("building A 0.69.5, B 0.69.6, C 0.69.7, E 0.69.8, F 0.69.9", flush=True)
+    A = build(work, "a", "0.69.5"); B = build(work, "b", "0.69.6")
+    C = build(work, "c", "0.69.7"); E = build(work, "e", "0.69.8"); F = build(work, "f", "0.69.9")
     relB, relC, relE = release(work, "0.69.6", *B), release(work, "0.69.7", *C, broken=True), release(work, "0.69.8", *E)
     relF = release(work, "0.69.9", *F)
     upd, cfg, log = g / "BepInEx/revamp-update", g / "BepInEx/config/tldrevamp.core.cfg", g / "BepInEx/LogOutput.log"
@@ -147,7 +141,7 @@ def main():
         shutil.copy2(A[0], g / PLUGIN); shutil.copy2(A[1], g / PRELOADER)
         shutil.rmtree(upd, ignore_errors=True)
         set_cfg(cfg, "Updates", {"Enabled": "true", "ManifestUrl": uri(work / "update.json")})
-        publish(work, 1, "0.69.6", relB, key)
+        publish(work, 1, "0.69.6", relB)
 
         def start(label, timeout=150):
             print(f"--- start {label}", flush=True)
@@ -171,8 +165,8 @@ def main():
         b("call TLDRevamp.Net.ModsScreen.AnswerChoice 0")
         st = until(lambda: (s := status(b)).startswith(("staged", "download failed")) and s, 40)
         staged = sorted(str(p.relative_to(upd / "staged")) for p in (upd / "staged").rglob("*") if p.is_file()) if (upd / "staged").exists() else []
-        verdict("2: Update stages the signed manifest and RevaMP's two files only", st == "staged 0.69.6" and staged ==
-                sorted(["from.txt", "update.json", "update.json.sig", "files/" + PLUGIN, "files/" + PRELOADER]), f"{st}; {staged}")
+        verdict("2: Update stages the manifest and RevaMP's two files only", st == "staged 0.69.6" and staged ==
+                sorted(["from.txt", "update.json", "files/" + PLUGIN, "files/" + PRELOADER]), f"{st}; {staged}")
         verdict("2: the ready question offers Quit now", "is ready" in until(lambda: question(b), 10))
         b("call TLDRevamp.Net.ModsScreen.AnswerChoice 1")
         game.quit_game()
@@ -185,7 +179,7 @@ def main():
         verdict("3: the zip's winhttp.dll was not used", sha((g / "winhttp.dll").read_bytes()) == winhttp)
         game.quit_game()
 
-        publish(work, 2, "0.69.7", relC, key, notes="A release that never reaches the main menu (test).")
+        publish(work, 2, "0.69.7", relC, notes="A release that never reaches the main menu (test).")
         b = start("4: trial over; offered C, Update")
         verdict("4: the trial is over, the previous files kept", not (upd / "trial.txt").exists()
                 and (upd / "previous/before-0.69.6" / PLUGIN).exists() and "reached the main menu: its trial is over" in log.read_text(errors="replace"))
@@ -206,7 +200,7 @@ def main():
                     ("RevaMP 0.69.7 put in place (trial start 1" in lt) if n == 5 else ("RevaMP 0.69.7 on trial, start 2 of 2" in lt))
             stop()
 
-        publish(work, 3, "0.69.8", relE, key)
+        publish(work, 3, "0.69.8", relE)
         b = start("7: rolled back; offered E, Skip")
         lt = log.read_text(errors="replace")
         verdict("7: rolled back to 0.69.6, 0.69.7 skipped", version(b) == "0.69.6" and "the previous version is back" in lt and
@@ -220,26 +214,26 @@ def main():
         verdict("7: Skip this version", status(b) == "skipped 0.69.8" and "skip 0.69.8" in (upd / "state.txt").read_text(), status(b))
         game.quit_game()
 
-        b = start("8: nothing to ask; old and foreign manifests")
+        b = start("8: nothing to ask; an old manifest, a foreign zip")
         verdict("8: a skipped version isn't asked again", status(b) == "skipped 0.69.8" and not question(b), status(b))
-        publish(work, 1, "0.69.9", relE, key)
+        publish(work, 1, "0.69.9", relE)
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
         verdict("8: an older manifest (seq 1 after 3) is ignored", until(lambda: "older manifest" in status(b), 20), status(b))
-        publish(work, 9, "0.69.9", relE, other)
+        publish(work, 9, "0.69.9", dict(relE, zip="https://github.com/someone/TLD-RevaMP/releases/download/v0.69.9/TLD-RevaMP-0.69.9.zip"))
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
-        verdict("8: a manifest signed by another key is ignored", until(lambda: "not signed by a maintainer" in status(b), 20), status(b))
+        verdict("8: a manifest naming a zip of another repository is refused", until(lambda: "release of RevaMP's own repository" in status(b), 20), status(b))
         game.quit_game()
 
         set_cfg(cfg, "Updates", {"ManifestUrl": RAW})
         b = start("9: HTTPS timings")
-        first = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 2 and t, 40)
+        first = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 1 and t, 40)
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
-        both = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 4 and t, 40)
-        print("  HTTPS timings (manifest, then .sig; the second pair read again from the main menu):\n  " + str(both), flush=True)
-        verdict("9: HTTPS works from the game (a non-manifest is refused, not crashed on)", "refused" in status(b) or "signature unavailable" in status(b), status(b))
+        both = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 2 and t, 40)
+        print("  HTTPS timings (the manifest; the second one read again from the main menu):\n  " + str(both), flush=True)
+        verdict("9: HTTPS works from the game (a non-manifest is refused, not crashed on)", "refused" in status(b), status(b))
         b("set TLDRevamp.Updater.UpdateCheck.Url.Value " + OTHER_HOST)
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
-        more = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 5 and t, 40)
+        more = until(lambda: (t := b("get TLDRevamp.Updater.UpdateCheck.Timings")["value"]) and t.count(" ms") >= 3 and t, 40)
         print("  then a host not asked before in this run: " + str(more).split("; ")[4], flush=True)
         game.quit_game()
 
@@ -255,7 +249,7 @@ def main():
         game.quit_game()
 
         # ---- M2: the settings page, a newer host, a withdrawn release
-        publish(work, 4, "0.69.9", relF, key)
+        publish(work, 4, "0.69.9", relF)
         # start 10 set the address at runtime, and BepInEx saved it: the test manifest again
         set_cfg(cfg, "Updates", {"ManifestUrl": uri(work / "update.json")})
         b = start("11: Updates settings; a newer host's refusal offers 0.69.9")
@@ -283,7 +277,7 @@ def main():
         rel_w = dict(relF)
         m = {"format": 1, "seq": 5, "issued": "2026-12-15T13:00:00Z",
              "release": dict(version="0.69.9", protocol=64, savesChanged=False, notes="Withdrawn (test).", **rel_w), "withdrawn": ["0.69.9"]}
-        (work / "update.json").write_text(json.dumps(m) + "\n"); updatesign.main(["sign", str(key), str(work / "update.json")])
+        (work / "update.json").write_text(json.dumps(m) + "\n")
         b = start("12: 0.69.9 in place; withdrawn: Go back")
         verdict("12: 0.69.9 loaded", version(b) == "0.69.9")
         q = until(lambda: question(b), 30)
@@ -302,7 +296,7 @@ def main():
         verdict("13: the player is told", "back on RevaMP 0.69.6" in q and "0.69.9 won't be offered again" in q, q[:100])
         b("call TLDRevamp.Net.ModsScreen.AnswerChoice 0")
         verdict("13: 0.69.9 skipped", "skip 0.69.9" in (upd / "state.txt").read_text())
-        publish(work, 6, "0.69.8", relE, key)
+        publish(work, 6, "0.69.8", relE)
         b("call TLDRevamp.Updater.UpdateCheck.CheckNow")
         verdict("13: the check at start stays quiet about the skipped 0.69.8", until(lambda: status(b) == "skipped 0.69.8", 20) and not question(b), status(b))
         b("call TLDRevamp.Updater.UpdateCheck.CheckByPlayer")
@@ -332,7 +326,7 @@ def main():
         shutil.copy2(keep / "winhttp.dll", g / "winhttp.dll")
         if cfg_before is not None: cfg.write_text(cfg_before)
         shutil.rmtree(upd, ignore_errors=True)
-        shutil.rmtree(work, ignore_errors=True)   # the test keys go with it
+        shutil.rmtree(work, ignore_errors=True)
     fails = sum(1 for _, ok in VERDICTS if not ok)
     print(f"{len(VERDICTS) - fails}/{len(VERDICTS)} PASS")
     return 0 if fails == 0 else 1

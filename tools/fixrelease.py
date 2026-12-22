@@ -1,16 +1,15 @@
 #!/usr/bin/env python3
 """The release gate (docs/plans/AUTO-UPDATE-PLAN.md, "Release side"; docs/RELEASE-CHECKLIST.md). Checks, tests, builds and
-prepares a RevaMP release; publishes nothing (tools/signrelease.py signs it, a maintainer publishes).
+prepares a RevaMP release; publishes nothing (a maintainer does: the steps it prints at the end).
 
   TLD_DIR=<a game copy with the official BepInEx> python3 tools/fixrelease.py --notes <notes.md> [--saves-changed]
                                                                               [--skip-tests] [--out <folder>]
 
 Every step says PASS, FAIL or NOTE and the run goes on, so one run shows everything that is missing; exit 1 if any FAIL.
-Writes <out>/<version>/ (default dist/release/): TLD-RevaMP-<version>.zip, SHA256SUMS, update.json (unsigned), SUMMARY.txt.
+Writes <out>/<version>/ (default dist/release/): TLD-RevaMP-<version>.zip, SHA256SUMS, update.json, SUMMARY.txt.
 """
 import argparse, hashlib, json, pathlib, re, subprocess, sys, zipfile
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-import updatesign
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 REPO_URL = "https://github.com/TLD-RevaMP/TLD-RevaMP"
@@ -31,14 +30,6 @@ def run(cmd, timeout=3600, **kw):
 def numeric(v):
     m = re.match(r"(\d+)\.(\d+)\.(\d+)", v or "")
     return tuple(int(x) for x in m.groups()) if m else None
-
-
-def maintainer_keys():
-    """(who, hex) for each key compiled into Updater.UpdateKeys.Maintainers (commented lines are not keys)"""
-    src = (ROOT / "src/TLDRevamp/Updater/UpdateManifest.cs").read_text()
-    block = src[src.index("Maintainers ="):]
-    block = block[:block.index("};")]
-    return [(m.group(1), m.group(2)) for m in re.finditer(r'(?m)^\s*new\[\]\s*\{\s*"([^"]+)"\s*,\s*"([0-9a-fA-F]+)"\s*\}', block)]
 
 
 def allowed(path):
@@ -83,12 +74,6 @@ def main():
     step(f"PROTOCOL.md: {protocol} is marked \"Released in v{version}\"", top is not None and f"Released in v{version}" in top.group(2))
     step(f"PROTOCOL.md: the carries sentence names v{version}", re.search(rf"v{re.escape(version)} carries {protocol}", proto) is not None)
 
-    # ---- the updater's trust
-    keys = maintainer_keys()
-    bad = [w for w, k in keys if len(k) != 64 or updatesign._decompress(bytes.fromhex(k)) is None]
-    step("maintainers' public keys are compiled in (Updater.UpdateKeys.Maintainers)", bool(keys) and not bad,
-         f"{len(keys)} key(s)" + (f", invalid: {', '.join(bad)}" if bad else "") + ("" if keys else ": docs/RELEASE-KEYS.md"))
-
     # ---- tests
     if a.skip_tests:
         step("unit suite and tool tests", None, "skipped (--skip-tests)")
@@ -96,26 +81,20 @@ def main():
         r = run(["bash", "tools/unit/run-all.sh"], timeout=7200)
         last = (r.stdout.strip().splitlines() or ["(no output)"])[-1]
         step("tools/unit/run-all.sh", r.returncode == 0, last)
-        tools = ["tools/test_tools.py", "tools/test_cinematic.py", "tools/test_bugrepro.py", "tools/test_validate_manifest.py", "tools/test_updater_testkey.py"]
+        tools = ["tools/test_tools.py", "tools/test_cinematic.py", "tools/test_bugrepro.py", "tools/test_validate_manifest.py"]
         r = run([sys.executable, "-m", "unittest"] + [t for t in tools if (ROOT / t).exists()])
         step("tool tests", r.returncode == 0, (r.stderr.strip().splitlines() or [""])[-1])
     r = run([sys.executable, "tools/privacy_scan.py"])
     step("privacy scan", r.returncode == 0, (r.stdout.strip().splitlines() or [""])[-1])
     r = run([sys.executable, "tools/validate_manifest.py", "--quiet"])
     step("mod catalog checks (validate_manifest.py)", r.returncode == 0, (r.stdout.strip().splitlines() or [""])[-1])
-    sig = ROOT / "packaging/mods.json.sig"
-    if keys and sig.exists():
-        r = run([sys.executable, "tools/validate_manifest.py", "--quiet"] + sum((["--pubkey", k] for _, k in keys), []))
-        step("the mod catalog's signature", r.returncode == 0)
-    else:
-        step("the mod catalog's signature", None, "not signed yet: tools/signrelease.py signs packaging/mods.json at release time")
 
     # ---- the package
     out = a.out / version
     out.mkdir(parents=True, exist_ok=True)
     r = run(["bash", "tools/package.sh"], timeout=1800)
     zip_path = ROOT / f"dist/TLD-RevaMP-{version}.zip"
-    step("tools/package.sh (player edition, no test key)", r.returncode == 0 and zip_path.exists(), (r.stderr.strip().splitlines() or [""])[-1][:160])
+    step("tools/package.sh (player edition)", r.returncode == 0 and zip_path.exists(), (r.stderr.strip().splitlines() or [""])[-1][:160])
     if not zip_path.exists():
         return finish(out)
     r = run([sys.executable, "tools/package_audit.py", "--zip", str(zip_path)])
@@ -125,7 +104,7 @@ def main():
     zsha = hashlib.sha256(data).hexdigest()
     (out / "SHA256SUMS").write_text(f"{zsha}  {zip_path.name}\n")
 
-    # ---- the update manifest (unsigned: tools/signrelease.py signs it)
+    # ---- the update manifest
     files = []
     with zipfile.ZipFile(zip_path) as z:
         for n in sorted(z.namelist()):
@@ -147,12 +126,23 @@ def main():
                             "files": files, "notes": notes},
                 "withdrawn": []}
     (out / "update.json").write_text(json.dumps(manifest, indent=1) + "\n")
-    step("update.json written (unsigned)", True, f"seq {seq}")
+    step("update.json written", True, f"seq {seq}")
 
     # ---- what no script can check here
-    step("bench: smoke start and the upgrade test (tools/updater_test.py on the test bench)", None, "by hand, before signing")
-    step("a maintainer reads the notes and gives the go", None, "then tools/signrelease.py " + version)
+    step("bench: smoke start and the upgrade test (tools/updater_test.py on the test bench)", None, "by hand, before publishing")
+    step("a maintainer reads the notes and gives the go", None, "then the publishing steps below")
     return finish(out)
+
+
+def publishing(out):
+    v = out.name
+    return f"""
+To publish, in this order (docs/RELEASE-CHECKLIST.md):
+  1. git tag v{v} && git push origin HEAD:dev v{v}
+  2. gh release create v{v} --target dev --latest --title "TLD RevaMP {v}" --notes-file <notes.md> {out}/TLD-RevaMP-{v}.zip {out}/SHA256SUMS
+  3. only then the update offer (it must never name a zip that doesn't exist yet):
+     cp {out}/update.json packaging/update.json && git add packaging/update.json && git commit -m "Update offer: {v}" && git push origin HEAD:dev
+  4. tools/releasemain.py (dev into main)"""
 
 
 def finish(out):
@@ -160,6 +150,7 @@ def finish(out):
     (out / "SUMMARY.txt").write_text("\n".join(lines) + "\n")
     fails = [n for w, n, _ in RESULTS if w == "FAIL"]
     print(f"\n{len(RESULTS)} steps, {len(fails)} FAIL; summary in {out / 'SUMMARY.txt'}")
+    if not fails: print(publishing(out))
     return 1 if fails else 0
 
 

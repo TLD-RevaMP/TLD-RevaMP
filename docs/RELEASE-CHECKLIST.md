@@ -1,8 +1,8 @@
 # Release checklist: RevaMP 0.70.0
 
 0.70.0 is the first release with the updater. Players install it by hand once, the same zip copy as before; from then on
-RevaMP offers updates itself. Publishing needs Normal99's go. The gate is `tools/fixrelease.py`, signing is
-`tools/signrelease.py` (docs/RELEASE-KEYS.md), and the step-by-step publish lines are what `signrelease.py` prints.
+RevaMP offers updates itself. Publishing needs Normal99's go. The gate is `tools/fixrelease.py`; when it
+ends with 0 FAIL it prints the publishing steps.
 
 Status words: **done**, **open** (still to do), **decide** (Normal99's call).
 
@@ -11,7 +11,6 @@ Status words: **done**, **open** (still to do), **decide** (Normal99's call).
 | Piece | State | Still to check before release |
 | --- | --- | --- |
 | Updater: ask before every update, install at next start, rollback, Go back, Settings > Revamp > Updates | on dev, game-tested under Proton (42/42) | Windows run (YujiroX2); a smoke start of the release build |
-| Signed mod catalog (trust levels, RequireSignedCatalog off) | on dev, game-tested (9/9) | sign packaging/mods.json at release |
 | Join errors: every failed join explains itself, with a code; Update to join | on dev, one-machine tests | two-player cases are written, not run |
 | Mod sync M1-M4: the host's mods offered on join, Official and Third party | on dev, single-player bench runs | **no two-player run yet**; feat/mod-sync-polish not pushed; Official to use ModCatalog.Trust |
 | Cinematic camera renders like the player camera | on dev | |
@@ -55,8 +54,6 @@ join-error-messages and mp-motion-bugs sessions, outside this table.
 - [ ] **decide**: what goes in. Mod sync without a two-player run is the biggest risk; the alternative is to keep its
       prompt behind a switch for 0.70.0.
 - [x] **done**: "Check for updates at start" is on by default (it only asks). Smooth motion is off by default.
-- [ ] **open**: keys. Volkan and Yujiro each run `tools/updatekey.py create`, Volkan also the recovery key; their public
-      keys go into `UpdateKeys.Maintainers` (docs/RELEASE-KEYS.md).
 - [x] **done**: version bump to 0.70.0, in one commit:
       `BaseVersion` (src/TLDRevamp/Plugin.cs), the placeholder in .github/ISSUE_TEMPLATE/bug_report.yml, the table in
       docs/NEXUS.md, and docs/PROTOCOL.md: "Released in v0.70.0." under 65 and "v0.70.0 carries 65" in the carries
@@ -71,36 +68,35 @@ join-error-messages and mp-motion-bugs sessions, outside this table.
 ## Release candidate for a person to play
 
 A release candidate is the release build itself: BaseVersion 0.70.0 and nothing else changed (branch `rc/0.70.0-rc1`, one
-commit on top of this branch), built with `tools/package.sh` (player edition, no test key, no maintainer keys, so the
-updater stays inert), installed into a clean game copy the way INSTALL.txt says. **A version like `0.70.0-rc1` can't be
+commit on top of this branch), built with `tools/package.sh` (player edition), installed into a clean game copy the way INSTALL.txt says. **A version like `0.70.0-rc1` can't be
 used**: BepInEx 5 skips a plugin whose version isn't a plain number ("its version is invalid"), and RevaMP doesn't load.
 
 ## The gate
 
 - [x] **done**: `tools/fixrelease.py` exists and ran on dev as a dry run (results below).
 - [ ] **open**: run it on the bumped commit: `TLD_DIR=<a copy with the official BepInEx> python3 tools/fixrelease.py --notes <notes.md>`.
-      It must end with 0 FAIL. It writes dist/release/0.70.0/: the zip, SHA256SUMS, update.json (unsigned), SUMMARY.txt.
+      It must end with 0 FAIL. It writes dist/release/0.70.0/: the zip, SHA256SUMS, update.json, SUMMARY.txt.
 - [ ] **open**: a smoke start of the release zip on a bench copy (main menu, catalog mods load, 0 errors) and
       `tools/updater_test.py` on a copy of the release commit (the update path that 0.70.1 will take).
 - [ ] **open**: Normal99 reads the notes and gives the go.
 
 ## Publishing (Normal99's go only)
 
-`python3 tools/signrelease.py 0.70.0` asks the passphrase, signs update.json and packaging/mods.json, then prints the
-steps, in this order:
+Updates aren't signed (Normal99, 2026-12-22: simpler for maintainers). What protects players: only maintainers can write
+to this repository, the game reads the update offer over HTTPS from it and accepts only a release zip of this same
+repository whose hashes match the offer, it always asks, and a version that never reaches the main menu is undone.
+`fixrelease.py` prints the steps, in this order:
 
-1. Commit packaging/mods.json.sig.
-2. Tag v0.70.0 and push dev with the tag.
-3. `gh release create v0.70.0 --target dev --latest` with the zip and SHA256SUMS.
-4. Then commit packaging/update.json and .sig and push dev. The game reads the manifest from dev on GitHub, so it must
+1. Tag v0.70.0 and push dev with the tag.
+2. `gh release create v0.70.0 --target dev --latest` with the zip and SHA256SUMS.
+3. Then commit packaging/update.json and push dev. The game reads the manifest from dev on GitHub, so it must
    never name a zip that doesn't exist yet.
-5. Merge dev into main (`tools/releasemain.py`). Update tldrevamp.com's download link (Normal99's OK) and the mod catalog
+4. Merge dev into main (`tools/releasemain.py`). Update tldrevamp.com's download link (Normal99's OK) and the mod catalog
    minimums for new mod releases (mods target the newest RevaMP).
 
 ## What the updater needs at release time
 
-- At least one maintainer key compiled in. Without keys, no update can ever be accepted, and the gate refuses.
-- packaging/update.json + .sig on dev, published only after the release's zip exists. 0.70.0 needs none to work; the
+- packaging/update.json on dev, published only after the release's zip exists. 0.70.0 needs none to work; the
   first manifest is for 0.70.1.
 - A seq number that only grows: fixrelease.py takes the previous packaging/update.json's seq + 1.
 - savesChanged set when a release changes the save format (`--saves-changed`).
@@ -124,9 +120,8 @@ steps, in this order:
 
 ## Updater demo (hands-on, on the bench)
 
-`tools/updater_demo.py` makes a test copy that plays the whole update by hand: it runs 0.70.0 (a test build) and a signed
-manifest offers 0.70.1. Everything is on the bench copy `updatertest`; nothing is published and the test key never
-leaves the machine that built it. Watch it over Moonlight.
+`tools/updater_demo.py` makes a test copy that plays the whole update by hand: it runs 0.70.0 (a test build) and a
+manifest offers 0.70.1. Everything is on the bench copy `updatertest`; nothing is published. Watch it over Moonlight.
 
 Steps for the person at the screen:
 
@@ -148,25 +143,3 @@ Not yet run: the demo with a person, and the Windows run.
 
 What the demo does not cover: the real manifest on GitHub and a download over HTTPS (a release does that for the first time
 with 0.70.1; `tools/updater_test.py` test 9 reads the real GitHub host), and Windows.
-
-## Dry run of the gate on dev (2026-12-19)
-
-`tools/fixrelease.py` on dev 053804a with the key and gate tooling on top (still version 0.69.5): 21 steps, 4 FAIL, and
-those four are exactly the open release steps above.
-
-| Step | Result |
-| --- | --- |
-| clean checkout; HEAD vs origin/dev | PASS; NOTE (the tooling commits on top) |
-| version new (latest tag v0.69.5) | **FAIL**: the bump to 0.70.0 |
-| bug_report.yml, NEXUS.md name the version | PASS (still 0.69.5: they follow the bump) |
-| PROTOCOL.md: top number 65 / "Released in" / carries sentence | PASS / **FAIL** / **FAIL**: part of the bump |
-| maintainers' keys compiled in | **FAIL**: docs/RELEASE-KEYS.md |
-| tools/unit/run-all.sh | PASS: 121 passed, 0 failed |
-| tool tests, privacy scan, catalog checks | PASS |
-| catalog signature | NOTE: signed at release time by signrelease.py |
-| package.sh (player edition, no test key), package_audit.py | PASS: 2.09 MB zip |
-| update.json | PASS: seq 1, RevaMP's four DLLs with their hashes, the notes |
-| bench smoke + upgrade test; the go | NOTE: by hand |
-
-`tools/signrelease.py` was checked separately with a test key in a scratch copy: it refuses a key that isn't compiled in,
-signs update.json and mods.json, and both signatures verify (`validate_manifest.py --pubkey` clean).

@@ -12,7 +12,7 @@ using UnityEngine.Networking;
 
 namespace TLDRevamp.Updater
 {
-    /// The updater's in-game half (docs/plans/AUTO-UPDATE-PLAN.md): read the signed manifest once per start, and when it
+    /// The updater's in-game half (docs/plans/AUTO-UPDATE-PLAN.md): read the manifest once per start, and when it
     /// names a newer RevaMP, ask the player on the main menu: Update, Later or Skip this version. Nothing is downloaded
     /// before Update; then the release zip is checked against the manifest and RevaMP's own files are staged for the
     /// preloader (UpdaterPatcher), which puts them in place at the next start. On by default ([Updates] Enabled):
@@ -30,7 +30,6 @@ namespace TLDRevamp.Updater
         static string _upd;
         static UpdateManifest _offer;
         static byte[] _offerJson;
-        static string _offerSig;
         static bool _offerFromFile, _asked, _menuSeen, _busy;
         static string _notice, _done;
         /// the version a host plays that the player asked to update to ("Update to join" on the join-error panel)
@@ -48,7 +47,7 @@ namespace TLDRevamp.Updater
                 "Check for RevaMP updates once the main menu shows, and ask before installing one. " +
                 "Check for an update now in Settings > Revamp > Updates works either way.");
             Url = cfg.Bind("Updates", "ManifestUrl", DefaultUrl,
-                "Where the signed update manifest is read (HTTPS, or a file URI for local testing). Only releases signed by a RevaMP maintainer are offered.");
+                "Where the update manifest is read (HTTPS, or a file URI for local testing). Only releases from RevaMP's own GitHub repository are offered.");
             try
             {
                 _upd = UpdateSwap.Dir(BepInEx.Paths.GameRootPath);
@@ -80,7 +79,6 @@ namespace TLDRevamp.Updater
             UnityEngine.Object.DontDestroyOnLoad(go);
             _host = go.AddComponent<CoroutineHost>();
             Directory.CreateDirectory(_upd);
-            if (UpdateKeys.HasTestKey) Plugin.Log.LogWarning("updates: this build trusts a TEST key (a test build, never a release)");
             string notice = Path.Combine(_upd, "notice.txt");
             if (File.Exists(notice)) { _notice = File.ReadAllText(notice).Trim(); File.Delete(notice); }
         }
@@ -133,7 +131,7 @@ namespace TLDRevamp.Updater
             RevampSettings.Header("Updates", "RevaMP's own updates. Nothing is downloaded before you say Update; a new version installs " +
                 "the next time you start the game, and the one before it is kept.");
             RevampSettings.ConfigToggle("updatesEnabled", "Check for updates at start", 1, () => Enabled,
-                "When the main menu shows, read which RevaMP release is the newest (from GitHub, signed by a RevaMP maintainer) and " +
+                "When the main menu shows, read which RevaMP release is the newest (from GitHub) and " +
                 "ask whether to install it: Update, Later or Skip this version. Nothing is sent but the request itself.\n\n" +
                 "Off: no check at start. Check for an update now still works. Takes effect at the next start.");
             rows.Add(new RevampSettings.Entry { Kind = RevampSettings.Kind.Button, Label = "Check for an update now",
@@ -198,15 +196,11 @@ namespace TLDRevamp.Updater
             string url = Url.Value ?? "";
             bool file = url.StartsWith("file:", StringComparison.OrdinalIgnoreCase);
             if (!file && !url.StartsWith("https://", StringComparison.Ordinal)) { Status = "manifest URL must be HTTPS"; yield break; }
-            byte[] json = null, sig = null; string err = null;
+            byte[] json = null; string err = null;
             yield return Get(url, UpdateManifest.MaxBytes, (b, e) => { json = b; err = e; });
             if (json == null) { Status = "manifest unavailable: " + err; HostCouldNot(); yield break; }
-            yield return Get(url + ".sig", 1024, (b, e) => { sig = b; err = e; });
-            if (sig == null) { Status = "signature unavailable: " + err; HostCouldNot(); yield break; }
             try
             {
-                string sigHex = System.Text.Encoding.ASCII.GetString(sig);
-                if (!UpdateManifest.Signed(json, sigHex, UpdateKeys.Trusted())) { Status = "manifest not signed by a maintainer: ignored"; yield break; }
                 var m = UpdateManifest.Parse(json, allowFileZip: file);
                 var state = UpdateSwap.ReadState(_upd);
                 if (m.Seq < state.Seq) { Status = "an older manifest than one seen before: ignored"; yield break; }
@@ -240,7 +234,7 @@ namespace TLDRevamp.Updater
                 // skips only quiet the check at start: a version the host needs, or a check the player asked for, offers it anyway
                 if (state.Skipped.Contains(v) && v != _hostWants && !_manual) { Status = "skipped " + v; yield break; }
                 if (UpdateSwap.ReadTrial(_upd) != null || Directory.Exists(Path.Combine(_upd, "staged"))) { Status = "an update is already waiting for the next start"; yield break; }
-                _offer = m; _offerJson = json; _offerSig = sigHex; _offerFromFile = file;
+                _offer = m; _offerJson = json; _offerFromFile = file;
                 Status = "offer " + v;
                 Plugin.Log.LogInfo("updates: RevaMP " + v + " is available (running " + Plugin.Version + ")");
             }
@@ -308,7 +302,7 @@ namespace TLDRevamp.Updater
             try
             {
                 if (zip == null) throw new IOException(err);
-                if (zip.LongLength != r.Size || ModCatalog.Sha256(zip) != r.Sha256) throw new InvalidDataException("the download differs from the signed manifest");
+                if (zip.LongLength != r.Size || ModCatalog.Sha256(zip) != r.Sha256) throw new InvalidDataException("the download differs from the manifest");
                 Stage(zip);
                 Status = "staged " + r.Version;
                 _done = "RevaMP " + r.Version + " is ready. It installs the next time you start the game.";
@@ -323,7 +317,7 @@ namespace TLDRevamp.Updater
             _busy = false; _offer = null;
         }
 
-        /// RevaMP's own files out of the release zip, each checked against the manifest, into staged/ with the signed
+        /// RevaMP's own files out of the release zip, each checked against the manifest, into staged/ with the
         /// manifest; the folder is renamed into place last, so the preloader sees all of it or none.
         static void Stage(byte[] zip)
         {
@@ -343,7 +337,6 @@ namespace TLDRevamp.Updater
                 }
             File.WriteAllText(Path.Combine(part, "from.txt"), Plugin.Version);   // the version Go back returns to
             File.WriteAllBytes(Path.Combine(part, "update.json"), _offerJson);
-            File.WriteAllText(Path.Combine(part, "update.json.sig"), _offerSig);
             if (Directory.Exists(staged)) Directory.Delete(staged, true);
             Directory.Move(part, staged);
         }

@@ -22,7 +22,7 @@ class SystemdUnitNameTests(unittest.TestCase):
                 self.assertFalse(self.caught(unit))
 
     def test_a_release_key_file_is_caught(self):
-        # the header of tools/updatekey.py's key file, built from pieces so this file isn't a finding itself
+        # the header of a release key file, built from pieces so this file isn't a finding itself
         self.assertTrue(self.caught("revamp-update-" + "key 1"))
         self.assertFalse(self.caught('MAGIC = "revamp-update-' + 'key 1"'))
 

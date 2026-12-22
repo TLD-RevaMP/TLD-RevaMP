@@ -10,7 +10,6 @@
       <Output TaskParameter="ExitCode" PropertyName="_RevampStatusCode" />
     </Exec>
     <PropertyGroup>
-      <_UpdaterTestKeyEnv>$([System.Environment]::GetEnvironmentVariable('UpdaterTestKey'))</_UpdaterTestKeyEnv>
       <_RevampCommit Condition="'$(_RevampGitCode)' != '0' or '$(_RevampStatusCode)' != '0'">unknown</_RevampCommit>
       <_RevampDirty>false</_RevampDirty>
       <_RevampDirty Condition="'$(_RevampChanges)' != ''">true</_RevampDirty>
@@ -21,10 +20,6 @@
       <AssemblyMetadata Include="RevampVersion" Value="$(RevampVersion)" Condition="'$(RevampVersion)' != ''" />
       <!-- a release for players (tools/package.sh, previewrelease.py): TLDRevamp.PlayerEdition -->
       <AssemblyMetadata Include="RevampEdition" Value="$(RevampEdition)" Condition="'$(RevampEdition)' != ''" />
-      <!-- the updater trusts this extra Ed25519 key (hex): test builds only, given on the command line (tools/updater_test.py).
-           Never from the environment (MSBuild turns environment variables into properties, so one left in a shell would reach
-           every build, the preloader's too) and never in a player edition. Release packaging also passes it empty. -->
-      <AssemblyMetadata Include="UpdaterTestKey" Value="$(UpdaterTestKey)" Condition="'$(UpdaterTestKey)' != '' and '$(_UpdaterTestKeyEnv)' == '' and '$(RevampEdition)' != 'player'" />
     </ItemGroup>
   </Target>
 </Project>

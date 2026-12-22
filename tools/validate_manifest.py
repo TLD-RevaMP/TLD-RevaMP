@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """Check packaging/mods.json offline: schema, ordering, URLs, sizes and DLL hashes.
 The live catalog is the installable mod list. Optional local artifact and link checks remain available.
---pubkey <hex> (once per maintainer key): mods.json.sig, next to it, must be a valid Ed25519 signature of its exact bytes by
-one of them (the game's ModCatalog.Trust "Signed"; sign with tools/updatesign.py sign <key> packaging/mods.json).
 """
 from __future__ import annotations
 
@@ -858,34 +856,6 @@ def check_revamp(data: dict, build: Optional[str], findings: List[Dict[str, str]
                     "the field is a hint; the version cannot be installed before that RevaMP"))
 
 
-# ----------------------------------------------------------------------------- the signature
-
-def check_signature(manifest_path: pathlib.Path, pubkeys: Sequence[str]) -> List[Dict[str, str]]:
-    """mods.json.sig against the given maintainer keys, as the game checks it (ModCatalog.SignedBy)."""
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-    import updatesign
-    sig_path = pathlib.Path(str(manifest_path) + ".sig")
-    spot = str(sig_path)
-    try:
-        keys = [bytes.fromhex(k.strip()) for k in pubkeys]
-    except ValueError:
-        return [finding(SEVERITY_ERROR, "catalog.key", "--pubkey", "a --pubkey is not hex")]
-    if any(len(k) != 32 for k in keys):
-        return [finding(SEVERITY_ERROR, "catalog.key", "--pubkey", "an Ed25519 public key is 32 bytes (64 hex digits)")]
-    if not sig_path.exists():
-        return [finding(SEVERITY_ERROR, "catalog.signature-missing", spot, "the catalog has no signature next to it",
-                        "tools/updatesign.py sign <maintainer key> " + str(manifest_path))]
-    try:
-        sig = bytes.fromhex(sig_path.read_text().strip())
-    except ValueError:
-        sig = b""
-    data = manifest_path.read_bytes()
-    if len(data) > MAX_CATALOG_BYTES or not any(updatesign.verify(k, data, sig) for k in keys):
-        return [finding(SEVERITY_ERROR, "catalog.signature-bad", spot,
-                        "the signature doesn't match the catalog's bytes under any given key (re-sign after every edit)")]
-    return []
-
-
 # ----------------------------------------------------------------------------- the run
 
 class Report:
@@ -1020,15 +990,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--json", action="store_true", help="print the findings as JSON")
     parser.add_argument("--quiet", action="store_true", help="print only the findings, not the summary")
     parser.add_argument("--strict", action="store_true", help="let warnings fail the run")
-    parser.add_argument("--pubkey", action="append", default=None, metavar="HEX",
-                        help="a maintainer's Ed25519 public key: the catalog's .sig must be valid under one of them")
     args = parser.parse_args(argv)
     if args.artifacts is None:
         args.artifacts = [DEFAULT_ARTIFACTS]
     build = args.revamp_version if args.revamp_version is not None else read_build_version()
     report = validate(args.manifest, args.artifacts, build, args.check_links, args.link_timeout)
-    if args.pubkey:
-        report.extend(check_signature(args.manifest, args.pubkey))
     print_report(report, args.manifest, args.json, args.quiet)
     if report.errors or (args.strict and report.warnings):
         return 1

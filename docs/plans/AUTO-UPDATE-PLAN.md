@@ -1,5 +1,8 @@
 # RevaMP automatic updates: plan
 
+> **Changed 2026-12-22, before 0.70.0:** updates are not signed. The parts about keys and signatures below are not built.
+> See docs/RELEASE-CHECKLIST.md for what protects players and how a release is published.
+
 2026-12-15, revised the same day with Volkan's decisions (always ask, one kind of release, no preview channel, two maintainers sign). A plan only: nothing here is built.
 
 ## Recommendation in short

@@ -52,7 +52,7 @@ def build(base, version, edition=None):
     main = "TLDRevamp/TLDRevamp.csproj" if edition == "player" else "TLDRevamp.Dev/TLDRevamp.Dev.csproj"
     for proj in (main, "TLDLoaderShim/TLDLoaderShim.csproj"):
         subprocess.run(["dotnet", "build", str(ROOT / "src" / proj), "-c", "Release", "-nologo", "-v", "q",
-                        "-p:RevampVersion=" + version, "-p:UpdaterTestKey="] + (["-p:RevampEdition=" + edition] if edition else []), check=True)
+                        "-p:RevampVersion=" + version] + (["-p:RevampEdition=" + edition] if edition else []), check=True)
 
 
 

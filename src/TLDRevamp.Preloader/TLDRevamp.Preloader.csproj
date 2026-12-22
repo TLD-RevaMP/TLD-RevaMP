@@ -9,7 +9,6 @@
     <Reference Include="../../lib/BepInEx.dll" Private="false" />
     <Compile Include="../TLDRevamp/Net/ModActivation.cs" Link="ModActivation.cs" />
     <Compile Include="../TLDRevamp/Net/ModFiles.cs" Link="ModFiles.cs" />
-    <Compile Include="../TLDRevamp/Updater/Ed25519.cs" Link="Ed25519.cs" />
     <Compile Include="../TLDRevamp/Updater/UpdateSwap.cs" Link="UpdateSwap.cs" />
     <Compile Include="../TLDRevamp/Net/ModSets.cs" Link="ModSets.cs" />
     <Compile Include="../TLDRevamp/Updater/UpdateManifest.cs" Link="UpdateManifest.cs" />

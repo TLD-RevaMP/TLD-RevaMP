@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""A hands-on demo of the RevaMP updater for a person (docs/RELEASE-CHECKLIST.md), on a test copy of the game with a test key.
+"""A hands-on demo of the RevaMP updater for a person (docs/RELEASE-CHECKLIST.md), on a test copy of the game.
 tools/updater_test.py checks the same flow by script; here a person clicks through it.
 
   python3 tools/updater_demo.py prepare --target <folder on the machine that runs the game> [--out <local folder>]
-      builds the running version A (default 0.70.0) and a newer B (0.70.1) with a fresh test key (never in a release), writes
-      A's files, B's zip and a signed manifest (file:// URLs under --target) into --out, and the script itself as demo.py.
-      Needs dotnet; run it where the code is built. The test key stays in --out/test.key: don't copy that file anywhere.
+      builds the running version A (default 0.70.0) and a newer B (0.70.1), writes
+      A's files, B's zip and a manifest (file:// URLs under --target) into --out, and the script itself as demo.py.
+      Needs dotnet; run it where the code is built.
   python3 demo.py reset --game <the copy's game folder>
       (on the machine with the game: needs only Python 3) puts A's files in the copy, clears the updater's state and points the
       updater at the demo manifest, so the demo starts again from the first question.
@@ -32,20 +32,16 @@ def build(proj, out, extra=()):
 
 def prepare(a):
     sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-    import updatesign
     out = pathlib.Path(a.out).resolve()
-    if ROOT in out.parents or out == ROOT: sys.exit("--out must be outside the repository (the test key lives there)")
+    if ROOT in out.parents or out == ROOT: sys.exit("--out must be outside the repository")
     if out.exists(): sys.exit(f"{out} exists: give a new folder")
     tgt = a.target.rstrip("/")
     out.mkdir(parents=True)
-    key = out / "test.key"
-    updatesign.main(["keygen", str(key)])
-    pub = updatesign.public_key(bytes.fromhex(key.read_text().strip())).hex()
     protocol = int(re.search(r"const ushort Version = (\d+)", (ROOT / "src/TLDRevamp/Net/Protocol.cs").read_text()).group(1))
-    print(f"building {a.version_a} and {a.version_b} with the test key", flush=True)
+    print(f"building {a.version_a} and {a.version_b}", flush=True)
     for v, name in ((a.version_a, "a"), (a.version_b, "b")):
         for proj in ("src/TLDRevamp/TLDRevamp.csproj", "src/TLDRevamp.Preloader/TLDRevamp.Preloader.csproj"):
-            build(proj, out / name, (f"-p:RevampVersion={v}", f"-p:UpdaterTestKey={pub}"))
+            build(proj, out / name, (f"-p:RevampVersion={v}",))
     for proj in ("src/TLDRevamp.Dev/TLDRevamp.Dev.csproj", "src/TLDLoaderShim/TLDLoaderShim.csproj"):
         build(proj, out / "other")
     files = out / "files"   # what A's game folder gets (RevaMP's plugin folder; the rest of the copy stays)
@@ -65,10 +61,9 @@ def prepare(a):
                      "files": [{"path": PLUGIN, "sha256": sha(pb)}, {"path": PRELOADER, "sha256": sha(xb)}]},
          "withdrawn": []}
     (out / "update.json").write_text(json.dumps(m) + "\n")
-    updatesign.main(["sign", str(key), str(out / "update.json")])
     (out / "demo-target.txt").write_text(tgt + "\n")
     shutil.copy2(__file__, out / "demo.py")
-    print(f"\nready in {out}\ncopy it WITHOUT test.key to {tgt} on the machine with the game, then run there:\n"
+    print(f"\nready in {out}\ncopy it to {tgt} on the machine with the game, then run there:\n"
           f"  python3 {tgt}/demo.py reset --game <the copy's game folder>")
 
 

@@ -1,5 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- offline unit test of the updater M0 pieces (Ed25519, the manifest, the start-up swap, journal and rollback): dotnet run (project tools/unit/UpdaterTest.csproj) -->
+  <!-- offline unit test of the updater M0 pieces (the manifest, the start-up swap, journal and rollback): dotnet run (project tools/unit/UpdaterTest.csproj) -->
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net10.0</TargetFramework><Nullable>disable</Nullable><EnableDefaultCompileItems>false</EnableDefaultCompileItems></PropertyGroup>
-  <ItemGroup><Compile Include="UpdaterTest.cs" /><Compile Include="../../src/TLDRevamp/Updater/Ed25519.cs" /><Compile Include="../../src/TLDRevamp/Updater/UpdateSwap.cs" /><Compile Include="../../src/TLDRevamp/Updater/UpdateManifest.cs" /></ItemGroup>
+  <ItemGroup><Compile Include="UpdaterTest.cs" /><Compile Include="../../src/TLDRevamp/Updater/UpdateSwap.cs" /><Compile Include="../../src/TLDRevamp/Updater/UpdateManifest.cs" /></ItemGroup>
 </Project>

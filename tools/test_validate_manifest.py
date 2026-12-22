@@ -147,24 +147,6 @@ class ValidatorTests(unittest.TestCase):
         self.write(m)
         self.assertHas(self.run_validator(), "picture.screenshots")
 
-    # ------------------------------------------------------------------ the catalog's signature (--pubkey)
-
-    def test_signature_checked_against_the_given_keys(self):
-        import updatesign
-        secret = bytes.fromhex(updatesign.VECTORS[0][0]); pub = updatesign.VECTORS[0][1]; other = updatesign.VECTORS[1][1]
-        with tempfile.TemporaryDirectory() as d:
-            path = pathlib.Path(d) / "mods.json"
-            path.write_text(json.dumps(manifest()))
-            codes = lambda keys: [f["code"] for f in vm.check_signature(path, keys)]
-            self.assertEqual(codes([pub]), ["catalog.signature-missing"])
-            pathlib.Path(str(path) + ".sig").write_text(updatesign.sign(secret, path.read_bytes()).hex() + "\n")
-            self.assertEqual(codes([pub]), [], "signed by the key: clean")
-            self.assertEqual(codes([other, pub]), [], "any one of the keys will do")
-            self.assertEqual(codes([other]), ["catalog.signature-bad"])
-            path.write_text(path.read_text() + " ")
-            self.assertEqual(codes([pub]), ["catalog.signature-bad"], "an edit after signing")
-            self.assertEqual(codes(["zz"]), ["catalog.key"])
-
     # ------------------------------------------------------------------ schema basics
 
     def test_broken_json_is_reported_with_its_place(self):

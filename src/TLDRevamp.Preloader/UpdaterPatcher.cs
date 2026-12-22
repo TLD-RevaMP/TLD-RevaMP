@@ -23,9 +23,7 @@ namespace TLDRevamp.Preloader
             {
                 if (!Directory.Exists(UpdateSwap.Dir(Paths.GameRootPath))) return;
                 var log = Logger.CreateLogSource("RevaMP updater");
-                var keys = UpdateKeys.Trusted();
-                if (UpdateKeys.HasTestKey) log.LogWarning("this preloader trusts a TEST key (a test build, never a release)");
-                var r = UpdateSwap.Startup(Paths.GameRootPath, keys, typeof(UpdaterPatcher).Assembly.Location, m => log.LogWarning(m));
+                var r = UpdateSwap.Startup(Paths.GameRootPath, typeof(UpdaterPatcher).Assembly.Location, m => log.LogWarning(m));
                 if (r.Replayed) log.LogInfo("an interrupted update was finished");
                 if (r.TrialPassed) log.LogInfo("RevaMP " + r.TrialVersion + " reached the main menu: its trial is over");
                 else if (r.RolledBack) log.LogWarning("RevaMP " + r.TrialVersion + " never reached the main menu: the previous version is back, " + r.TrialVersion + " is skipped");

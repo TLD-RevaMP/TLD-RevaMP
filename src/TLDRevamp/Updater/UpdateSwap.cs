@@ -174,7 +174,7 @@ namespace TLDRevamp.Updater
 
         /// Everything the preloader does at start, in order: finish an interrupted journal, end or count the trial (and
         /// roll back after TrialStarts failed starts), then put a staged release in place. Never throws.
-        internal static Result Startup(string gameRoot, IList<byte[]> keys, string self, Action<string> log)
+        internal static Result Startup(string gameRoot, string self, Action<string> log)
         {
             var res = new Result();
             string upd = Dir(gameRoot);
@@ -196,22 +196,19 @@ namespace TLDRevamp.Updater
                     else { trial.Attempts++; res.TrialAttempt = trial.Attempts; WriteTrial(upd, trial); }
                 }
                 if (File.Exists(Path.Combine(upd, "goback.txt")) && ReadTrial(upd) == null) GoBack(gameRoot, log, res);
-                if (!res.WentBack && File.Exists(Path.Combine(upd, "staged", "update.json"))) Apply(gameRoot, keys, self, log, res);
+                if (!res.WentBack && File.Exists(Path.Combine(upd, "staged", "update.json"))) Apply(gameRoot, self, log, res);
             }
             catch (Exception e) { res.Failed.Add(e.GetType().Name + ": " + e.Message); log?.Invoke("updater: " + e); }
             return res;
         }
 
-        static void Apply(string gameRoot, IList<byte[]> keys, string self, Action<string> log, Result res)
+        static void Apply(string gameRoot, string self, Action<string> log, Result res)
         {
             string upd = Dir(gameRoot), staged = Path.Combine(upd, "staged"), files = Path.Combine(staged, "files");
             UpdateManifest m;
             try
             {
                 byte[] data = File.ReadAllBytes(Path.Combine(staged, "update.json"));
-                string sigFile = Path.Combine(staged, "update.json.sig");
-                if (!UpdateManifest.Signed(data, File.Exists(sigFile) ? File.ReadAllText(sigFile) : null, keys))
-                    throw new InvalidDataException("signature does not match a maintainer's key");
                 m = UpdateManifest.Parse(data, allowFileZip: true);   // the zip was the plugin's business; only the files matter here
                 foreach (var f in m.Newest.Files)
                 {
