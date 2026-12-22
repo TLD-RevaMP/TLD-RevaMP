@@ -10,6 +10,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HeadUnit",
       "versions": [
         {
+          "version": "0.5.1",
+          "revamp": "0.70.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.1/HeadUnit-0.5.1.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "b55ea4f3cbe489b29f4765496822731513bd985202c923ba2f5f7aa08aced2e9",
+          "size": 88459
+        },
+        {
           "version": "0.5.0",
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.0/HeadUnit-0.5.0.zip",
@@ -206,6 +214,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TerrainChoice",
       "versions": [
         {
+          "version": "0.5.1",
+          "revamp": "0.70.3",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.5.1/TerrainChoice-0.5.1.zip",
+          "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
+          "sha256": "6f6b14121e5c958a43c795868c79fc02938a022cfd65bd2e32d7663c8a1e779a",
+          "size": 44161
+        },
+        {
           "version": "0.5.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.5.0/TerrainChoice-0.5.0.zip",
           "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
@@ -307,9 +323,17 @@
       "id": "tldrevamp.trailerhitches",
       "name": "Trailer Hitches",
       "author": "Normal99",
-      "description": "Adds receiver hitches to cars that cannot use the stock trailer drawbar.",
+      "description": "Tow the game's trailer with the pickup, the van and the trucks: a hitch at the right height for cars that have none.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TrailerHitches",
       "versions": [
+        {
+          "version": "0.2.1",
+          "revamp": "0.70.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/trailerhitches-v0.2.1/TrailerHitches-0.2.1.zip",
+          "file": "BepInEx/plugins/TrailerHitches/TrailerHitches.dll",
+          "sha256": "9e64555321937ffb0191b19b6327d39e181aa5f54d3c21655287e2b753b016dc",
+          "size": 17758
+        },
         {
           "version": "0.2.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/trailerhitches-v0.2.0/TrailerHitches-0.2.0.zip",
@@ -332,27 +356,27 @@
       "screenshots": [
         {
           "url": "tldrevamp.trailerhitches/1.jpg",
-          "sha256": "e2dbab44e49009d9026ec603711fab3486e29cea4e1cc3a904abf02974a8acca",
-          "size": 225224,
+          "sha256": "ebd11451fd5facc07334b2cbb2f3e3bd7b9338ff618f6a1f80a7acc5912e2538",
+          "size": 204629,
           "caption": "The van tows the game's trailer"
         },
         {
           "url": "tldrevamp.trailerhitches/2.jpg",
-          "sha256": "f76d2e1ffdaa6a5dbf002b5394cb1ad4fb7c0eabed0f2bf5ddca6a5e690588bd",
-          "size": 176076,
-          "caption": "The receiver hitch where the van had none"
+          "sha256": "94997c940881f26acbe997fa8c861d8a4ee62146b9f9c32dd2766fa40fd4343b",
+          "size": 166318,
+          "caption": "The hitch on the van, right on its bumper"
         },
         {
           "url": "tldrevamp.trailerhitches/3.jpg",
-          "sha256": "da2ca2b1dd4fbcbbf588e811d3527e6a9d357f7460cb60c90cf9641ea65f43bb",
-          "size": 217117,
-          "caption": "The pickup with a trailer"
+          "sha256": "4f8bee9aad8176de40e863454b2cb8c1be3b27f8ecbfd29c8941cbf42974952e",
+          "size": 203779,
+          "caption": "The pickup, with the trailer level behind it"
         },
         {
           "url": "tldrevamp.trailerhitches/4.jpg",
-          "sha256": "d39a8090da8bbc02ab35601384a7ab25f7db4b66f124ad09f70e9fa3b77e915d",
-          "size": 181294,
-          "caption": "The pickup's hitch"
+          "sha256": "2c8e7db23cef216b848ae41207ef71abcfd5e3ea973825e532098ea368f50c53",
+          "size": 197466,
+          "caption": "The car transporter can tow as well"
         }
       ]
     },
@@ -581,6 +605,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Car11Fix",
       "versions": [
         {
+          "version": "0.3.1",
+          "revamp": "0.70.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/car11fix-v0.3.1/Car11Fix-0.3.1.zip",
+          "file": "BepInEx/plugins/Car11Fix/Car11Fix.dll",
+          "sha256": "0374f2fa16ca93baf374ae72999027cf62710ae9457f540bc3f63cf52775ecb6",
+          "size": 59498
+        },
+        {
           "version": "0.3.0",
           "revamp": "0.69.5",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/car11fix-v0.3.0/Car11Fix-0.3.0.zip",
@@ -598,6 +630,12 @@
           "sha256": "268248fc984d5898bed1614177615072180179978fc7356cb38644dd8e223cca",
           "size": 196143,
           "caption": "The front lid opens, and comes off: the frunk under it holds cargo"
+        },
+        {
+          "url": "anonymoustld.lamborghinifixes/2.jpg",
+          "sha256": "4f54b78ac8e8f765ecfcdde3e8ba088e043883172ca12c11c2ddc81eb9e91219",
+          "size": 204622,
+          "caption": "It tows the game's trailer, right behind the tail"
         }
       ]
     },
@@ -719,6 +757,138 @@
           "sha256": "27572bfae28751f958960b208b380f415beb03f09fac4133ff893525ee57a7a0",
           "size": 110945,
           "caption": "The same route numbers on the Head Unit's map"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.carupgrades",
+      "name": "Car Upgrades",
+      "author": "Normal99",
+      "description": "Performance parts to find in the world and fit to your car: engine blocks, a turbo and a race carburettor, radiators, coilovers, tyres, differentials and brakes. Saved with your world and shared in multiplayer.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarUpgrades",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/carupgrades-v0.1.0/CarUpgrades-0.1.0.zip",
+          "file": "BepInEx/plugins/CarUpgrades/CarUpgrades.dll",
+          "sha256": "20ae61b5059a489302e548ddcdd44593bf8873810a49a0156da069a8e3d5decb",
+          "size": 81657
+        }
+      ],
+      "icon": "tldrevamp.carupgrades/icon.png",
+      "iconSha256": "0690b66197508a13e4f1a944e3f0c76b1642c020fda61a4b38436717c1705c50",
+      "iconSize": 88820,
+      "screenshots": [
+        {
+          "url": "tldrevamp.carupgrades/1.jpg",
+          "sha256": "1e8f81f89beb606127c76525ad304c2445742cc88891fafc5cb25b533e3b83a0",
+          "size": 305768,
+          "caption": "A turbocharger under the hood"
+        },
+        {
+          "url": "tldrevamp.carupgrades/2.jpg",
+          "sha256": "fb599e1629684d86d6d89e2c884f90181b3a5977b95fbf9af5375dedf75f6e0f",
+          "size": 214022,
+          "caption": "Sport engine block, aluminium radiator and coilovers"
+        },
+        {
+          "url": "tldrevamp.carupgrades/3.jpg",
+          "sha256": "f7da1792f543182aa4ab5b525b7ebf9706a3df825fabd99e17fed2b3ac058e58",
+          "size": 219418,
+          "caption": "A race carburettor in place of the air cleaner"
+        },
+        {
+          "url": "tldrevamp.carupgrades/4.jpg",
+          "sha256": "4cf8e6a7c28eefb92a972d6a8a3f094ec4c8a4ceea5d9aad312f3178de4a1cee",
+          "size": 122938,
+          "caption": "Race brakes, seen with the wheel off"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.crazyterrain",
+      "name": "Crazy Terrain",
+      "author": "Register",
+      "description": "New worlds with mountain ranges, mesas with cliff walls, canyons and steeper hills, as extreme as you set it on the new-game screen. Your existing worlds stay as they are.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CrazyTerrain",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.2",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/crazyterrain-v0.1.0/CrazyTerrain-0.1.0.zip",
+          "file": "BepInEx/plugins/CrazyTerrain/CrazyTerrain.dll",
+          "sha256": "528673e28ab97a14cb67f92ad1439f20c37fb6845bd82b11d4f02c534c2ba47a",
+          "size": 27663
+        }
+      ],
+      "icon": "tldrevamp.crazyterrain/icon.png",
+      "iconSha256": "65bbd2a65071510140c694acbfa58099bf103a118493c35ce3514702dc61848d",
+      "iconSize": 84505,
+      "screenshots": [
+        {
+          "url": "tldrevamp.crazyterrain/1.jpg",
+          "sha256": "226e099c065400c8ee2724c6f1c749b8579dfc2c511f01d5ed29000db04b127f",
+          "size": 73621,
+          "caption": "A road along a mountain side"
+        },
+        {
+          "url": "tldrevamp.crazyterrain/2.jpg",
+          "sha256": "21ee3f9afcde745a26f0b1ee11d63845b8ef48e43b4cb25126218f517f740eee",
+          "size": 91616,
+          "caption": "A canyon beside the road"
+        },
+        {
+          "url": "tldrevamp.crazyterrain/3.jpg",
+          "sha256": "486712086e697809768cc49ab2768eba9b87a155bc3538d97d720dfab8d604a2",
+          "size": 91558,
+          "caption": "Steeper hills, with the road climbing over them"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.biomes",
+      "name": "Biomes",
+      "author": "Normal99",
+      "description": "A new terrain for new games: forest hills, dunes, canyons, alpine valleys, swamps, winter forest and more, with rivers and lakes you can swim in. Pick it on the new-game screen; your existing worlds stay as they are. Trees by Elbolilloduro.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Biomes",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.3",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.1.0/Biomes-0.1.0.zip",
+          "file": "BepInEx/plugins/Biomes/Biomes.dll",
+          "sha256": "11a78f6d83becd3ad9a0c773e6421d793f44d4e2fea25c68fb724b6ad288b25f",
+          "size": 20519509
+        }
+      ],
+      "icon": "tldrevamp.biomes/icon.png",
+      "iconSha256": "44ccdc46b75c51371b5b01d6ba0d7a7b9d3c33de54a5130bea9848f9dd4d0576",
+      "iconSize": 102336,
+      "screenshots": [
+        {
+          "url": "tldrevamp.biomes/1.jpg",
+          "sha256": "e2252f295fbc21e313ed198ea4184481b85bd270c15d2546d60c4f34e814bd0b",
+          "size": 321407,
+          "caption": "An alpine valley"
+        },
+        {
+          "url": "tldrevamp.biomes/2.jpg",
+          "sha256": "c12e4494ac52192dc77b15f8334f3f333a870e1160966505ffae535f3adf25e3",
+          "size": 164876,
+          "caption": "A river under the main road"
+        },
+        {
+          "url": "tldrevamp.biomes/3.jpg",
+          "sha256": "e64fdab6fd7ea89a5b3a01b1196c78364538deb3d82b4210b5c5d6aafada629d",
+          "size": 159984,
+          "caption": "A bridge over canyon land"
+        },
+        {
+          "url": "tldrevamp.biomes/4.jpg",
+          "sha256": "e63c92c597bb41936d40abe4ec0ba00f8d14f26ba76278d3064d9d6e166e9121",
+          "size": 415183,
+          "caption": "Winter forest"
         }
       ]
     }

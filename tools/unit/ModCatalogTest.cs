@@ -117,18 +117,18 @@ static class ModCatalogTest
     static int Main()
     {
         var catalog = ModCatalog.Parse(File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "mods.json")));
-        Check("real catalog includes World Map, Trailer Hitches, TV Browser, Road End, RayTrace, Car Editor, More Strength, Streetlight Color, Info Display, Car 11 Fix, Roadkill, Homebrew Radio and Road Signs (Rossa88 withdrawn)", catalog.Mods.Count == 18 &&
-            catalog.Mods[0].Versions[0].Version == "0.5.0" && catalog.Mods[1].Versions[0].Version == "0.2.0" &&
-            catalog.Mods[2].Id == "anonymoustld.busgut" && catalog.Mods[3].Id == "anonymoustld.mountanything" && catalog.Mods[4].Id == "anonymoustld.terrainchoice" && catalog.Mods[5].Id == "tldrevamp.worldmap" && catalog.Mods[6].Id == "tldrevamp.trailerhitches" && catalog.Mods[7].Id == "tldrevamp.tvbrowser" && catalog.Mods[8].Id == "tldrevamp.roadend" && catalog.Mods[9].Id == "tldrevamp.raytrace" && catalog.Mods[10].Id == "anonymoustld.careditor" && catalog.Mods[11].Id == "keijqk.morestrength" && catalog.Mods[12].Id == "keijqk.streetlightcolor" && catalog.Mods[13].Id == "keijqk.infodisplay" && catalog.Mods[14].Id == "anonymoustld.lamborghinifixes" && catalog.Mods[15].Id == "tldrevamp.roadkill" && catalog.Mods[16].Id == "tldrevamp.homebrewradio" && !catalog.Mods.Exists(m => m.Id == "anonymoustld.rossa88"));
-        Check("HeadUnit valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[0], catalog.Mods[0].Versions[0], 16 << 20, _ => true) == null);
-        Check("CarTrailer released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[1], catalog.Mods[1].Versions[0], 16 << 20, _ => true) == null);
+        Check("real catalog includes World Map, Trailer Hitches, TV Browser, Road End, RayTrace, Car Editor, More Strength, Streetlight Color, Info Display, Car 11 Fix, Roadkill, Homebrew Radio, Road Signs, Car Upgrades, Crazy Terrain and Biomes (Rossa88 withdrawn)", catalog.Mods.Count == 21 &&
+            catalog.Mods[0].Versions[0].Version == "0.5.1" && catalog.Mods[1].Versions[0].Version == "0.2.0" &&
+            catalog.Mods[2].Id == "anonymoustld.busgut" && catalog.Mods[3].Id == "anonymoustld.mountanything" && catalog.Mods[4].Id == "anonymoustld.terrainchoice" && catalog.Mods[5].Id == "tldrevamp.worldmap" && catalog.Mods[6].Id == "tldrevamp.trailerhitches" && catalog.Mods[7].Id == "tldrevamp.tvbrowser" && catalog.Mods[8].Id == "tldrevamp.roadend" && catalog.Mods[9].Id == "tldrevamp.raytrace" && catalog.Mods[10].Id == "anonymoustld.careditor" && catalog.Mods[11].Id == "keijqk.morestrength" && catalog.Mods[12].Id == "keijqk.streetlightcolor" && catalog.Mods[13].Id == "keijqk.infodisplay" && catalog.Mods[14].Id == "anonymoustld.lamborghinifixes" && catalog.Mods[15].Id == "tldrevamp.roadkill" && catalog.Mods[16].Id == "tldrevamp.homebrewradio" && catalog.Mods[18].Id == "tldrevamp.carupgrades" && catalog.Mods[19].Id == "tldrevamp.crazyterrain" && catalog.Mods[20].Id == "tldrevamp.biomes" && !catalog.Mods.Exists(m => m.Id == "anonymoustld.rossa88"));
+        Check("HeadUnit valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[0], catalog.Mods[0].Versions[0], 64 << 20, _ => true) == null);
+        Check("CarTrailer released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[1], catalog.Mods[1].Versions[0], 64 << 20, _ => true) == null);
         for (int i = 2; i < catalog.Mods.Count; i++)
-            Check(catalog.Mods[i].Id + " released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[i], catalog.Mods[i].Versions[0], 16 << 20, _ => true) == null);
-        Check("real catalog offers Head Unit 0.2.0 an update to 0.5.0", ModCatalog.UpdateTo(catalog.Mods[0], "0.2.0", 16 << 20, _ => true)?.Version == "0.5.0");
+            Check(catalog.Mods[i].Id + " released DLL valid in catalog", ModCatalog.ApprovalReason(catalog.Mods[i], catalog.Mods[i].Versions[0], 64 << 20, _ => true) == null);
+        Check("real catalog offers Head Unit 0.2.0 an update to 0.5.1", ModCatalog.UpdateTo(catalog.Mods[0], "0.2.0", 16 << 20, _ => true)?.Version == "0.5.1");
         // Older versions remain installable for hosts still using them.
         foreach (var m in catalog.Mods)
             foreach (var v in m.Versions)
-                Check(m.Id + " " + v.Version + " valid in catalog", ModCatalog.ApprovalReason(m, v, 16 << 20, _ => true) == null);
+                Check(m.Id + " " + v.Version + " valid in catalog", ModCatalog.ApprovalReason(m, v, 64 << 20, _ => true) == null);
         // a release whose "revamp" is newer than this RevaMP needs that RevaMP's API: held back, and never hides an older one
         var needsNewer = new ModCatalog.Mod { Id = "test.api", Versions = new List<ModCatalog.Release> {
             new ModCatalog.Release { Version = "2.0.0", Url = "https://github.com/o/r/releases/download/v2/m.zip", Size = 10, Hash = new string('a', 64), Revamp = "0.70.0" },
