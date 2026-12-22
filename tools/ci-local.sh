@@ -23,7 +23,9 @@ failed=(); passed=0
 step() {   # step "name" command...
   local name=$1; shift
   if out=$("$@" 2>&1); then echo "PASS $name"; passed=$((passed + 1))
-  else echo "FAIL $name"; printf '%s\n' "$out" | tail -15 | sed 's/^/    /'; failed+=("$name"); fi
+  else echo "FAIL $name"   # the failing part first: in a long step it is far above the last lines
+    printf '%s\n' "$out" | grep -A6 '^FAIL' | head -40 | sed 's/^/    /'; echo "    ..."
+    printf '%s\n' "$out" | tail -15 | sed 's/^/    /'; failed+=("$name"); fi
 }
 # job "tools"
 step "compile every tool" "$PY" -c "import glob; [compile(open(f, encoding='utf-8').read(), f, 'exec') for f in sorted(glob.glob('tools/*.py'))]"
