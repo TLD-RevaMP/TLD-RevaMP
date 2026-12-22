@@ -28,7 +28,8 @@ namespace TLDRevamp
                 case "list": return List();
                 case "click": return Click(int.Parse(a[1]), a.Length > 2 ? a[2] : null);
                 case "state": return State();
-                default: return "{\"error\":\"uisweep list | click <id> [value] | state | guard\"}";
+                case "cut": return Cut();
+                default: return "{\"error\":\"uisweep list | click <id> [value] | state | cut | guard\"}";
             }
         }
 
@@ -131,6 +132,37 @@ namespace TLDRevamp
                 ExecuteEvents.Execute(s.gameObject, ev, ExecuteEvents.pointerClickHandler);
             }
             return "{\"was\":" + Json.Str(was) + ",\"now\":" + Json.Str(s != null ? Value(s) : "gone") + "}";
+        }
+
+        /// Texts a player can't read in full: cut by their own box, running out of it, over the screen's edge, or smaller than
+        /// 11 pixels on a 1080-line screen. "dots": ended in "…" on purpose or not, for a person to judge.
+        static string Cut()
+        {
+            Canvas.ForceUpdateCanvases();
+            var sb = new StringBuilder("{\"cut\":["); bool first = true;
+            foreach (var t in UnityEngine.Object.FindObjectsOfType<TMP_Text>())
+            {
+                if (!t.isActiveAndEnabled || string.IsNullOrWhiteSpace(t.text) || t.color.a < .05f || t.canvas == null) continue;
+                t.ForceMeshUpdate();
+                var root = t.canvas.rootCanvas; var cam = root.renderMode == RenderMode.ScreenSpaceOverlay ? null : root.worldCamera;
+                var b = t.textBounds; var r = t.rectTransform.rect;
+                Vector2 lo = RectTransformUtility.WorldToScreenPoint(cam, t.transform.TransformPoint(b.min)), hi = RectTransformUtility.WorldToScreenPoint(cam, t.transform.TransformPoint(b.max));
+                bool hidden = false;   // scrolled out of its list
+                foreach (var m in t.GetComponentsInParent<RectMask2D>()) hidden |= !RectTransformUtility.RectangleContainsScreenPoint((RectTransform)m.transform, (lo + hi) / 2f, cam);
+                foreach (var m in t.GetComponentsInParent<Mask>()) hidden |= !RectTransformUtility.RectangleContainsScreenPoint((RectTransform)m.transform, (lo + hi) / 2f, cam);
+                if (hidden) continue;
+                string why = "";
+                if (t.isTextTruncated || t.maxVisibleLines < 99 && t.textInfo.lineCount > t.maxVisibleLines) why += "dots ";
+                if (b.size.x > r.width + 3f && t.overflowMode == TextOverflowModes.Overflow) why += "wider than its box by " + F0(b.size.x - r.width) + " ";
+                if (b.size.y > r.height + t.fontSize * .6f && t.overflowMode == TextOverflowModes.Overflow) why += "taller than its box by " + F0(b.size.y - r.height) + " ";
+                if (lo.x < -2f || lo.y < -2f || hi.x > Screen.width + 2f || hi.y > Screen.height + 2f) why += "over the screen's edge ";
+                float px = t.fontSize * Mathf.Abs(t.transform.lossyScale.y) * (root.renderMode == RenderMode.ScreenSpaceOverlay ? 1f : root.scaleFactor / Mathf.Max(1e-6f, root.transform.lossyScale.y)) * 1080f / Screen.height;
+                if (px < 11f) why += "tiny ";
+                if (why.Length == 0) continue;
+                if (!first) sb.Append(','); first = false;
+                sb.Append("{\"path\":").Append(Json.Str(UiLab.PathOf(t.transform))).Append(",\"why\":").Append(Json.Str(why.Trim())).Append(",\"px\":").Append(F0(px)).Append(",\"text\":").Append(Json.Str(t.text)).Append('}');
+            }
+            return sb.Append("]}").ToString();
         }
 
         /// What the screen says: every shown text and control's value, and what `guard` caught since the last click.
