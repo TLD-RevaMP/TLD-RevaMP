@@ -24,6 +24,7 @@ namespace TLDRevamp.Net
 
         public ulong HostId;
         public string HostName = "", Version = "", Mode = "", Place = "";
+        public string GameVersion = "";   // only for the game's own list; never read back
         public int Players, Max, Protocol, Mods;
         public bool Locked, Hardcore;
 
@@ -51,7 +52,7 @@ namespace TLDRevamp.Net
             // before they click (asked 2026-12-22: the games stay visible there). The lock asks before it lets them try.
             ["name"] = "[RevaMP] " + CleanName(HostName),
             ["map"] = "Needs mod",
-            ["version"] = "RevaMP " + Clip(Version, MaxVersion),
+            ["version"] = Clip(GameVersion, MaxVersion),   // the game's, as in every other line there: it is the same game
             ["password"] = "1",
         };
 

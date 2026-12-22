@@ -42,7 +42,7 @@ namespace TLDRevamp.Net
         /// This game as the browser lists it.
         internal LobbyInfo Describe() => new LobbyInfo
         {
-            HostId = Mp.MySteamId(), HostName = Session.MyName(), Version = Plugin.Version, Protocol = Protocol.Version, Mode = GameMode.Code() ?? "",
+            HostId = Mp.MySteamId(), HostName = Session.MyName(), Version = Plugin.Version, GameVersion = Application.version, Protocol = Protocol.Version, Mode = GameMode.Code() ?? "",
             Players = ReadyCount() + 1, Max = MaxPlayers, Locked = Password.Length > 0, Hardcore = Hardcore.On, Mods = ModSyncHost.List().Mods.Count, Place = LobbyDirectory.MyPlace(),
         };
 

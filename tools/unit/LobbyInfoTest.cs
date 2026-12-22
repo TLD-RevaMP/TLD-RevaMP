@@ -34,6 +34,7 @@ static class LobbyInfoTest
         Check("a long name is cut", With("rv_name", new string('x', 500))?.HostName.Length == LobbyInfo.MaxName);
         Check("an emoji at the cut isn't halved", !char.IsHighSurrogate(LobbyInfo.CleanName(new string('x', 31) + "😀").Last()));
         Check("the game's own list says what it needs", new LobbyInfo { HostName = "a<b>" }.Write()["map"] == "Needs mod" && new LobbyInfo { HostName = "a<b>" }.Write()["name"] == "[RevaMP] a‹b›");
+        Check("the game's own list shows the game's version, not RevaMP's", new LobbyInfo { Version = "0.70.2", GameVersion = "2024.11.26b_test" }.Write()["version"] == "2024.11.26b_test");
         Check("no name: Player", With("rv_name", " \n ")?.HostName == "Player");
 
         string Order(IEnumerable<LobbyInfo> l, string search = null, bool only = false) => string.Join(" ", LobbyInfo.Arrange(l, 66, "0.71.0", Base + 1, search, only).Select(x => x.HostName));
