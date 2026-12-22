@@ -86,6 +86,8 @@ namespace Steamworks
 
 namespace TLDRevamp.Net
 {
+    /// The world's own Hardcore switch (WorldGen.WorldOptions sets it).
+    static class Hardcore { internal static bool Own; internal static void SetOwn(bool on) { Own = on; } }
     /// The game's own classes are ALIASED to these fakes (see the global usings at the top of the file): the
     /// mod patches the game's types, it never defines them, and the privacy scan holds the repository to that.
     public sealed class SettingsScript

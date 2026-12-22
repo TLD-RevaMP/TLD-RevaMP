@@ -190,6 +190,10 @@ static class ModSetsTest
         Check("only once", !ModSets.TakeRejoin(g5, now.AddMinutes(5), out _, out _));
         ModSets.WriteRejoin(g5, n5, 0, "mods.example.net:27070", now);
         Check("too late: not used", !ModSets.TakeRejoin(g5, now.AddMinutes(ModSets.RejoinMinutes + 1), out _, out _));
+        ModSets.WriteRejoin(g5, n5, 76561190000000001UL, null, now, "join-code:1a0b1");
+        Check("joined by code: the ticket comes back with the host", ModSets.TakeRejoin(g5, now, out sid, out _, out string ticket) && sid == 76561190000000001UL && ticket == "join-code:1a0b1");
+        ModSets.WriteRejoin(g5, n5, 76561190000000001UL, null, now, "hunter2");
+        Check("a password is never written", !File.ReadAllText(Path.Combine(ModSets.Dir(g5), "rejoin.txt")).Contains("hunter2") && ModSets.TakeRejoin(g5, now, out _, out _, out ticket) && ticket == null);
         bool smuggled = true; try { ModSets.WriteRejoin(g5, n5, 0, "a\nsteam 1", now); } catch (ArgumentException) { smuggled = false; }
         Check("an address can't smuggle a second line", !smuggled);
 

@@ -22,6 +22,21 @@ namespace TLDRevamp.Net
             set { _password = SessionSettingsRules.CleanPassword(value); }
         }
 
+        /// This session's join code (JoinCode), or null when this machine has no Steam account to be reached by. New for
+        /// every session, and after JoinCode.MaxWrong wrong ones.
+        public string Code { get; private set; }
+        private string _ticket;
+        private int _wrongCodes;
+
+        internal void NewCode()
+        {
+            _wrongCodes = 0;
+            ulong me = Mp.MySteamId();
+            if (!JoinCode.Joinable(me)) { Code = _ticket = null; return; }
+            uint secret = JoinCode.NewSecret();
+            Code = JoinCode.Make(me, secret); _ticket = JoinCode.Ticket(secret);
+        }
+
         public static int MaxPlayers = 16;   // the host included
         public const int ChatMaxLen = 160;
         private readonly HashSet<ulong> _kicked = new HashSet<ulong>();
@@ -80,7 +95,21 @@ namespace TLDRevamp.Net
             if (sid != 0 && _kicked.Contains(sid)) { Reject(c, JoinErrors.Make(JoinErrors.Kicked), Protocol.RejectKicked, name); return false; }
             // Both sides are cleaned before they are compared, so a host whose stored password predates the
             // cleaning (or a joiner who typed a trailing space) is not refused for a password that is right.
-            if (Password.Length > 0 && SessionSettingsRules.CleanPassword(pw) != SessionSettingsRules.CleanPassword(Password))
+            // a join code instead: the right one needs no password, an old one is refused even where there is none
+            if (JoinCode.IsTicket(pw))
+            {
+                if (_ticket == null || pw != _ticket)
+                {
+                    if (++_wrongCodes >= JoinCode.MaxWrong)
+                    {
+                        NewCode();
+                        Plugin.Log.LogWarning("[anomaly] join code: " + JoinCode.MaxWrong + " wrong ones; this session has a new code");
+                    }
+                    Reject(c, JoinErrors.Make(JoinErrors.CodeOld), Protocol.RejectOther, name);
+                    return false;
+                }
+            }
+            else if (Password.Length > 0 && SessionSettingsRules.CleanPassword(pw) != SessionSettingsRules.CleanPassword(Password))
             {
                 Reject(c, JoinErrors.Make(pw.Length == 0 ? JoinErrors.PasswordNeeded : JoinErrors.PasswordWrong), Protocol.RejectPassword, name);
                 return false;
@@ -353,7 +382,7 @@ namespace TLDRevamp.Net
                 // the rejoin after the restart goes where this join went: the client's own target, whatever started it
                 // (LastJoin* is the Multiplayer screen's Join button only: another join wrote no rejoin, 2026-12-19)
                 var to = ModSync.RejoinTarget(c.HostSteamId, c.JoinAddress);
-                ModSyncPrompt.Show(needed, needed.Host, to.SteamId, to.Address);
+                ModSyncPrompt.Show(needed, needed.Host, to.SteamId, to.Address, JoinCode.IsTicket(c.Password) ? c.Password : null);
                 if (onMenu || inHostWorld) MpScreen.Close();
                 else
                 {

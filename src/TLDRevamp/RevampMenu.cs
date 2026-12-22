@@ -245,7 +245,7 @@ namespace TLDRevamp
                         rl.transform.SetParent(row.transform, false);
                         var rlt = rl.GetComponent<TextMeshProUGUI>();
                         rlt.font = toggleLabel.font; rlt.fontSharedMaterial = toggleLabel.fontSharedMaterial; rlt.fontSize = toggleLabel.fontSize; rlt.color = toggleLabel.color;
-                        rlt.alignment = TextAlignmentOptions.Left; rlt.text = e.Label; rlt.raycastTarget = true; rlt.enableWordWrapping = false;
+                        rlt.alignment = TextAlignmentOptions.Left; rlt.text = e.Label; rlt.raycastTarget = true; Fit(rlt);
                         Place(rl, 0f, 0f, 480f, 80f);
                         var btn = Object.Instantiate(reset.gameObject, row.transform);
                         btn.name = "Value"; StripGameHooks(btn);
@@ -271,7 +271,7 @@ namespace TLDRevamp
                         tl.transform.SetParent(trow.transform, false);
                         var tlt = tl.GetComponent<TextMeshProUGUI>();
                         tlt.font = toggleLabel.font; tlt.fontSharedMaterial = toggleLabel.fontSharedMaterial; tlt.fontSize = toggleLabel.fontSize; tlt.color = toggleLabel.color;
-                        tlt.alignment = TextAlignmentOptions.Left; tlt.text = e.Label; tlt.raycastTarget = true; tlt.enableWordWrapping = false;
+                        tlt.alignment = TextAlignmentOptions.Left; tlt.text = e.Label; tlt.raycastTarget = true; Fit(tlt);
                         Place(tl, 0f, 0f, 480f, 80f);
                         AddHover(ui, tl, "<b>" + e.Label + "</b>\n\n" + e.Help);
                         var te2 = e;
@@ -430,6 +430,12 @@ namespace TLDRevamp
                 y -= row.After;
             }
             ui.Content.sizeDelta = new Vector2(ui.Content.sizeDelta.x, -y + 40f);
+        }
+
+        /// One line, smaller when it is too long for its place (it ran into the control beside it).
+        private static void Fit(TextMeshProUGUI t)
+        {
+            t.enableWordWrapping = false; t.fontSizeMax = t.fontSize; t.fontSizeMin = 24f; t.enableAutoSizing = true;
         }
 
         private static void Place(GameObject go, float x, float y, float w, float h)

@@ -38,9 +38,12 @@ namespace TLDRevamp.Net
             ModSync.CatalogOfficial(ModCatalog.Trust, ModCatalog.Url != null && ModCatalog.CatalogAddress(ModCatalog.Url.Value) == ModCatalog.DefaultUrl);
 
         /// The host's list arrived with a refusal: ask on the main menu (after the live catalog is read).
-        internal static void Show(ModSync.HostList host, string hostName, ulong steamId, string address)
+        static string _ticket;   // joined by code: what lets the rejoin in again (JoinCode)
+
+        internal static void Show(ModSync.HostList host, string hostName, ulong steamId, string address, string ticket = null)
         {
             if (_busy) return;
+            _ticket = ticket;
             _host = host; HostName = string.IsNullOrEmpty(hostName) ? "the host" : hostName; _steam = steamId; _address = address;
             // a host may use a release just added to the live catalog. In the background: a fetch for the Mods screen is
             // cancelled while that screen is closed, as it is here, and a game that had no catalog yet labelled every mod
@@ -255,7 +258,7 @@ namespace TLDRevamp.Net
                 string trimmed = ModSets.Trim(Bep);
                 string set = ModSets.Build(Bep, _host, HostName);
                 ModSets.Pend(Bep, set);
-                if (_steam != 0 || !string.IsNullOrEmpty(_address)) ModSets.WriteRejoin(Bep, set, _steam, _steam != 0 ? null : _address, DateTime.UtcNow);
+                if (_steam != 0 || !string.IsNullOrEmpty(_address)) ModSets.WriteRejoin(Bep, set, _steam, _steam != 0 ? null : _address, DateTime.UtcNow, _ticket);
                 Status = "ready " + set;
                 Plugin.Log.LogInfo("mod sync: " + _host.Mods.Count + " mods ready in set " + set + (trimmed != null ? "; " + trimmed : ""));
                 Say("Ready. Quit the game and start it again: you'll join " + HostName + " with their mods." + (trimmed != null ? "\n" + trimmed : ""),
@@ -354,12 +357,12 @@ namespace TLDRevamp.Net
             string host = "the host";
             try
             {
-                if (!ModSets.TakeRejoin(Bep, DateTime.UtcNow, out ulong sid, out string addr)) return;
+                if (!ModSets.TakeRejoin(Bep, DateTime.UtcNow, out ulong sid, out string addr, out string ticket)) return;
                 host = ModSets.HostOf(Bep, ModSets.Active(Bep)) ?? host;
                 Plugin.Log.LogInfo("mod sync: rejoining " + host + " with their mods after " + Time.timeSinceLevelLoad.ToString("F0") + " s");   // no ids or addresses in the log
                 Status = "rejoining";
-                if (sid != 0) { Session.LastJoinSteamId = sid; Session.LastJoinAddress = null; Mp.JoinFriend(sid); }
-                else { Session.LastJoinAddress = addr; Session.LastJoinSteamId = 0; Mp.Join(addr); }
+                if (sid != 0) { Session.LastJoinSteamId = sid; Session.LastJoinAddress = null; Mp.JoinFriend(sid, ticket ?? ""); }
+                else { Session.LastJoinAddress = addr; Session.LastJoinSteamId = 0; Mp.Join(addr, ticket ?? ""); }
             }
             catch (JoinErrorException je)
             {

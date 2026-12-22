@@ -124,8 +124,9 @@ namespace TLDRevamp.Net
             return true;
         }
 
-        /// A question over the main menu, on the mod list's card (the RevaMP updater's question). False when the list
-        /// can't open now (another screen is up): ask again later.
+        /// A question over the main menu, on the mod list's card (the RevaMP updater's question, the welcome note, a
+        /// friend's mods). The card alone: with the list behind it, RevaMP's own questions looked like part of the Mods
+        /// screen (player feedback 2026-12-22). False when it can't show now (another screen is up): ask again later.
         internal static bool AskOverMenu(string question, params (string Label, Color Colour, Action Act)[] choices)
         {
             if (MpScreen.IsOpen || Question != null) return false;
@@ -135,6 +136,7 @@ namespace TLDRevamp.Net
                 Open(null, false);
                 if (!ListOpen) return false;
                 _openedForQuestion = true;
+                CardAlone(true);
             }
             // answered: the list goes again if it was opened only for this question (and no next question took the card)
             var wrapped = new (string, Color, Action)[choices.Length];
@@ -202,7 +204,7 @@ namespace TLDRevamp.Net
             if (!IsOpen || __instance != (ListOpen ? _listFor : _builtFor)) return;
             if (DataFromMenuScript.s != null && !DataFromMenuScript.s.mainmenu && mainscript.s != null && !mainscript.s.pauseMenuOpen)
             { Close(); return; }
-            if (__instance.Menu != null) __instance.Menu.SetActive(false);
+            if (__instance.Menu != null && !_cardAlone) __instance.Menu.SetActive(false);
             ModImages.Poll();
             DetailTick();
             if (Time.unscaledTime >= _refreshAt) Refresh();
@@ -237,7 +239,7 @@ namespace TLDRevamp.Net
                 "TMP_IF_SaveName", "ButtonFastUp", "ButtonFastDown", "ButtonJumpUp", "ButtonJumpDown", "ButtonSetActive", "ButtonSave", "ButtonDelete", "TextDelete" })
             { var o = t.Find(n); if (o != null) o.gameObject.SetActive(false); }
             _title = Text(t, "PageText"); _count = Text(t, "SaveCountText");
-            var card = t.Find("InfoBackGround");
+            var card = t.Find("InfoBackGround"); CardHeight.Keep(card);
             _name = Text(card, "Text (1)"); _version = Text(card, "TextMapname");
             _name.enableAutoSizing = true; _name.fontSizeMax = 50; _name.fontSizeMin = 20;
             _name.overflowMode = TextOverflowModes.Ellipsis;
@@ -253,7 +255,8 @@ namespace TLDRevamp.Net
             _message = Text(t, "TextCantSave");
             var mr = (RectTransform)_message.transform; mr.anchoredPosition = new Vector2(439, 603); mr.sizeDelta = new Vector2(501, 140);   // up to the card: room for an update summary
             _message.enableAutoSizing = true; _message.fontSizeMax = 32; _message.fontSizeMin = 16;
-            _message.alignment = TextAlignmentOptions.Center; _message.richText = false; _message.enableWordWrapping = true;
+            _message.alignment = TextAlignmentOptions.Center;
+            NoticePaper.Put(_message, CardPlain(card.GetComponent<Image>().sprite), _name, 32f, ButtonOrange);
             var action = Button(t, "ButtonSave", () => { });   // hidden: only the template of the tapes' Install / Enable buttons
             _source = Button(t, "ButtonLoad", CopyNeeded);            // "Copy list" (RefreshNeeded labels it)
             _refresh = Button(t, "ButtonLoadLast", InstallNeededAll); // "Install all"

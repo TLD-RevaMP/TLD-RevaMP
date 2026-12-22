@@ -247,16 +247,14 @@ namespace TLDRevamp
                 "distance.\nOften: one every 15 to 45 minutes, most of them come your way.\nOff: none come up.\n\nIn " +
                 "multiplayer the host's setting counts.",
                 () => Sandstorms.Frequency, v => Sandstorms.SetFrequency(v));
-            Toggle("hardcore", "Hardcore", 0,
-                "No F1 developer menu. Faucets and water towers are empty. Crashes treat every part as fully rusty. A part a " +
+            // the world's own: picked on the new-game screen, kept with the save (WorldGen.WorldOptions)
+            Entries.Add(new Entry { Key = "hardcoreHere", Label = "Hardcore in this world", Kind = Kind.Toggle, RuntimeOnly = true, Default = 0,
+                Visible = () => WorldGen.WorldOptions.InOwnWorld,
+                Help = "No F1 developer menu. Faucets and water towers are empty. Crashes treat every part as fully rusty. A part a " +
                 "crash knocks off can't be put back on and is gone a few seconds later. Cleaning tools work on bodywork " +
-                "only, not on parts or tires.\n\nIn multiplayer the host's setting " +
-                "counts (Session settings → Hardcore).",
-                () => Net.Hardcore.Own ? 1 : 0, v => Net.Hardcore.SetOwn(v == 1));
-            Toggle("startingFuel", "Starting fuel", 1,
-                "On: a new world's start house has its barrels of petrol and diesel, as in the game. Off: it starts without " +
-                "them. Only when a world is made; a saved world keeps what it has. In multiplayer the host's world counts.",
-                () => Fixes.StartingFuel.On ? 1 : 0, v => Fixes.StartingFuel.On = v == 1);
+                "only, not on parts or tires.\n\nSaved with this world the next time it is saved. For a new world, pick it on the " +
+                "new-game screen.\n\nIn multiplayer the host's setting counts (Session settings → Hardcore).",
+                Get = () => Net.Hardcore.Own ? 1 : 0, Set = v => Net.Hardcore.SetOwn(v == 1) });
             Header("Multiplayer",
                 "Voice and text chat with the other players, and what your game allows when you host. Host or join from the game's Multiplayer button (or F11).");
             // the loading screen when joining is always on (2026-11-11: not a choice in the menu)
@@ -554,6 +552,11 @@ namespace TLDRevamp
                 // (Net.SessionSettingsDefaults.Migrate) and the value lives in memory for this session only.
                 if (saved.TryGetValue("hostJoinAtHost", out string joinAtHost) && int.TryParse(joinAtHost, out int join)) IntegerValues["hostJoinAtHost"] = join == 0 ? 0 : 1;
                 if (saved.TryGetValue("hostVoiceEveryone", out string voiceAll) && int.TryParse(voiceAll, out int all)) IntegerValues["hostVoiceEveryone"] = all == 0 ? 0 : 1;
+                // Hardcore and starting fuel for the next new game (WorldGen.WorldOptions). "hardcore" is the switch for
+                // every world there was in Settings: still what a save without its own follows.
+                foreach (var key in new[] { WorldGen.WorldOptions.NewHardcoreKey, WorldGen.WorldOptions.OldHardcoreKey, WorldGen.WorldOptions.StartingFuelKey })
+                    if (saved.TryGetValue(key, out string option) && int.TryParse(option, out int picked01)) IntegerValues[key] = picked01 == 0 ? 0 : 1;
+                Fixes.StartingFuel.On = Int(WorldGen.WorldOptions.StartingFuelKey, 1) != 0;
                 // The terrain for the next new game is picked on the new-game screen only (never in Settings); the last
                 // pick is remembered here. "terrainMode" is the key the Settings row used to write.
                 if ((saved.TryGetValue(NewGameTerrainKey, out string terrainText) || saved.TryGetValue("terrainMode", out terrainText))

@@ -4,9 +4,10 @@ using UnityEngine;
 
 namespace TLDRevamp.Net
 {
-    /// Hardcore. In single player the player's own switch (Settings → Revamp → World → Hardcore, `Own`); in a session the
+    /// Hardcore. In single player the world's own switch (`Own`: picked on the new-game screen, kept with the save,
+    /// changed while playing in Settings → Revamp → World → Hardcore; WorldGen.WorldOptions); in a session the
     /// host's (Session settings → Hardcore; SessionSettingsSnapshot.Hardcore, protocol 63), which a hosted session starts
-    /// from the host's own switch and writes back to it. While it is on, on every machine in the session:
+    /// from the host world's own switch and writes back to it. While it is on, on every machine in the session:
     ///  - the developer menu (kaposztaleves, F1) does not open, not even for the host, and its "spawn the last item again"
     ///    key spawns nothing. The bridge's own spawns (tests) are not the menu and still work.
     ///  - faucets are empty: a building's tanks (poiScript.tanks: the faucets of some houses, water towers) hold no
@@ -30,7 +31,7 @@ namespace TLDRevamp.Net
         public static long MenuClosed, SpawnsRefused, TanksDried, TanksRefilled, PartsDoomed, PartsVanished, MountsRefused, RepairsRefused, WashesRefused, RepairsLet, WashesLet;
         public static double WaterHidden;
 
-        /// The player's own switch (RevampSettings "hardcore"): single player, and what a hosted session starts with.
+        /// The running world's own switch (WorldGen.WorldOptions): single player, and what a hosted session starts with.
         public static bool Own;
 
         /// What counts now: the host's setting in a session (a joiner's, as it last heard it from Welcome on), else the own one.

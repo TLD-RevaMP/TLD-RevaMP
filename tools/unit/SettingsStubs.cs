@@ -72,6 +72,7 @@ namespace TLDRevamp.WorldGen
     // The terrain mode (issue #32). The real model is linked into this test project, so the setting below uses the
     // production code; only the two Unity-facing entry points are stubbed here.
     public static class TerrainChoice { public static TerrainMode Selected = TerrainModes.Default; }
+    public static class WorldOptions { internal const string NewHardcoreKey = "newGameHardcore", OldHardcoreKey = "hardcore", StartingFuelKey = "startingFuel"; internal static bool InOwnWorld; }
     public static class TerrainHooks { public static void Select(TerrainMode m) { if (TerrainModes.IsSelectable(m)) TerrainChoice.Selected = m; } }
 }
 namespace TLDRevamp.Cinematic

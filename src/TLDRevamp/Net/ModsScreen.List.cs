@@ -66,9 +66,22 @@ namespace TLDRevamp.Net
             if (_list == null || _listFor != menuhandler.s) BuildList(menuhandler.s);
             _settings = settings; if (_settings != null) _settings.SetActive(false);
             _list.transform.SetAsLastSibling(); _list.SetActive(true); _dialog.SetActive(false); _versions.SetActive(false);
+            CardAlone(false);
             if (fetch) { ModCatalog.Refresh(); _offer = false; }   // opened by hand: the start-up question is not needed any more
             _shown = null;
             RefreshList();
+        }
+
+        private static GameObject _frame;           // the list itself: title, toolbar, rows, footer
+        private static bool _cardAlone;
+
+        /// Only the question card, over the main menu (AskOverMenu): the list and its backdrop are hidden and the menu
+        /// stays. The card has a backdrop of its own, which keeps clicks off the menu's buttons.
+        private static void CardAlone(bool on)
+        {
+            _cardAlone = on;
+            _frame.SetActive(!on);
+            _list.transform.Find("Backdrop").gameObject.SetActive(!on);
         }
 
         private static void AskList(string question, Action yes, Action no)
@@ -139,7 +152,7 @@ namespace TLDRevamp.Net
 
             // a 1920-wide frame in the middle, as tall as the screen (the Save/Load screen's own layout)
             var frame = (RectTransform)new GameObject("Frame", typeof(RectTransform)).transform;
-            frame.SetParent(_list.transform, false);
+            frame.SetParent(_list.transform, false); _frame = frame.gameObject;
             frame.anchorMin = new Vector2(.5f, 0f); frame.anchorMax = new Vector2(.5f, 1f); frame.pivot = new Vector2(.5f, .5f);
             frame.sizeDelta = new Vector2(1920f, 0f); frame.anchoredPosition = Vector2.zero;
 
@@ -210,15 +223,14 @@ namespace TLDRevamp.Net
             var sb = bar.GetComponent<Scrollbar>(); sb.handleRect = handle; sb.targetGraphic = hImg; sb.direction = Scrollbar.Direction.BottomToTop;
             _scroll.verticalScrollbar = sb; _scroll.verticalScrollbarVisibility = ScrollRect.ScrollbarVisibility.AutoHide;
 
-            // the footer: Close where the game has Back, the message beside it in the game's orange
+            // the footer: Close where the game has Back, the message beside it on note paper
             var close = NewButton(frame, "Close", ButtonGrey, 55f, Close);
             var cr = (RectTransform)close.transform; cr.anchorMin = cr.anchorMax = cr.pivot = Vector2.zero;
             cr.anchoredPosition = new Vector2(80f, 28f); cr.sizeDelta = new Vector2(340f, 88f);
             _listMessage = NewText(frame, _orangeStyle, 32f, ButtonOrange, TextAlignmentOptions.MidlineLeft, "Message");
             var mr = _listMessage.rectTransform; mr.anchorMin = mr.anchorMax = mr.pivot = Vector2.zero;
             mr.anchoredPosition = new Vector2(460f, 22f); mr.sizeDelta = new Vector2(1380f, 100f);
-            _listMessage.enableWordWrapping = true; _listMessage.fontStyle = FontStyles.Bold;
-            _listMessage.enableAutoSizing = true; _listMessage.fontSizeMax = 32f; _listMessage.fontSizeMin = 18f;
+            NoticePaper.Put(_listMessage, _rowPaper, _paperStyle, 32f, ButtonOrange);
 
             // the question (remove, start-up updates): a paper card over a darker backdrop
             _dialog = new GameObject("Question", typeof(RectTransform));
@@ -366,7 +378,8 @@ namespace TLDRevamp.Net
                 if (!string.IsNullOrEmpty(v.Revamp)) meta.Add("for RevaMP " + Esc(v.Revamp) + " or newer");
                 if (reason != null) meta.Add("not available: " + Esc(reason));
                 var numbers = NewText(rt, _paperStyle, 25f, new Color32(0x4A, 0x42, 0x30, 0xFF), TextAlignmentOptions.MidlineLeft, "Numbers");
-                Band(numbers.rectTransform, 24f, 300f, 58f, 38f); numbers.text = string.Join("     ·     ", meta);
+                Band(numbers.rectTransform, 24f, 300f, 58f, 38f); numbers.text = string.Join("   ·   ", meta);
+                numbers.enableAutoSizing = true; numbers.fontSizeMax = 25f; numbers.fontSizeMin = 18f;   // "for RevaMP … or newer" ended in dots
 
                 bool here = installed == v.Version, older = installed != null && Newer(installed, v.Version);
                 string label = here ? "Installed" : reason != null ? "Unavailable" : installed == null ? "Install" : older ? "Go back" : "Update";
@@ -415,7 +428,7 @@ namespace TLDRevamp.Net
 
         /// The same card's plain paper with no edge at all: inside its rounded corners and above its blue rule, for the
         /// rows' square corners.
-        private static Sprite CardPlain(Sprite card)
+        internal static Sprite CardPlain(Sprite card)
         {
             if (card == null || card.texture == null) return card;
             var r = card.rect;

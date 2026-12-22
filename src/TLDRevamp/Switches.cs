@@ -217,7 +217,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.SleepingWheelSkip.RestSpeed", Kind.OptIn, "Other values tune SleepingWheelSkip.RestSpeed (m/s)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.RestSpin", Kind.OptIn, "Other values tune SleepingWheelSkip.RestSpin (rad/s)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.Verify", Kind.OptIn, "true: runs the SleepingWheelSkip verification/comparison path in addition to normal work."),
-            ("TLDRevamp.Fixes.StartingFuel.On", Kind.Config, "false: a new world's start house has no petrol and diesel barrels (Settings → Revamp → World → Starting fuel)."),
+            ("TLDRevamp.Fixes.StartingFuel.On", Kind.Config, "false: a new world's start house has no petrol and diesel barrels (the new-game screen's Starting fuel box)."),
             ("TLDRevamp.Fixes.StormWind.Enabled", Kind.Test, "false: the game's own sandstorm Wind (bounds of every interior per body per frame) and WindScan algorithm (list searches); takes effect at once, also on storms already up."),
             ("TLDRevamp.Fixes.StormWind.Verify", Kind.OptIn, "true: every StormWind call also works out the game's answer and counts differences (WindMismatches, ScanMismatches)."),
             ("TLDRevamp.Fixes.StreamReceiveBudget.BudgetMs", Kind.OptIn, "Other values tune budget ms for StreamReceiveBudget."),
