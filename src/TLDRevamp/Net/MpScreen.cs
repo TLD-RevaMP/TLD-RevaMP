@@ -216,6 +216,8 @@ namespace TLDRevamp.Net
             // the note card: band (title left, detail right) and its five lines (the save's name/date/seed/driven/version)
             var card = t.Find("InfoBackGround"); CardHeight.Keep(card);
             _cardName = Tmp(card, "Text (1)"); _cardRight = Tmp(card, "TextMapname");
+            // the screen is built anew in every scene: its own size each time
+            _cardRightSize = _cardRight.enableAutoSizing ? _cardRight.fontSizeMax : _cardRight.fontSize; _cardRight.enableAutoSizing = false;
             _cardName.enableAutoSizing = true; _cardName.fontSizeMax = 50f; _cardName.fontSizeMin = 20f;
             var crt = (RectTransform)_cardName.transform; crt.sizeDelta = new Vector2(crt.sizeDelta.x + 200f, crt.sizeDelta.y); crt.anchoredPosition += new Vector2(100f, 0f);
             _cardName.alignment = TextAlignmentOptions.BottomLeft; _cardName.overflowMode = TextOverflowModes.Ellipsis;
@@ -698,7 +700,6 @@ namespace TLDRevamp.Net
         private static void Card(string name, string right, params string[] lines)
         {
             // "Not hosting" beside a name: at the band's full size it left the name six letters
-            if (_cardRightSize == 0f) { _cardRightSize = _cardRight.fontSize; _cardRight.enableAutoSizing = false; }
             _cardRight.fontSize = right != null && right.Length > 8 ? _cardRightSize * .6f : _cardRightSize;
             _cardName.text = Esc(name); _cardRight.text = right;
             // the name stops short of the right-hand text (the ping): it shrinks, then ends in "…"
