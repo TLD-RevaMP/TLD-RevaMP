@@ -204,7 +204,11 @@ namespace TLDRevamp.Net
             }
             if (type == typeof(KeyCode) || type == typeof(KeyboardShortcut))
             {
-                Button b = null; b = Wide(() => { _capturing = e; _captureButton = b; SetButton(b, "Press a key…", ButtonOrange, true); });
+                Button b = null; b = Wide(() =>
+                {
+                    foreach (var r in ModSettingsRefresh) r();   // a row that was waiting shows its key again: only one waits
+                    _capturing = e; _captureButton = b; SetButton(b, "Press a key…", ButtonOrange, true);
+                });
                 void Show() { SetButton(b, KeyName(e), ButtonGrey, true); }
                 Show(); ModSettingsRefresh.Add(Show); return;
             }
