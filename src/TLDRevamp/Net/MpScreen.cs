@@ -519,7 +519,7 @@ namespace TLDRevamp.Net
                 var fid = SteamFriends.GetFriendByIndex(i, EFriendFlags.k_EFriendFlagImmediate);
                 if (!SteamFriends.GetFriendGamePlayed(fid, out var gi) || gi.m_gameID.AppID().m_AppId != app) continue;
                 if (ask) SteamFriends.RequestFriendRichPresence(fid);
-                _entries.Add(new Entry { SteamId = fid.m_SteamID, Name = Session.Persona(fid), Hosts = Session.FriendHosts(fid.m_SteamID) });
+                _entries.Add(new Entry { SteamId = fid.m_SteamID, Name = Session.Persona(fid), Hosts = Session.FriendHosts(fid.m_SteamID), Friend = true });
             }
             CollectGames();
         }
@@ -657,7 +657,7 @@ namespace TLDRevamp.Net
                 bool compatible = h != null && JoinChecks.LobbyCompatible(h.Protocol, h.Version, Protocol.Version, Plugin.Version);
                 Card(sel2.Name, h != null ? h.Players + "/" + h.Max : "",
                      h != null ? "Hosting a game" : "Playing, not hosting",
-                     h == null ? "" : compatible ? "TLD Revamp " + h.Version : "<color=#B03030>Needs TLD Revamp " + h.Version + "</color>",
+                     h == null ? "" : compatible ? "TLD Revamp " + Esc(h.Version) : "<color=#B03030>Needs TLD Revamp " + Esc(h.Version) + "</color>",
                      h == null ? "" : h.Locked ? "Password: yes" : "Password: none",
                      h != null && h.HasMode ? GameMode.Describe(h.Mode) : "", h != null && h.HasMode ? "(you play by the host's mode)" : "");
                 showInput = h != null && h.Locked; placeholder = "Password";

@@ -67,9 +67,11 @@ namespace TLDRevamp.Net
                 var h = new Session.Hosted { Protocol = l.Protocol, Locked = l.Locked, Players = l.Players, Max = l.Max, Version = l.Version, Hardcore = l.Hardcore, Mods = l.Mods, PingMs = l.PingMs, Public = true };
                 if (GameMode.FromCode(l.Mode, out var m)) { h.HasMode = true; h.Mode = m; }
                 if (!byId.TryGetValue(l.HostId, out var e)) _entries.Add(byId[l.HostId] = new Entry { SteamId = l.HostId, Name = l.HostName, Hosts = h });
-                else if (e.Hosts != null) e.Hosts = h;   // the same game seen twice: the listing says more
+                // A friend: Steam itself says whether they host and how (their presence). The listing only adds what the presence
+                // doesn't have, because anyone can write any host's account into a listing.
+                else if (e.Friend) { if (e.Hosts != null) { e.Hosts.Hardcore = l.Hardcore; e.Hosts.Mods = l.Mods; e.Hosts.PingMs = l.PingMs; e.Hosts.Public = true; } }
+                else if (e.Hosts != null) e.Hosts = h;
             }
-            foreach (var e in _entries) e.Friend = LobbyDirectory.IsFriend(e.SteamId);
             _entries.RemoveAll(e => search.Length > 0 && (e.Name ?? "").IndexOf(search, StringComparison.OrdinalIgnoreCase) < 0 || _joinableOnly && !CanJoin(e.Hosts));
             _entries.Sort((a, b) =>
             {

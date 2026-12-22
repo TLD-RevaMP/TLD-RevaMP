@@ -3,6 +3,17 @@ namespace TLDRevamp.Net
     /// Tests of the game browser (bridge `call TLDRevamp.Net.LobbyTools.Samples`): made-up games in the list, for its look.
     public static class LobbyTools
     {
+        /// A listing that names one of this account's Steam friends as its host. Says "friend, lines with the Friend mark, lines with
+        /// the faked name".
+        public static string FakeFriend()
+        {
+            var id = Steamworks.SteamFriends.GetFriendByIndex(0, Steamworks.EFriendFlags.k_EFriendFlagImmediate).m_SteamID;
+            LobbyDirectory.Found.Clear();
+            LobbyDirectory.Found.Add(new LobbyInfo { HostId = id, HostName = "Not your friend", Players = 1, Max = 16, PingMs = 5, Version = Plugin.Version, Protocol = Protocol.Version, Friend = true });
+            MpScreen.Refresh();
+            return id != 0 ? "friend" : "no friend";
+        }
+
         public static string Samples()
         {
             void Add(ulong n, string name, int players, int max, int ping, int mods, bool locked = false, bool hardcore = false, string version = null, bool friend = false) =>
