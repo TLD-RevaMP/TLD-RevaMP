@@ -83,6 +83,8 @@ namespace TLDRevamp.Net
         /// Counts answers, so a screen knows when to draw again.
         public static int Answers { get; private set; }
 
+        const int MaxAsked = 200;
+
         public static void Request()
         {
             if (Busy && Time.realtimeSinceStartup - _askedAt < RequestTimeoutS) return;
@@ -92,6 +94,7 @@ namespace TLDRevamp.Net
             SteamNetworkingUtils.InitRelayNetworkAccess();   // the ping estimates need this machine's own place
             SteamMatchmaking.AddRequestLobbyListStringFilter(LobbyInfo.Key, LobbyInfo.KeyValue, ELobbyComparison.k_ELobbyComparisonEqual);
             SteamMatchmaking.AddRequestLobbyListDistanceFilter(ELobbyDistanceFilter.k_ELobbyDistanceFilterWorldwide);
+            SteamMatchmaking.AddRequestLobbyListResultCountFilter(MaxAsked);   // without it Steam stops at 50
             _list.Set(SteamMatchmaking.RequestLobbyList());
         }
 
