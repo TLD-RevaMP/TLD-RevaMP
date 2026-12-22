@@ -630,8 +630,8 @@
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/homebrewradio-v0.1.0/HomebrewRadio-0.1.0.zip",
           "file": "BepInEx/plugins/HomebrewRadio/HomebrewRadio.dll",
-          "sha256": "58f1eca396d2757a749f952f2cc79a3c173fbb18955a2916c5e69211b2c520c4",
-          "size": 118005
+          "sha256": "5925e913a572e1e6f742da7fba524316b4f61e763bff1ff9d4155dbf2ed2d18d",
+          "size": 118941
         }
       ],
       "icon": "tldrevamp.homebrewradio/icon.png",
