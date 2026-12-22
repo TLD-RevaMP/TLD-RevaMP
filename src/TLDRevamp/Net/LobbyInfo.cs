@@ -51,7 +51,7 @@ namespace TLDRevamp.Net
             // the game's own lobby list shows these to players without RevaMP, who can't get in: its map column says why
             // before they click (asked 2026-12-22: the games stay visible there). The lock asks before it lets them try.
             ["name"] = "[RevaMP] " + CleanName(HostName),
-            ["map"] = "Needs mod",
+            ["map"] = "Needs RevaMP",
             ["version"] = Clip(GameVersion, MaxVersion),   // the game's, as in every other line there: it is the same game
             ["password"] = "1",
         };
