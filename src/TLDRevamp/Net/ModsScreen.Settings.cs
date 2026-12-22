@@ -89,8 +89,9 @@ namespace TLDRevamp.Net
             _modSettings.SetActive(false);
         }
 
-        /// first: the section to show on top (null: the mod's own order).
-        internal static void OpenModSettings(ModCatalog.Mod m, string first = null)
+        private static string _firstSection;   // the section OpenModSettings shows on top (null: the mod's own order)
+
+        internal static void OpenModSettings(ModCatalog.Mod m)
         {
             var cfg = ModConfig(m.Id);
             if (cfg == null || _list == null) return;
@@ -103,8 +104,9 @@ namespace TLDRevamp.Net
             foreach (var kv in cfg) if (kv.Value != null) bound.Add(kv.Value);
             // the mod's order, not the alphabet's (Red, Green, Blue; not Blue, Green, Red)
             var entries = ModSettingsRules.Ordered(bound, x => x.Definition.Section);
-            if (first != null)
+            if (_firstSection != null)
             {
+                string first = _firstSection;
                 var top = entries.FindAll(e => e.Definition.Section == first);
                 entries.RemoveAll(e => e.Definition.Section == first); entries.InsertRange(0, top);
             }
@@ -127,7 +129,9 @@ namespace TLDRevamp.Net
             Open(null, false);
             if (!ListOpen) return false;
             CardAlone(true);
-            OpenModSettings(new ModCatalog.Mod { Id = id, Name = name }, "World");   // what counts for the world about to be made
+            _firstSection = "World";   // what counts for the world about to be made
+            try { OpenModSettings(new ModCatalog.Mod { Id = id, Name = name }); }
+            finally { _firstSection = null; }
             _settingsOverMenu = true;
             return true;
         }
