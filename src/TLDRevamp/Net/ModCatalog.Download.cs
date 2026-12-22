@@ -107,7 +107,7 @@ namespace TLDRevamp.Net
             try
             {
                 _download = new LimitedDownload(limit);
-                _request = new UnityWebRequest(url, "GET", _download, null) { timeout = 45, redirectLimit = m == null ? 0 : 8 };
+                _request = new UnityWebRequest(url, "GET", _download, null) { timeout = 45 + limit / 100000, redirectLimit = m == null ? 0 : 8 };   // 100 kB/s is enough for a big mod
                 _request.SendWebRequest();
             }
             catch (Exception e) { if (m == null) Unavailable(); Message = "Download could not start: " + e.Message; Dispose(); }
