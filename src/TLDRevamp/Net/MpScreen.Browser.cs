@@ -107,7 +107,7 @@ namespace TLDRevamp.Net
             int hosts = 0; foreach (var e in _entries) if (e.Hosts != null) hosts++;
             _browserNote.rectTransform.anchoredPosition = new Vector2(0f, -60f - Math.Min(3, _entries.Count) * (RowH + 10f));
             string note = hosts > 0 || _entries.Count > 3 ? "" : LobbyDirectory.Problem.Length > 0 ? LobbyDirectory.Problem : LobbyDirectory.Busy ? "Looking for games…"
-                : _search.text.Trim().Length > 0 || _show == 1 ? "No game matches." : _show == 2 ? "None of your friends are playing right now." : "No games right now. Host one, or join with a friend's code.";
+                : _search.text.Trim().Length > 0 || _show == 1 ? "No game matches." : _show == 2 ? "None of your friends are hosting right now." : "No games right now. Host one, or join with a friend's code.";
             if (_browserNote.text != note) _browserNote.text = note;
         }
 
