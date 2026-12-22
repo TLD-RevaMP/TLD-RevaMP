@@ -55,10 +55,10 @@ namespace TLDRevamp
 
         /// The Save menu's button, before the game asks whether to replace a slot of the joiner's own.
         [HarmonyPrefix, HarmonyPriority(Priority.First), HarmonyPatch(typeof(newSaveScreenScript), nameof(newSaveScreenScript.PressedSave))]
-        private static bool PressedSave()
+        private static bool PressedSave(newSaveScreenScript __instance)
         {
             if (!TestSafety.InHostWorld) return true;
-            Net.GuestSave.Ask();
+            Net.GuestSave.Ask(__instance);
             return false;
         }
 

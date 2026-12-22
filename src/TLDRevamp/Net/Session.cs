@@ -347,6 +347,7 @@ namespace TLDRevamp.Net
             if (Lines.Count > 100) Lines.RemoveAt(0);
             ChatShown++;
             Plugin.Log.LogInfo("chat: " + (kind == 0 ? name + ": " : "* ") + text);
+            GuestSave.Answer(kind, text);
             try { LineAdded?.Invoke(l); } catch (Exception e) { Plugin.Log.LogWarning("chat line: " + e.Message); }
         }
 
