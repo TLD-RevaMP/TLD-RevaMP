@@ -109,7 +109,10 @@ namespace TLDRevamp.Net
         /// The data for an item the game is building here: a session copy's from its group member, else the world's.
         internal static void Building(tosaveitemscript it)
         {
-            if (it == null || _items.ContainsKey(it)) return;
+            if (it == null) return;
+            // set while the game was still making the item (a found part gets its save id only now): into the world's data with
+            // that id, or it is gone when the item is streamed out before the next save
+            if (_items.TryGetValue(it, out var known)) { KeepSaved(it, known); return; }
             Dictionary<string, byte[]> mods = null; (uint Net, int Member) at = default; bool stored = false;
             if (SpawningNet != 0 && SpawningMember >= 0 && it.idInSave == SpawningItemId) _byAddress.TryGetValue((SpawningNet, SpawningMember), out mods);
             else
