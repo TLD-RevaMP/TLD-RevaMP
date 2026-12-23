@@ -300,6 +300,7 @@ namespace TLDRevamp
             Application.quitting += () =>
             {
                 Log.LogInfo("Game quitting: stopping background work");
+                Fixes.ExitGuard.Arm();
                 // the session ends now, not at Steam's timeout: the others saw "the host isn't responding" for 12-15 s, and a
                 // joiner's last player record (up to 30 s old) was what the host kept. No host save here: the game makes
                 // none on quit either (a scene-load stop)

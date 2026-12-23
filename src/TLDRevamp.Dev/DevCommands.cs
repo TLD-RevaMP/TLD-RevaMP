@@ -183,6 +183,7 @@ namespace TLDRevamp
             DebugBridge.Register("awake", arg => Run("awake", arg));
             DebugBridge.Register("clearpile", arg => Run("clearpile", arg));
             DebugBridge.Register("crash", arg => Run("crash", arg));
+            DebugBridge.Register("handlab", arg => HandLab.Run(arg));
             DebugBridge.Register("spawncar", arg => Run("spawncar", arg));
             DebugBridge.Register("spawnpile", arg => Run("spawnpile", arg));
             DebugBridge.Register("loadwatch", arg => Run("loadwatch", arg));

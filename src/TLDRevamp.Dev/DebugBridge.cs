@@ -1042,6 +1042,7 @@ namespace TLDRevamp
                 case "faritemlookup": return TLDRevamp.Fixes.FarItemLookup.Stats;
                 case "restasleep": return TLDRevamp.Fixes.RestAsleep.Stats;
                 case "seatedload": return TLDRevamp.Fixes.SeatedLoad.Stats;
+                case "takenasstored": return TLDRevamp.Fixes.TakenAsStored.Stats;
                 case "fallrescue": return arg == "test" ? TLDRevamp.Fixes.FallRescueTools.Test() : TLDRevamp.Fixes.FallRescueTools.Stats;
                 case "stillfrozen": return TLDRevamp.Fixes.LoadFreezeTools.StillFrozen(string.IsNullOrEmpty(arg) ? 150f : float.Parse(arg, System.Globalization.CultureInfo.InvariantCulture));
                 case "terrainkeep": return TLDRevamp.Fixes.TerrainRestartKeep.Stats();
