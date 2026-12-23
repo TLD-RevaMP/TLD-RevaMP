@@ -21,7 +21,7 @@ namespace TLDRevamp.Net
     public static class ObjectData
     {
         public const int MaxModsPerItem = ObjectDataLimit.MaxModsPerItem;
-        public static long Sent, Received, Refused, Built, Applied, FilesRead, FilesWritten;
+        public static long Sent, Received, Refused, Built, BuiltStored, Applied, FilesRead, FilesWritten;
         public static float TickEveryS = 0.5f, ResendS = 30f;
 
         private sealed class Here
@@ -88,24 +88,47 @@ namespace TLDRevamp.Net
             _saved[it.idInSave] = new Dictionary<string, byte[]>(h.Mods);
         }
 
+        /// The host: data of objects that are only stored here (found or changed by a guest far away) goes to the world too.
+        /// Called with every save, and when a session ends while the groups are still known.
+        internal static void KeepStoredSaved()
+        {
+            EnsureWorld();   // the file is read once: read later, it would put back what it had
+            foreach (var kv in _byAddress)
+            {
+                if (kv.Value.Count == 0 || Entities.ObjectDataItem(kv.Key.Net, kv.Key.Member) != null) continue;
+                uint id = StoredIdAt(kv.Key.Net, kv.Key.Member);
+                if (id != 0) _saved[id] = new Dictionary<string, byte[]>(kv.Value);
+            }
+        }
+
         // ------------------------------------------------------------------ building: before the game numbers the slots
+
+        /// The save id a group's member has in this machine's store (0: none, or the group isn't known here).
+        private static uint StoredIdAt(uint net, int member) => Entities.ObjectDataStoredId(net, member);
 
         /// The data for an item the game is building here: a session copy's from its group member, else the world's.
         internal static void Building(tosaveitemscript it)
         {
             if (it == null || _items.ContainsKey(it)) return;
-            Dictionary<string, byte[]> mods = null;
+            Dictionary<string, byte[]> mods = null; (uint Net, int Member) at = default; bool stored = false;
             if (SpawningNet != 0 && SpawningMember >= 0 && it.idInSave == SpawningItemId) _byAddress.TryGetValue((SpawningNet, SpawningMember), out mods);
-            else if (OwnsWorld)
+            else
             {
-                EnsureWorld();
-                if (it.idInSave != 0) _saved.TryGetValue(it.idInSave, out mods);
+                // a shared object the game builds from this machine's own store (it arrived while we were far away, or was
+                // streamed out and comes back): what its owner sent for that member is newer than the world's file
+                stored = it.idInSave != 0 && ObjectDataLimit.FindStored(_byAddress, StoredIdAt, it.idInSave, out at, out mods);
+                if (!stored && OwnsWorld)
+                {
+                    EnsureWorld();
+                    if (it.idInSave != 0) _saved.TryGetValue(it.idInSave, out mods);
+                }
             }
             if (mods == null || mods.Count == 0) return;
             var h = HereOf(it, true);
             foreach (var kv in mods) h.Mods[kv.Key] = kv.Value;
             h.Dirty = true;
             if (SpawningNet != 0) { h.SentNet = SpawningNet; h.SentMember = SpawningMember; h.Dirty = false; h.SentAt = Time.realtimeSinceStartup; }
+            else if (stored) { h.SentNet = at.Net; h.SentMember = at.Member; h.Dirty = false; h.SentAt = Time.realtimeSinceStartup; BuiltStored++; }
             KeepSaved(it, h);
             Built++;
             foreach (var kv in mods) MpApi.DeliverObjectData(kv.Key, it.gameObject, kv.Value, true);
@@ -159,6 +182,10 @@ namespace TLDRevamp.Net
             Write(W, net, member, mod, data);
             Entities.SendToServer(W, true);
             Sent++;
+            // kept here too: the server passes it to the others only, and a guest has no world file to find it in when its
+            // own object is streamed out and comes back
+            if (!_byAddress.TryGetValue((net, member), out var mods)) { if (data == null) return; _byAddress[(net, member)] = mods = new Dictionary<string, byte[]>(); }
+            ObjectDataLimit.Keep(mods, mod, data);
         }
 
         internal static void Write(NetWriter w, uint net, int member, string mod, byte[] data)
@@ -253,6 +280,7 @@ namespace TLDRevamp.Net
                 {
                     EnsureWorld();
                     foreach (var kv in _items) if (kv.Key != null) KeepSaved(kv.Key, kv.Value);
+                    KeepStoredSaved();
                     // only items the save still has: a destroyed one's id may be given to a new item later
                     if (_data != null && _data.itemData != null && _data.itemData.items != null && _data.itemData.items.Count > 0)
                     {
@@ -291,7 +319,7 @@ namespace TLDRevamp.Net
         }
 
         public static string Stats() => "{\"items\":" + _items.Count + ",\"saved\":" + _saved.Count + ",\"addresses\":" + _byAddress.Count +
-                                        ",\"sent\":" + Sent + ",\"received\":" + Received + ",\"refused\":" + Refused + ",\"built\":" + Built +
+                                        ",\"sent\":" + Sent + ",\"received\":" + Received + ",\"refused\":" + Refused + ",\"built\":" + Built + ",\"builtStored\":" + BuiltStored +
                                         ",\"applied\":" + Applied + ",\"read\":" + FilesRead + ",\"written\":" + FilesWritten + "}";
     }
 
@@ -312,6 +340,9 @@ namespace TLDRevamp.Net
             }
             net = 0; member = -1; return false;
         }
+
+        internal static uint ObjectDataStoredId(uint net, int member) =>
+            ByNet.TryGetValue(net, out var e) && e.ItemIds != null && member >= 0 && member < e.ItemIds.Count ? e.ItemIds[member] : 0;
 
         internal static tosaveitemscript ObjectDataItem(uint net, int member) =>
             ByNet.TryGetValue(net, out var e) && e.Items != null && member >= 0 && member < e.Items.Count ? e.Items[member] : null;
