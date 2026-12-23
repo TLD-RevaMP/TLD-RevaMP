@@ -20,12 +20,34 @@ export DOTNET
 PY=${PYTHON:-python3}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 failed=(); passed=0
+report() {   # report "name" <exit code> <seconds> <output file>
+  if [ "$2" = 0 ]; then echo "PASS $1 ($3 s)"; passed=$((passed + 1))
+  else echo "FAIL $1 ($3 s)"   # the failing part first: in a long step it is far above the last lines
+    grep -A6 '^FAIL' "$4" | head -40 | sed 's/^/    /'; echo "    ..."
+    tail -15 "$4" | sed 's/^/    /'; failed+=("$1"); fi
+}
 step() {   # step "name" command...
-  local name=$1 t0=$SECONDS; shift
-  if out=$("$@" 2>&1); then echo "PASS $name ($((SECONDS - t0)) s)"; passed=$((passed + 1))
-  else echo "FAIL $name ($((SECONDS - t0)) s)"   # the failing part first: in a long step it is far above the last lines
-    printf '%s\n' "$out" | grep -A6 '^FAIL' | head -40 | sed 's/^/    /'; echo "    ..."
-    printf '%s\n' "$out" | tail -15 | sed 's/^/    /'; failed+=("$name"); fi
+  local name=$1 t0=$SECONDS rc=0; shift
+  "$@" > "$tmp/step.out" 2>&1 || rc=$?
+  report "$name" "$rc" $((SECONDS - t0)) "$tmp/step.out"
+}
+# The long steps run beside the others where there are cores for it (each works in its own scratch folder); `beside`
+# starts one, `finish` waits for them all and reports them in order. TLD_CI_BESIDE=0: one after another.
+together=${TLD_CI_BESIDE:-$([ "$(nproc 2>/dev/null || echo 1)" -ge 12 ] && echo 1 || echo 0)}; names=(); pids=()
+beside() {   # beside "name" command...
+  if [ "$together" != 1 ]; then step "$@"; return; fi
+  local n=${#names[@]}; names+=("$1"); shift
+  ( t0=$SECONDS; rc=0; "$@" > "$tmp/beside$n.out" 2>&1 || rc=$?; echo "$rc $((SECONDS - t0))" > "$tmp/beside$n.rc" ) &
+  pids+=($!)
+}
+finish() {
+  local n rc secs
+  for n in "${!names[@]}"; do
+    wait "${pids[$n]}" || true
+    rc=1; secs=0; [ -s "$tmp/beside$n.rc" ] && read -r rc secs < "$tmp/beside$n.rc"
+    report "${names[$n]}" "$rc" "$secs" "$tmp/beside$n.out"
+  done
+  names=(); pids=()
 }
 # job "tools"
 step "compile every tool" "$PY" -c "import glob; [compile(open(f, encoding='utf-8').read(), f, 'exec') for f in sorted(glob.glob('tools/*.py'))]"
@@ -43,17 +65,18 @@ if command -v shellcheck >/dev/null && command -v pwsh >/dev/null; then
 else echo "SKIP installer job (no shellcheck/pwsh here; CI runs it)"; fi
 # job "unit"
 step "every unit project (tools/unit/run-all.sh)" bash tools/unit/run-all.sh
-step "VR guards bite" "$PY" -m unittest tools/test_vr_mutations.py
+beside "VR guards bite" "$PY" -m unittest tools/test_vr_mutations.py
+beside "death-logic guards bite" "$PY" -m unittest tools/test_deathlogic_mutation.py
+beside "settings guards bite" "$PY" -m unittest tools/test_settingsfeature_mutations.py
+beside "admission broker guards bite" "$PY" -m unittest tools/test_tld_admit_mutations.py
 step "tool tests that need no game" "$PY" -m unittest tools/test_replay_repro.py tools/test_trailerhitches.py tools/test_background_launch.py tools/test_second_local.py
-step "death-logic guards bite" "$PY" -m unittest tools/test_deathlogic_mutation.py
-step "settings guards bite" "$PY" -m unittest tools/test_settingsfeature_mutations.py
-step "admission broker guards bite" "$PY" -m unittest tools/test_tld_admit_mutations.py
 step "installer library tests" "$DOTNET" test tools/installs/Installs.Tests/Installs.Tests.csproj --configuration Release --disable-build-servers -p:CopyIsolationFixture=true
 # job "docs"
 step "loader fixtures build" sh tools/unit/fixtures/loader/build.sh
-step "loader documentation test bites" sh tools/loaderdoc_mutation.sh
+beside "loader documentation test bites" sh tools/loaderdoc_mutation.sh
 step "package audit on a fixture package" sh -c "$PY tools/package_audit.py --build-fixture '$tmp/fixture.zip' && $PY tools/package_audit.py --zip '$tmp/fixture.zip'"
 step "package audit fails closed" sh -c "! $PY tools/package_audit.py --zip '$tmp/absent.zip'"
 step "repository-only audit" "$PY" tools/package_audit.py --repo-only
+finish
 if [ ${#failed[@]} -eq 0 ]; then echo "ci-local: $passed steps passed, 0 failed"; exit 0; fi
 echo "ci-local: $passed steps passed, ${#failed[@]} failed: ${failed[*]}"; exit 1

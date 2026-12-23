@@ -93,6 +93,14 @@ namespace TLDRevamp.Net
                     return (sw.Elapsed.TotalMilliseconds / 50, parent);
                 }
                 var old = Run(false); var now = Run(true);
+                // each side's quickest of a few turns: on a busy machine one turn can lose the processor for longer than
+                // the whole measurement takes (this check failed 2 runs in 24 that way)
+                for (int turn = 0; turn < 6; turn++)
+                {
+                    var o = Run(false); var w = Run(true);
+                    Check(o.frame == 12000 && w.frame == 12000, "both find the car as the frame, every turn");
+                    old.ms = Math.Min(old.ms, o.ms); now.ms = Math.Min(now.ms, w.ms);
+                }
                 Console.WriteLine($"Lock benchmark streaming entities={ByNet.Count} locked=20: before {old.ms:F3} ms/frame; after {now.ms:F3} ms/frame (managed surfaces)");
                 Check(old.frame == 12000 && now.frame == 12000, "both find the car as the frame");
                 Check(now.ms * 5 < old.ms, "one index per frame instead of a walk of every object per item and chain step");
