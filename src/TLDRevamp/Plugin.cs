@@ -170,6 +170,7 @@ namespace TLDRevamp
             WorldGen.RoadAtlasService.Install();   // the road atlas (API 9)
             Fixes.UnfreezeOnGround.BuildingComingAt = Fixes.PendingBuildings.At;   // the ground hold asks whether a building is still to come
             Fixes.UnfreezeOnGround.IsCopy = Net.Entities.IsPresentationCopy;   // and whether a frozen item under it is another player's copy
+            Fixes.FarItemLookup.OnStuck = (id, it) => Log.LogWarning($"FarItemLookup: {it.name} (id {id}, item {it.id}) is marked as removed but still there: at {it.transform.position}, under {(it.transform.parent != null ? it.transform.root.name + "/" + it.transform.parent.name : "nothing")}, active {it.gameObject.activeInHierarchy}, of the map {it.mapSpawned}, tumbleweed {it.thumbleweed != null}. Not waited for.");
             Fixes.UnfreezeOnGround.PlacingQueuedSince = () => Fixes.FarItemLookup.PendingCount > 0 ? Fixes.FarItemLookup.PendingSince : -1f;   // and whether saved items are still being placed
             Fixes.FarItemLookup.LoadHolding = () => Fixes.LoadFreeze.Holding;   // a world loading: the placing queue drains faster
             Fixes.FarItemLookup.OnPlaced = Fixes.SpreadContainers.Placed;   // what the queue placed: the containers near it look again

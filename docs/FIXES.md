@@ -66,6 +66,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [SliceGuard](../src/TLDRevamp/Fixes/GameBugs/SliceGuard.cs) | A tank explosion stopped halfway when slicing a mesh threw |
 | [SlotOwnerSave](../src/TLDRevamp/Fixes/GameBugs/SlotOwnerSave.cs) | Parts on a slot outside its owner (Bus01's rear wheels) loaded hanging in the air |
 | [SpawnMenuGaps](../src/TLDRevamp/Fixes/GameBugs/SpawnMenuGaps.cs) | The dev menu made thousands of error buttons for empty item numbers |
+| [StartHouseKept](../src/TLDRevamp/Fixes/GameBugs/StartHouseKept.cs) | With a short draw distance the start house was removed and made again as a new world began |
 | [StreamRace](../src/TLDRevamp/Fixes/GameBugs/StreamRace.cs) | An item stored and placed in the same streaming pass lost its record |
 | [TerrainRestartKeep](../src/TLDRevamp/Fixes/GameBugs/TerrainRestartKeep.cs) | Changing the draw distance dropped the player through the ground |
 | [TrailerCreep](../src/TLDRevamp/Fixes/GameBugs/TrailerCreep.cs) | An unhitched trailer slowly rolled away |
