@@ -1,33 +1,33 @@
 {
  "format": 1,
- "seq": 3,
- "issued": "2026-12-22T19:59:34+01:00",
+ "seq": 4,
+ "issued": "2026-12-23T04:26:20+01:00",
  "release": {
-  "version": "0.70.2",
-  "protocol": 65,
+  "version": "0.70.3",
+  "protocol": 66,
   "savesChanged": false,
-  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.2/TLD-RevaMP-0.70.2.zip",
-  "size": 2143727,
-  "sha256": "1f4034ee834d66856c40ef45577d9138cef2f9da2845e309efbf30a6e2a58b5b",
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.3/TLD-RevaMP-0.70.3.zip",
+  "size": 2149434,
+  "sha256": "3090b223e74ccc0de7d9c40fb757ab96091fc0abd0798c5da46670db38e164c8",
   "files": [
    {
     "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
-    "sha256": "6b0f01bcc53e67dd738af384a349c4fc5496cc6d86ba7495fb250632ffe17815"
+    "sha256": "a78ed29b65a94f6e421b72e36345ed2d29094c0132654312f3892c4294aeabd7"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
-    "sha256": "d9b9a53a8b51badea38bbd0047c04c2e88bcaa28c437376a826f18cd207e1d14"
+    "sha256": "92122e009f4a64b314405fca6bb929dc514bc690128bb5c986be6ac09a246555"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
-    "sha256": "a1c70ab7b5079764bff303d232067dd0d9714bae29b8d48152b8ba64164408af"
+    "sha256": "9c66b4cf9a6205ad72b8a3a3a94b8418d9fd09d1b43e6ddebb469b2b81e369e8"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
-    "sha256": "61f5cfbcddd5f819dd6a675bd5896947692d13a41802fbf5ac38e4722a0faa94"
+    "sha256": "80be85fcabee40728f89e500ac27c7e70087389b567b6f377a696d62dfb379d1"
    }
   ],
-  "notes": "A server browser: open your game to everyone, only your friends or nobody, and find others to drive with. Everyone in a session needs 0.70.2."
+  "notes": "Landscapes from mods: the new Biomes mod adds forests, rivers, canyons and mountains to new games. The siphon hose no longer empties a tank by itself. Everyone in a session needs 0.70.3."
  },
  "withdrawn": []
 }
