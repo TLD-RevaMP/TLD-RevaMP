@@ -27,6 +27,7 @@ namespace TLDRevamp
                 case "give":
                 {
                     var g = mainscript.s.Spawn(itemdatabase.s.Item(int.Parse(a[1]))); var p = g != null ? g.GetComponent<pickupable>() : null;
+                    if (p == null && g != null) foreach (var c in g.GetComponentsInChildren<pickupable>(true)) if (c.canInventory && (p == null || c.GetComponent<tosaveitemscript>() != null)) p = c;   // a hose: a chain of bodies
                     if (p == null) return "{\"error\":\"no item\"}";
                     g.transform.position = pl.TpickedUpPos.position; if (p.RB != null) { p.RB.position = g.transform.position; p.RB.velocity = Vector3.zero; }
                     pl.Pickup(p, g.transform.position); return State(pl);
@@ -34,7 +35,32 @@ namespace TLDRevamp
                 case "grip": pl.RightHandGrip(); return State(pl);
                 case "key": _key = int.Parse(a[1]); return "{}";
                 case "bodies": return "{\"slots\":[" + string.Join(",", pl.inventory.ConvertAll(q => q == null ? "null" : "{\"item\":" + Json.Str(q.name) + ",\"body\":" + (q.RB != null ? "true" : "false") + ",\"locked\":" + (q.physlock != null ? "true" : "false") + "}").ToArray()) + "],\"looks\":" + Fixes.SpreadContainers.Looks + ",\"stored\":" + Fixes.SpreadContainers.Stored + ",\"kept\":" + Fixes.TakenAsStored.Bodies + "}";
-                case "find": for (int n = 0; n < 2000; n++) { GameObject o; try { o = itemdatabase.s.Item(n); } catch { break; } var k = o != null ? o.GetComponent<pickupable>() : null; if (k != null && k.canInventory && a[1] == "tube" && k.tube != null) return "{\"id\":" + n + ",\"name\":" + Json.Str(o.name) + "}"; } return "{}";
+                case "where": return Where();
+                case "cabin":   // into the nearest car that has a cabin which takes things in
+                {
+                    tosaveitemscript car = null; float best = float.MaxValue;
+                    foreach (var it in savedatascript.s.items.Values)
+                    {
+                        if (it == null || it.car == null || it.transform.parent != null) continue;
+                        bool room = false; foreach (var m in it.GetComponentsInChildren<mountStuff>(true)) if (m.sType == mountStuff.storageType.passengerRoom) room = true;
+                        float d = (it.transform.position - pl.transform.position).sqrMagnitude; if (room && d < best) { best = d; car = it; }
+                    }
+                    if (car == null) return "{\"error\":\"no car with a cabin\"}";
+                    foreach (var st in Net.EntitySeats.VehicleSeats(car)) if (st.sitPos != null && st.FreeCanSit()) { pl.GetIn(st); return "{\"sat\":" + Json.Str(car.name) + "}"; }
+                    return "{\"error\":\"no free seat\"}";
+                }
+                case "storetake":   // slot n's item into a container and out again within one frame, the load's order
+                {
+                    var q = pl.inventory[int.Parse(a[1]) - 1]; mountStuff box = null; foreach (var m in UnityEngine.Object.FindObjectsOfType<mountStuff>()) if (m.CanStore()) { box = m; break; }
+                    if (q == null || box == null) return "{\"error\":\"no item or no container\"}";
+                    q.pickedUp = false; q.DroppedTime = Time.time - 10f; if (q.tosave.ragdollPos != null) foreach (var l in q.tosave.ragdollPos.ps) l.pickedUp = false;
+                    box.Store(q, false); bool taken = q.physlock != null; int slot = pl.selectedInv; q.transform.parent = null; q.disableThisWhenStored.gameObject.SetActive(true); pl.inventory[int.Parse(a[1]) - 1] = null;
+                    pl.InvSwitchTo(int.Parse(a[1]) - 1, true); pl.Pickup(q); pl.InvSwitchTo(slot, true);
+                    return "{\"taken\":" + (taken ? "true" : "false") + ",\"by\":" + Json.Str(box.sType + " of " + box.transform.root.name) + "}";
+                }
+                case "links": { var q = pl.inventory[int.Parse(a[1]) - 1]; int n = 0, have = 0, tied = 0; if (q != null && q.tosave.ragdollPos != null) foreach (var l in q.tosave.ragdollPos.ps) { n++; if (l.GetComponent<Rigidbody>() != null) have++; if (l.GetComponent<Joint>() != null) tied++; } return "{\"links\":" + n + ",\"bodies\":" + have + ",\"joints\":" + tied + "}"; }
+                case "strip": { var q = pl.inventory[int.Parse(a[1]) - 1]; UnityEngine.Object.DestroyImmediate(q.GetComponent<Rigidbody>()); q.RB = null; return "{\"stripped\":" + Json.Str(q.name) + "}"; }
+                case "find": for (int n = 0; n < 1200; n++) { GameObject o; try { o = itemdatabase.s.Item(n); } catch { continue; } var k = o != null ? o.GetComponent<pickupable>() : null; if (k != null && k.canInventory && a[1] == "tube" && k.tube != null) return "{\"id\":" + n + ",\"name\":" + Json.Str(o.name) + "}"; } return "{}";
                 case "melee": return "{\"items\":" + Melee() + "}";
                 case "empty": for (int n = 0; n < pl.inventory.Count; n++) { var q = pl.inventory[n]; if (q == null) continue; if (q == pl.inHandP) { q.inRightHand = false; pl.inHandP = null; } pl.inventory[n] = null; UnityEngine.Object.Destroy(q.gameObject); } return "{}";
                 case "track": _at = pl.CamParent.InverseTransformPoint(pl.RH.position); _rot = Quaternion.Inverse(pl.CamParent.rotation) * pl.RH.rotation; _far = _turn = 0; _frames = 0; _clip = null; _attacked = _started = false; _speedMin = 99; _track = true; return "{}";
@@ -116,6 +142,42 @@ namespace TLDRevamp
             _key = 0;
             if (_held && Time.unscaledTime >= _until) { _held = false; __instance.lmbUp = true; }
             if (Time.unscaledTime < _until) { _held = true; __instance.lmb = true; __instance.lmbDown = _down; _down = false; }
+        }
+
+        /// Where the player's saved items lie as the load is about to hand them over: placed already, taken by a container,
+        /// and the containers whose box they are in.
+        internal static string LoadTrace = "";
+        [HarmonyPatch(typeof(save_player), nameof(save_player.LoadInventory)), HarmonyPrefix]
+        private static void BeforeInventory(save_player __instance)
+        {
+            var ids = new List<uint>(); if (__instance.inventory != null) ids.AddRange(__instance.inventory); if (__instance.heldItem) ids.Add(__instance.heldItemID);
+            var sb = new System.Text.StringBuilder("frame " + Time.frameCount + ":");
+            foreach (var id in ids)
+            {
+                if (id == 0) continue;
+                if (!savedatascript.s.items.TryGetValue(id, out var it) || it == null) { sb.Append(" [" + id + " not placed]"); continue; }
+                sb.Append(" [" + it.name + Near(it.transform.position) + " locked " + (it.P != null && it.P.physlock != null) + " body " + (it.P != null && it.P.GetComponent<Rigidbody>() != null) + "]");
+            }
+            LoadTrace = sb.ToString(); Plugin.Log.LogInfo("handlab load: " + LoadTrace);
+        }
+
+        private static string Near(Vector3 at)
+        {
+            var sb = new System.Text.StringBuilder(" at " + at.ToString("F1")); float best = float.MaxValue; string close = "";
+            foreach (var m in UnityEngine.Object.FindObjectsOfType<mountStuff>())
+            {
+                if (m.col == null || m.col.transform.parent == null) continue;
+                Fixes.SpreadContainers.Box(m, out var c, out var h, out var r); var d = Quaternion.Inverse(r) * (at - c);
+                float far = Mathf.Max(Mathf.Abs(d.x) - h.x, Mathf.Max(Mathf.Abs(d.y) - h.y, Mathf.Abs(d.z) - h.z));
+                if (far <= 0) sb.Append(" IN " + m.sType + " of " + m.transform.root.name + (m.CanStore() ? "" : " (off)")); else if (far < best) { best = far; close = m.sType + " of " + m.transform.root.name; }
+            }
+            return sb.Append(" next " + close + " " + best.ToString("F1") + " m").ToString();
+        }
+
+        private static string Where()
+        {
+            var pl = mainscript.s.player;
+            return "{\"load\":" + Json.Str(LoadTrace) + ",\"store\":" + Json.Str(Near(pl.TInv.position)) + ",\"player\":" + Json.Str(Near(pl.transform.position)) + "}";
         }
     }
 }
