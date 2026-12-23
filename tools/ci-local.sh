@@ -21,9 +21,9 @@ PY=${PYTHON:-python3}
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 failed=(); passed=0
 step() {   # step "name" command...
-  local name=$1; shift
-  if out=$("$@" 2>&1); then echo "PASS $name"; passed=$((passed + 1))
-  else echo "FAIL $name"   # the failing part first: in a long step it is far above the last lines
+  local name=$1 t0=$SECONDS; shift
+  if out=$("$@" 2>&1); then echo "PASS $name ($((SECONDS - t0)) s)"; passed=$((passed + 1))
+  else echo "FAIL $name ($((SECONDS - t0)) s)"   # the failing part first: in a long step it is far above the last lines
     printf '%s\n' "$out" | grep -A6 '^FAIL' | head -40 | sed 's/^/    /'; echo "    ..."
     printf '%s\n' "$out" | tail -15 | sed 's/^/    /'; failed+=("$name"); fi
 }
