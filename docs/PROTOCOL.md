@@ -12,14 +12,14 @@ The number changes once between public releases, not with every wire change:
 - Two dev builds can't join each other anyway: the join check compares the source commit, and a build with local
   changes needs the identical DLL (`Net/BuildCheck.cs`). So the number protects nobody between dev builds.
 
-The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64; v0.70.0 carries 65; v0.70.1 carries 65; v0.70.2 carries 65; v0.70.3 carries 66. The numbers from 29 to 61 were raised on dev, one per
+The public release v0.69.1 carries 28; v0.69.2 and v0.69.3 carry 62; v0.69.4 carries 63; v0.69.5 carries 64; v0.70.0 carries 65; v0.70.1 carries 65; v0.70.2 carries 65; v0.70.3 carries 66; v0.70.4 carries 66. The numbers from 29 to 61 were raised on dev, one per
 change, before this rule.
 
 ## History
 
 ## 66
 
-Released in v0.70.3.
+Released in v0.70.3. Released in v0.70.4 too, unchanged.
 
 - Welcome ends with the host's add-on landscape after the terrain mode byte: str, the id of `TerrainApi.Current` (""
   for none). A joiner takes it before the host's world loads here (`TerrainApi.HostSource`), so an add-on terrain's world
