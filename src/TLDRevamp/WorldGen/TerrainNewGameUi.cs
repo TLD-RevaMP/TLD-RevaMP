@@ -85,13 +85,29 @@ namespace TLDRevamp.WorldGen
                 dd.ClearOptions();
                 _options.Clear();
                 foreach (var m in TerrainModes.Selectable()) _options.Add(TerrainModes.Label(m));
+                // landscapes from add-on mods (TLDRevamp.Multiplayer.TerrainApi) after TLD Revamp's own modes
+                foreach (var src in TLDRevamp.Multiplayer.TerrainApi.Sources) _options.Add(src.Name);
                 dd.AddOptions(_options);
-                dd.SetValueWithoutNotify(Mathf.Clamp(Array.IndexOf(TerrainModes.Selectable(), TerrainChoice.Selected), 0, Mathf.Max(0, _options.Count - 1)));
+                dd.SetValueWithoutNotify(Mathf.Clamp(Index(), 0, Mathf.Max(0, _options.Count - 1)));
                 dd.RefreshShownValue();
                 dd.onValueChanged.AddListener(v =>
                 {
                     var modes = TerrainModes.Selectable();
+                    var sources = TLDRevamp.Multiplayer.TerrainApi.Sources;
+                    if (v >= modes.Length && v < modes.Length + sources.Count)
+                    {
+                        // an add-on's landscape: it runs on one of TLD Revamp's road layouts; not remembered across
+                        // restarts of the game (the add-on may be gone next time)
+                        var src = sources[v - modes.Length];
+                        ShowHint(false);
+                        TLDRevamp.Multiplayer.TerrainApi.Choose(src);
+                        TerrainHooks.Select(src.MainRoadOnly ? TerrainMode.MainRoadOnly : TerrainMode.Crossroads);
+                        ShowGear();
+                        return;
+                    }
                     if (v < 0 || v >= modes.Length) return;
+                    TLDRevamp.Multiplayer.TerrainApi.Choose(null);
+                    ShowGear();
                     if (!Offered(modes[v])) { Refresh(); ShowHint(true); return; }   // greyed out: the old pick stays, the line says why
                     ShowHint(false);
                     TerrainHooks.Select(modes[v]);
@@ -118,6 +134,7 @@ namespace TLDRevamp.WorldGen
                 }
 
                 BuildHint(rect);
+                BuildGear(menu, rect);
                 Added = true;
                 LastError = "";
                 Plugin.Log.LogInfo("terrain: the new-game terrain dropdown is ready");
@@ -128,6 +145,52 @@ namespace TLDRevamp.WorldGen
                 LastError = e.Message;
                 Plugin.Log.LogWarning("terrain: the new-game dropdown could not be built: " + e.Message);
             }
+        }
+
+        private const string GearName = "ButtonTerrainSettings";
+        private const float GearSize = 66f, GearGap = 8f;
+        private static GameObject _gear;
+
+        /// The add-on landscape picked for the next new game, or null.
+        private static TLDRevamp.Multiplayer.TerrainSource PickedSource()
+        {
+            foreach (var s in TLDRevamp.Multiplayer.TerrainApi.Sources) if (s.ChosenForNewGame) return s;
+            return null;
+        }
+
+        /// The gear left of the dropdown (a copy of the main menu's own beside START): the settings of the add-on whose
+        /// landscape is picked (TerrainSource.SettingsPlugin). A child of the row, so it moves with it.
+        private static void BuildGear(menuhandler menu, RectTransform dropdown)
+        {
+            _gear = null;
+            Button src = null;
+            foreach (var b in menu.GetComponentsInChildren<Button>(true)) if (b.name == "ButtonGameModeSettings") { src = b; break; }
+            if (src == null) return;
+            _gear = UnityEngine.Object.Instantiate(src.gameObject, dropdown, false);
+            _gear.name = GearName;
+            StripLanguage(_gear);
+            var button = _gear.GetComponent<Button>();
+            button.onClick = new Button.ButtonClickedEvent();
+            button.onClick.AddListener(() =>
+            {
+                var s = PickedSource();
+                if (s != null) Net.ModsScreen.OpenSettingsOverMenu(s.SettingsPlugin, s.Name);
+            });
+            var rt = (RectTransform)_gear.transform;
+            float size = Mathf.Max(rt.sizeDelta.x, rt.sizeDelta.y);
+            rt.anchorMin = rt.anchorMax = new Vector2(0f, 0.5f);
+            rt.pivot = new Vector2(1f, 0.5f);
+            rt.anchoredPosition = new Vector2(-GearGap, 0f);
+            rt.localScale = Vector3.one * (size > 0f ? GearSize / size : 1f);
+            ShowGear();
+        }
+
+        private static void ShowGear()
+        {
+            if (_gear == null) return;
+            var s = PickedSource();
+            bool on = s != null && !string.IsNullOrEmpty(s.SettingsPlugin) && Net.ModsScreen.HasModSettings(s.SettingsPlugin);
+            if (_gear.activeSelf != on) _gear.SetActive(on);
         }
 
         /// Can this mode be picked on this machine? The old terrain needs the 2023 game files.
@@ -236,15 +299,25 @@ namespace TLDRevamp.WorldGen
             foreach (var dd in all) yield return dd;
         }
 
+        /// The dropdown entry of the current pick: an add-on's landscape if one is chosen, else TLD Revamp's mode.
+        private static int Index()
+        {
+            var modes = TerrainModes.Selectable();
+            var sources = TLDRevamp.Multiplayer.TerrainApi.Sources;
+            for (int i = 0; i < sources.Count; i++) if (sources[i].ChosenForNewGame) return modes.Length + i;
+            int index = Array.IndexOf(modes, TerrainChoice.Selected);
+            if (index < 0 || !Offered(modes[index])) index = 0;
+            return index;
+        }
+
         /// Keep the dropdown in step with the mode (the settings screen can change it too).
         public static void Refresh()
         {
             if (_dropdown == null) return;
-            var modes = TerrainModes.Selectable();
-            int index = Array.IndexOf(modes, TerrainChoice.Selected);
-            if (index < 0 || !Offered(modes[index])) index = 0;
+            int index = Index();
             if (_dropdown.value != index) _dropdown.SetValueWithoutNotify(index);
             _dropdown.RefreshShownValue();
+            ShowGear();
         }
 
         /// The menu builds its screen when it starts: add the dropdown then.

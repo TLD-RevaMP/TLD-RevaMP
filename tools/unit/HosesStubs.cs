@@ -73,6 +73,7 @@ namespace UnityEngine
         public Vector3 TransformPoint(Vector3 p) => new Vector3(position.x + p.x * scale.x, position.y + p.y * scale.y, position.z + p.z * scale.z);
     }
 
+    public static class Time { public static float realtimeSinceStartup = 1000f; }
     public class Rigidbody : Component { public bool isKinematic; }
     public class Collider : Component { public bool isTrigger; }
     public class CapsuleCollider : Collider { }
@@ -93,7 +94,7 @@ namespace TLDRevamp.Net
     {
         public sealed class Ent
         {
-            public uint NetId; public int OwnerId; public bool Proxy, Stored;
+            public uint NetId; public int OwnerId; public bool Proxy, Stored; public float LetGoAt = -100f;
             public tosaveitemscript Root;
             public readonly List<UnityEngine.Rigidbody> MadeKinematic = new List<UnityEngine.Rigidbody>();
         }
@@ -127,7 +128,7 @@ public class mountStuff { }
 public class tankcapscript : UnityEngine.Component { public bool canttube, tube; public float valve; public tankscript Tank; }
 public class pickupable : UnityEngine.Component
 {
-    public tubescript tube; public UnityEngine.Transform disableThisWhenStored; public bool inRightHand; public mountStuff physlock; public tosaveitemscript tosave;
+    public tubescript tube; public UnityEngine.Transform disableThisWhenStored; public bool inRightHand, pickedUp; public mountStuff physlock; public tosaveitemscript tosave;
     internal static readonly List<pickupable> Inventory = new List<pickupable>();
     public int inInventory() => Inventory.IndexOf(this) + 1;
 }
@@ -139,7 +140,7 @@ public class tosaveitemscript : UnityEngine.Component   // test stub, not game c
 }
 public class tubescript : UnityEngine.Component
 {
-    public tubescript T1, T2; public tankcapscript owncap, cap; public bool isAttached; public UnityEngine.GameObject Graphic;
+    public bool isMain; public pickupable p; public tubescript T1, T2; public tankcapscript owncap, cap; public bool isAttached; public UnityEngine.GameObject Graphic;
     public UnityEngine.Collider C; public UnityEngine.Vector3 connectAnchor;
     public readonly List<string> Calls = new List<string>();
     public void Detach() { Calls.Add("detach"); cap = null; isAttached = false; }

@@ -8,7 +8,7 @@ namespace TLDRevamp.Net
     /// Verified catalog files are installed only in the managed mod folder.
     public static class ModInstall
     {
-        public static int MaxBytes = 16 << 20;
+        public static int MaxBytes = 64 << 20;   // a catalog zip (as ModCatalog.MaxReleaseBytes for its files; 16 MB kept Biomes, 20 MB with its trees, out)
         public static long Installed;
         public static string InstallDir => Path.Combine(BepInEx.Paths.PluginPath, "TLDRevampMods");
         public static string Stats() => "{\"installed\":" + Installed + ",\"installDir\":" + Json.Str(InstallDir) + "}";

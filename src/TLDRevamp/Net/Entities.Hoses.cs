@@ -168,9 +168,30 @@ namespace TLDRevamp.Net
             reason == Entities.ClaimReason.ItemNear || reason == Entities.ClaimReason.ItemContact ||
             reason == Entities.ClaimReason.RabbitObjectNear || reason == Entities.ClaimReason.RabbitObjectContact;
 
+        /// What a car's owner takes over because it lies in the car. Mounting an end is letting go of it (fpscontroller: Drop,
+        /// then TryAttach): the owner of the car took the hose from the player using it before their game had shown the end
+        /// on the cap, and there it fell off (two games, 2026-12-01). So a hose with an end on a cap stays with its user, and
+        /// one just let go is left alone until its poses have come in; one that only lies there is taken a moment later.
+        private static bool ByLying(Entities.ClaimReason reason) =>
+            reason == Entities.ClaimReason.CargoRelease || reason == Entities.ClaimReason.Contents || reason == Entities.ClaimReason.ContentsPlaced;
+        internal const float SettleS = 2f;
+        /// A/B: false = taken at once, as before 2026-12-22.
+        internal static bool KeepInUse = true;
+        public static long InUseKept;
+
+        private static bool InUse(Ent e)
+        {
+            if (Time.realtimeSinceStartup - e.LetGoAt < SettleS) return true;
+            var main = MainOf(e.Root);
+            return OnCap(main.T1, main) || OnCap(main.T2, main);
+        }
+        private static bool OnCap(tubescript end, tubescript main) => end != null && CapAt(end.transform.TransformPoint(end.connectAnchor), main) != null;
+
         internal static bool SkipTouchClaim(Ent e, Entities.ClaimReason reason)
         {
-            if (!ByTouch(reason) || !Is(e)) return false;
+            if (!Is(e)) return false;
+            if (ByLying(reason)) { if (!KeepInUse || !InUse(e)) return false; InUseKept++; return true; }
+            if (!ByTouch(reason)) return false;
             TouchClaimsSkipped++;
             return true;
         }
@@ -209,6 +230,30 @@ namespace TLDRevamp.Net
             }
         }
 
+        // ---- the loose end's valve, open with nobody holding it
+
+        public static long ValvesClosed;
+
+        /// Only the hand that holds the hose moves the loose end's valve (tubescript.JustDrain, from fpscontroller). Let go
+        /// while draining, or handed to another player with an end on a cap, it stayed open and the tank ran out onto the
+        /// ground. In single player too.
+        [HarmonyPatch(typeof(tubescript), "Update")]
+        private static class NobodyDrains
+        {
+            [HarmonyPostfix]
+            private static void Postfix(tubescript __instance)
+            {
+                if (!Rules || !__instance.isMain || !(Open(__instance.T1) || Open(__instance.T2))) return;
+                var it = __instance.p != null ? __instance.p.tosave : null;   // isMain is not the body the item is on (B2)
+                if (MainOf(it) == null || it.ragdollPos.ps == null || Entities.InSession && Entities.IsProxy(it)) return;
+                foreach (var q in it.ragdollPos.ps) if (q != null && q.pickedUp) return;
+                if (Open(__instance.T1)) __instance.T1.owncap.valve = 0f;
+                if (Open(__instance.T2)) __instance.T2.owncap.valve = 0f;
+                ValvesClosed++;
+            }
+            private static bool Open(tubescript end) => end != null && end.owncap != null && end.owncap.valve > 0f;
+        }
+
         // ---- a hose from a building's fixed set: its limbs frozen for good
 
         /// fixedSpawnScript.FStart makes every body of a building's fixed set kinematic and the item streamer lets each item
@@ -238,7 +283,7 @@ namespace TLDRevamp.Net
         }
 
         internal static string Stats => "{\"rules\":" + (Rules ? "true" : "false") + ",\"endsLetGo\":" + EndsLetGo + ",\"endsMounted\":" + EndsMounted +
-            ",\"segmentClaims\":" + SegmentClaims + ",\"touchClaimsSkipped\":" + TouchClaimsSkipped + ",\"drainEdits\":" + DrainEdits + ",\"limbsUnfrozen\":" + LimbsUnfrozen + "}";
+            ",\"segmentClaims\":" + SegmentClaims + ",\"touchClaimsSkipped\":" + TouchClaimsSkipped + ",\"drainEdits\":" + DrainEdits + ",\"limbsUnfrozen\":" + LimbsUnfrozen + ",\"inUseKept\":" + InUseKept + ",\"valvesClosed\":" + ValvesClosed + "}";
     }
 
     public static partial class Entities

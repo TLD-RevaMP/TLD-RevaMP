@@ -35,7 +35,7 @@ namespace TLDRevamp.Fixes
     /// never where).
     ///
     /// Runtime controls (bridge `set`): TLDRevamp.Fixes.PureRoads.Compare (compare height lookups), .BudgetMs,
-    /// .EvictChunks. Diagnostics: bridge `call TLDRevamp.Fixes.PureRoads.Stats` / `.Settings`.
+    /// .EvictChunks, .WaitForLinks. Diagnostics: bridge `call TLDRevamp.Fixes.PureRoads.Stats` / `.Settings`.
     [HarmonyPatch]
     public static class PureRoads
     {
@@ -46,6 +46,23 @@ namespace TLDRevamp.Fixes
         /// seed when needed).
         public static int EvictChunks = 4;
         public static int MaxRing = 6;
+        /// An add-on landscape (TerrainSource.LinkReady) can ask a road that only a building or a distant tile needs to
+        /// wait a frame or more while it gets ready in the background: laid cold, one such road of Biomes' took 0.2-0.6 s
+        /// on the main thread (its ford dips built the river grids 40-80 km away, 2026-12-20). Only the budgeted lookups
+        /// wait (a building's road while it is prepared, a distant tile's roads), as they wait for the frame budget; the
+        /// road is made the same, a frame or more later. false: made at once, as before.
+        public static bool WaitForLinks = true;
+        public static long LinkWaits;
+        /// A building whose lookup waited for a link asks again after this long (s), not every frame: the game asks for
+        /// every building candidate each frame (RoadsDoneAtPlace), and a waiting one ran its whole lookup again each time.
+        /// 0: every frame. Only when it is asked again changes, never where it stands.
+        public static float RetryS = 0.25f;
+        /// Time (ms) spent preparing buildings' roads (RoadsReady), and lookups answered "still waiting" without a lookup.
+        public static double PrepareMs;
+        public static long RetriesSkipped;
+        private static readonly Dictionary<Vector3d, float> RetryAt = new Dictionary<Vector3d, float>();
+        /// The last budgeted lookup gave up for a link (not for the frame budget).
+        internal static bool LastWaitWasLink;
 
         public static long Lookups, Step1, Step2, Step3, NotFound, Generated, Pruned, ChunksFinished, Unfinished, Resets, Evicted,
             HeldForBudget, Compared, Differ, Errors;
@@ -357,6 +374,7 @@ namespace TLDRevamp.Fixes
                     if (!r.generated)
                     {
                         if (budget.Elapsed.TotalMilliseconds >= budgetMs) return null;
+                        if (!LinkReady(g, r)) return null;
                         r.Generate(g);
                         Generated++;
                     }
@@ -413,6 +431,7 @@ namespace TLDRevamp.Fixes
                 {
                     // preparing a building (RoadsReady): roads are generated only while the frame's budget lasts
                     if (_limit && Budget.Elapsed.TotalMilliseconds >= BudgetMs) { _notReady = true; return; }
+                    if (_limit && !LinkReady(g, r)) { _notReady = true; return; }
                     r.Generate(g);
                     Generated++;
                 }
@@ -427,6 +446,18 @@ namespace TLDRevamp.Fixes
                 }
                 if (d <= best && !result.Contains(r)) result.Add(r);
             }
+        }
+
+        /// The add-on landscape lets this road be made now (WaitForLinks; no add-on landscape: always).
+        private static bool LinkReady(roadGenScript g, roadGenScript.roadClass r)
+        {
+            if (!WaitForLinks || !WorldGen.AddonTerrain.Active) return true;
+            if (!g.chunks.TryGetValue(r.chunk1, out var c1) || !g.chunks.TryGetValue(r.chunk2, out var c2)
+                || r.id1 < 0 || r.id1 >= c1.dots.Count || r.id2 < 0 || r.id2 >= c2.dots.Count) return true;
+            if (WorldGen.AddonTerrain.LinkReady(c1.dots[r.id1].pos, c2.dots[r.id2].pos)) return true;
+            LinkWaits++;
+            LastWaitWasLink = true;
+            return false;
         }
 
         /// Horizontal distance from the segment a-b to the rectangle (0 when it touches it).
@@ -483,8 +514,25 @@ namespace TLDRevamp.Fixes
         private static bool RoadsReady(roadGenScript __instance, Vector3d _gpos, ref bool __result)
         {
             if (_inAddPois == 0 || !Applies(__instance)) return true;
+            float now = Time.realtimeSinceStartup;
+            if (RetryAt.Count > 0 && RetryAt.TryGetValue(_gpos, out float at))
+            {
+                if (now < at) { __result = false; HeldForBudget++; RetriesSkipped++; return false; }
+                RetryAt.Remove(_gpos);
+            }
+            long t0 = Stopwatch.GetTimestamp();
+            LastWaitWasLink = false;
             __result = Budget.Elapsed.TotalMilliseconds < BudgetMs && Prepare(__instance, _gpos);
-            if (!__result) HeldForBudget++;
+            PrepareMs += (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
+            if (!__result)
+            {
+                HeldForBudget++;
+                if (LastWaitWasLink && RetryS > 0)
+                {
+                    if (RetryAt.Count > 4096) RetryAt.Clear();
+                    RetryAt[_gpos] = now + RetryS;
+                }
+            }
             return false;
         }
 
@@ -611,7 +659,7 @@ namespace TLDRevamp.Fixes
             return "{\"compare\":" + ((DevHooks.RoadComparison?.Invoke() ?? false) ? "true" : "false") + ",\"heightPatched\":" + HeightPatched +
                    ",\"lookups\":" + Lookups + ",\"step1\":" + Step1 + ",\"step2\":" + Step2 + ",\"step3\":" + Step3 + ",\"notFound\":" + NotFound +
                    ",\"generated\":" + Generated + ",\"pruned\":" + Pruned + ",\"chunksFinished\":" + ChunksFinished + ",\"unfinished\":" + Unfinished +
-                   ",\"resets\":" + Resets + ",\"evicted\":" + Evicted + ",\"heldForBudget\":" + HeldForBudget + ",\"spawnsHeld\":" + SpawnsHeld +
+                   ",\"resets\":" + Resets + ",\"evicted\":" + Evicted + ",\"heldForBudget\":" + HeldForBudget + ",\"linkWaits\":" + LinkWaits + ",\"spawnsHeld\":" + SpawnsHeld +
                    ",\"lookupMs\":" + LookupMs.ToString("0.##", ic) + ",\"maxLookupMs\":" + MaxLookupMs.ToString("0.##", ic) +
                    ",\"shadows\":" + All.Count + ",\"shadowChunks\":" + chunks + ",\"shadowRoads\":" + roads + ",\"shadowGenerated\":" + gen +
                    ",\"compared\":" + Compared + ",\"differ\":" + Differ + ",\"worstDifferM\":" + WorstDifferM.ToString("0.###", ic) +

@@ -206,6 +206,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/TerrainChoice",
       "versions": [
         {
+          "version": "0.5.1",
+          "revamp": "0.70.3",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.5.1/TerrainChoice-0.5.1.zip",
+          "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
+          "sha256": "6f6b14121e5c958a43c795868c79fc02938a022cfd65bd2e32d7663c8a1e779a",
+          "size": 44161
+        },
+        {
           "version": "0.5.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/terrainchoice-v0.5.0/TerrainChoice-0.5.0.zip",
           "file": "BepInEx/plugins/TerrainChoice/TerrainChoice.dll",
@@ -719,6 +727,52 @@
           "sha256": "27572bfae28751f958960b208b380f415beb03f09fac4133ff893525ee57a7a0",
           "size": 110945,
           "caption": "The same route numbers on the Head Unit's map"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.biomes",
+      "name": "Biomes",
+      "author": "Normal99",
+      "description": "A new terrain for new games: forest hills, dunes, canyons, alpine valleys, swamps, winter forest and more, with rivers and lakes you can swim in. Pick it on the new-game screen; your existing worlds stay as they are. Trees by Elbolilloduro.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Biomes",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.3",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.1.0/Biomes-0.1.0.zip",
+          "file": "BepInEx/plugins/Biomes/Biomes.dll",
+          "sha256": "11a78f6d83becd3ad9a0c773e6421d793f44d4e2fea25c68fb724b6ad288b25f",
+          "size": 20519509
+        }
+      ],
+      "icon": "tldrevamp.biomes/icon.png",
+      "iconSha256": "44ccdc46b75c51371b5b01d6ba0d7a7b9d3c33de54a5130bea9848f9dd4d0576",
+      "iconSize": 102336,
+      "screenshots": [
+        {
+          "url": "tldrevamp.biomes/1.jpg",
+          "sha256": "e2252f295fbc21e313ed198ea4184481b85bd270c15d2546d60c4f34e814bd0b",
+          "size": 321407,
+          "caption": "An alpine valley"
+        },
+        {
+          "url": "tldrevamp.biomes/2.jpg",
+          "sha256": "c12e4494ac52192dc77b15f8334f3f333a870e1160966505ffae535f3adf25e3",
+          "size": 164876,
+          "caption": "A river under the main road"
+        },
+        {
+          "url": "tldrevamp.biomes/3.jpg",
+          "sha256": "e64fdab6fd7ea89a5b3a01b1196c78364538deb3d82b4210b5c5d6aafada629d",
+          "size": 159984,
+          "caption": "A bridge over canyon land"
+        },
+        {
+          "url": "tldrevamp.biomes/4.jpg",
+          "sha256": "e63c92c597bb41936d40abe4ec0ba00f8d14f26ba76278d3064d9d6e166e9121",
+          "size": 415183,
+          "caption": "Winter forest"
         }
       ]
     }
