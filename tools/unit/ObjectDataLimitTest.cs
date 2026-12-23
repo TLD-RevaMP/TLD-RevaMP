@@ -34,6 +34,19 @@ static class ObjectDataLimitTest
         Check("clearing a mod that has nothing is fine", ObjectDataLimit.Keep(new Dictionary<string, byte[]>(), "none", null));
         Check("empty data is data, not a clear", ObjectDataLimit.Keep(mods, "mod5", new byte[0]) && mods["mod5"].Length == 0);
 
+        // ---- an object built from this machine's store (it arrived while the player was far away)
+        var table = new Dictionary<(uint Net, int Member), Dictionary<string, byte[]>>
+        {
+            [(5, 2)] = new Dictionary<string, byte[]>(),                                  // a radiator's old place in a car: cleared
+            [(9, 0)] = new Dictionary<string, byte[]> { ["tuner"] = B(2) },               // it is a group of its own now
+            [(7, 1)] = new Dictionary<string, byte[]> { ["tuner"] = B(1) },
+        };
+        Func<uint, int, uint> idAt = (net, m) => (net == 5 && m == 2) || (net == 9 && m == 0) ? 900u : net == 7 && m == 1 ? 700u : 0u;
+        Check("a stored member's data is found by its save id", ObjectDataLimit.FindStored(table, idAt, 700, out var at, out var found) && at.Net == 7 && at.Member == 1 && found["tuner"][0] == 1);
+        Check("a part that left its group gets the data of its new place", ObjectDataLimit.FindStored(table, idAt, 900, out at, out found) && at.Net == 9 && found["tuner"][0] == 2);
+        Check("an item no member has gets nothing", !ObjectDataLimit.FindStored(table, idAt, 123, out _, out found) && found == null);
+        Check("id 0 (a place that is gone) matches nothing", !ObjectDataLimit.FindStored(table, (n, m) => 0u, 0, out _, out _));
+
         // ---- the world file
         var w = new NetWriter();
         var saved = new Dictionary<uint, Dictionary<string, byte[]>>

@@ -24,6 +24,20 @@ namespace TLDRevamp.Net
             return true;
         }
 
+        /// The data for the item stored here under save id `id`: the group member whose stored id (`idAt`: net, member -> save
+        /// id, 0 none) that is. A part that left its group can still be listed at its old place, whose data was cleared:
+        /// a place with data wins. False when no member with data has the id. The table only holds members a mod keeps
+        /// data on, so this is a short walk, and it runs only while the game builds an item.
+        public static bool FindStored(Dictionary<(uint Net, int Member), Dictionary<string, byte[]>> byAddress, Func<uint, int, uint> idAt, uint id,
+            out (uint Net, int Member) at, out Dictionary<string, byte[]> mods)
+        {
+            at = default; mods = null;
+            if (id == 0) return false;
+            foreach (var kv in byAddress)
+                if (kv.Value.Count > 0 && idAt(kv.Key.Net, kv.Key.Member) == id) { at = kv.Key; mods = kv.Value; return true; }
+            return false;
+        }
+
         public const uint FileMagic = 0x3144444D;   // "MDD1"
 
         /// `<save>.moddata`: magic, varint items, per item: u32 save id, varint mods, per mod: str id, varint n, n bytes.

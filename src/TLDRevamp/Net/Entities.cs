@@ -257,6 +257,7 @@ namespace TLDRevamp.Net
             EntityWorldLeases.RestoreBuiltIns();
             HitchReset(wasHost);
             ResetSessionLeftovers();
+            if (wasHost) ObjectData.KeepStoredSaved();   // needs the groups: before they are cleared
             ByNet.Clear(); Server.Clear(); _ownerHistoryEvents = 0; _lateOwners.Clear(); _reconfirmedAt.Clear(); PendingShare.Clear(); _nextNet = 1; _serverLocked.Clear(); _placed.Clear(); _byItem.Clear(); _byOwn.Clear(); _placedDirty = true; DevHooks.EntitySessionReset?.Invoke();
             // keyed by copies and network ids (which start at 1 again next session). (Known, the server's "sent to player N"
             // sets, needs nothing here: ServerOnJoin starts every joiner with an empty one - rehost.py)

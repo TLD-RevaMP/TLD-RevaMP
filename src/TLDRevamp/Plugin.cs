@@ -39,7 +39,7 @@ namespace TLDRevamp
             foreach (var other in KeyBindings.Entries())   // every key in Settings > Revamp > Keys
                 if (other != null && other != k && !PlayerEdition.Blocked.Contains(other) && other.Value.MainKey == k.Value.MainKey) yield return Modifiers(other.Value);
         }
-        public const string BaseVersion = "0.70.3";
+        public const string BaseVersion = "0.70.4";
         public static readonly string Version = Metadata("RevampVersion", BaseVersion);
         /// Built with -p:RevampEdition=player (a release for players): PlayerEdition.
         public static readonly bool IsPlayerEdition = Metadata("RevampEdition", "") == "player";
@@ -170,6 +170,7 @@ namespace TLDRevamp
             WorldGen.RoadAtlasService.Install();   // the road atlas (API 9)
             Fixes.UnfreezeOnGround.BuildingComingAt = Fixes.PendingBuildings.At;   // the ground hold asks whether a building is still to come
             Fixes.UnfreezeOnGround.IsCopy = Net.Entities.IsPresentationCopy;   // and whether a frozen item under it is another player's copy
+            Fixes.FarItemLookup.OnStuck = (id, it) => Log.LogWarning($"FarItemLookup: {it.name} (id {id}, item {it.id}) is marked as removed but still there: at {it.transform.position}, under {(it.transform.parent != null ? it.transform.root.name + "/" + it.transform.parent.name : "nothing")}, active {it.gameObject.activeInHierarchy}, of the map {it.mapSpawned}, tumbleweed {it.thumbleweed != null}. Not waited for.");
             Fixes.UnfreezeOnGround.PlacingQueuedSince = () => Fixes.FarItemLookup.PendingCount > 0 ? Fixes.FarItemLookup.PendingSince : -1f;   // and whether saved items are still being placed
             Fixes.FarItemLookup.LoadHolding = () => Fixes.LoadFreeze.Holding;   // a world loading: the placing queue drains faster
             Fixes.FarItemLookup.OnPlaced = Fixes.SpreadContainers.Placed;   // what the queue placed: the containers near it look again
@@ -300,6 +301,7 @@ namespace TLDRevamp
             Application.quitting += () =>
             {
                 Log.LogInfo("Game quitting: stopping background work");
+                Fixes.ExitGuard.Arm();
                 // the session ends now, not at Steam's timeout: the others saw "the host isn't responding" for 12-15 s, and a
                 // joiner's last player record (up to 30 s old) was what the host kept. No host save here: the game makes
                 // none on quit either (a scene-load stop)

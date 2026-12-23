@@ -23,6 +23,9 @@ static class DevPatchesTest
     static readonly (string File, string Target, int Count, string Why)[] Rows =
     {
         ("DevPlugin.cs", "new Harmony", 1, "applies the attribute patches of this list"),
+        ("HandLab.cs", "inputscript.Update", 1, "presses the inventory and use keys for the test"),
+        ("HandLab.cs", "save_player.LoadInventory", 1, "notes where the saved items lie, changes nothing"),
+        ("HandLab.cs", "weaponhandlingscript.Update", 1, "notes the swing, changes nothing"),
         ("ScriptProfiler.cs", "new Harmony", 2, "bridge profiler: times the methods it is told to, removed when it stops"),
         ("UiSweep.cs", "new Harmony", 1, "a sweep over every button, only once `uisweep guard` asks"),
         ("UiSweep.cs", "Application.OpenURL", 1, "the sweep writes the address down instead of opening a browser"),

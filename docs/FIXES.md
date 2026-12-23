@@ -60,10 +60,13 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
 | [SaveListSideFiles](../src/TLDRevamp/Fixes/GameBugs/SaveListSideFiles.cs) | RevaMP's side files showed up as extra saves |
 | [SeatedLoad](../src/TLDRevamp/Fixes/GameBugs/SeatedLoad.cs) | A save made sitting in a car loaded at times with the player standing (issue #54) |
+| [TakenAsStored](../src/TLDRevamp/Fixes/GameBugs/TakenAsStored.cs) | Inventory items invisible and stuck in the hand after loading a save made in or beside a car (issue #58) |
+| [ExitGuard](../src/TLDRevamp/Fixes/GameBugs/ExitGuard.cs) | The game hung at times when quitting, its window on top of everything (issue #59): ended by Windows after 8 s |
 | [SharedPhysicMaterials](../src/TLDRevamp/Fixes/GameBugs/SharedPhysicMaterials.cs) | The game ran out of physics materials and crashed |
 | [SliceGuard](../src/TLDRevamp/Fixes/GameBugs/SliceGuard.cs) | A tank explosion stopped halfway when slicing a mesh threw |
 | [SlotOwnerSave](../src/TLDRevamp/Fixes/GameBugs/SlotOwnerSave.cs) | Parts on a slot outside its owner (Bus01's rear wheels) loaded hanging in the air |
 | [SpawnMenuGaps](../src/TLDRevamp/Fixes/GameBugs/SpawnMenuGaps.cs) | The dev menu made thousands of error buttons for empty item numbers |
+| [StartHouseKept](../src/TLDRevamp/Fixes/GameBugs/StartHouseKept.cs) | With a short draw distance the start house was removed and made again as a new world began |
 | [StreamRace](../src/TLDRevamp/Fixes/GameBugs/StreamRace.cs) | An item stored and placed in the same streaming pass lost its record |
 | [TerrainRestartKeep](../src/TLDRevamp/Fixes/GameBugs/TerrainRestartKeep.cs) | Changing the draw distance dropped the player through the ground |
 | [TrailerCreep](../src/TLDRevamp/Fixes/GameBugs/TrailerCreep.cs) | An unhitched trailer slowly rolled away |

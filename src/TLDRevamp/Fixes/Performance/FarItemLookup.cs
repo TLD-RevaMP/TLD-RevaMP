@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using HarmonyLib;
@@ -45,11 +46,18 @@ namespace TLDRevamp.Fixes
         /// The frame the last queued item was placed, and whether the streamer's latest pass queued anything new.
         internal static int LastPlacedFrame = -1;
         internal static bool LastPassQueued;
+        /// Ids whose object was still there, marked as removed, at that many passes running (a removed object is gone by the
+        /// frame's end, the passes are a second apart: two running means it isn't going). Such a one is selected at every
+        /// pass and never placed; it isn't something the load still waits for.
+        private static readonly Dictionary<uint, int> Dying = new Dictionary<uint, int>();
+        internal static long Stuck;
+        /// Told once for each such id (Plugin: the log line).
+        internal static Action<uint, tosaveitemscript> OnStuck;
+        private static int _queuedAtPass;
         /// Set by the plugin (LoadFreeze.Holding, SpreadContainers.Placed / AfterPlacing); unset (the unit tests), none.
         internal static System.Func<bool> LoadHolding;
         internal static System.Action<tosaveitemscript> OnPlaced;
         internal static System.Action OnDrained;
-        private static long _deferredAtPass;
         public static long Deferred, PlacedLater, SkippedLater, MaxQueue, SaveFlushes;
         public static double MaxTickMs;
 
@@ -84,7 +92,7 @@ namespace TLDRevamp.Fixes
             _active = _indexReady = _spreading = false;
             if (Patched == 0) return;
             _active = true;
-            _deferredAtPass = Deferred;
+            _queuedAtPass = 0;
             Sw.Restart();
             Calls++;
             var s = __instance;
@@ -92,7 +100,7 @@ namespace TLDRevamp.Fixes
             _spreading = CanSpread();
             if (_spreading)
             {
-                if (_owner != s || _save != save) { Pending.Clear(); PendingSet.Clear(); PendingSince = -1f; _owner = s; _save = save; }
+                if (_owner != s || _save != save) { Pending.Clear(); PendingSet.Clear(); Dying.Clear(); PendingSince = -1f; _owner = s; _save = save; }
                 if (Net.Mp.Server != null || Net.Mp.Client != null) MultiplayerPasses++;
             }
             else Flush();
@@ -109,7 +117,7 @@ namespace TLDRevamp.Fixes
             if (!_active) return;
             _active = _indexReady = false;
             LastSelected = __instance.addFromFar.Count;
-            LastPassQueued = _spreading && Deferred > _deferredAtPass;
+            LastPassQueued = _spreading && _queuedAtPass > 0;
             if (_spreading)
             {
                 // the game's placing loop handed every selected id to the queue in its order; past the budget the rest waits
@@ -141,7 +149,7 @@ namespace TLDRevamp.Fixes
         public static bool PlaceIndex(List<save_item> items, uint id, out int index)
         {
             if (!_spreading) return savedatascript.IndexOfID(items, id, out index);
-            if (PendingSet.Add(id)) { Pending.Enqueue(id); Deferred++; if (PendingSince < 0) PendingSince = Time.realtimeSinceStartup; }
+            if (PendingSet.Add(id)) { Pending.Enqueue(id); Deferred++; if (!Dying.TryGetValue(id, out int n) || n < 2) _queuedAtPass++; if (PendingSince < 0) PendingSince = Time.realtimeSinceStartup; }
             index = -1;
             return false;
         }
@@ -205,6 +213,13 @@ namespace TLDRevamp.Fixes
             Drained();
         }
 
+        private static void StillDying(uint id, tosaveitemscript live)
+        {
+            Dying.TryGetValue(id, out int n); Dying[id] = ++n;
+            if (n != 2) return;
+            Stuck++; OnStuck?.Invoke(id, live);
+        }
+
         private static void Next(itemPlaceRemoveScript s)
         {
             uint cid = Pending.Dequeue();
@@ -212,7 +227,8 @@ namespace TLDRevamp.Fixes
             try
             {
                 var save = savedatascript.s;
-                if (save.items.TryGetValue(cid, out var live) && live != null && live.preDestroyed) { DyingSkipped++; return; }
+                if (save.items.TryGetValue(cid, out var live) && live != null && live.preDestroyed) { DyingSkipped++; StillDying(cid, live); return; }
+                Dying.Remove(cid);
                 if (savedatascript.IndexOfID(save.data.itemData.items, cid, out int k))
                 {
                     var centers = menuhandler.s.currentMainMap.genArounds;

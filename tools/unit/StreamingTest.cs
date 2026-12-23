@@ -87,6 +87,17 @@ static class StreamingTest
         savedatascript.s.items.Remove(2); Time.frameCount++; Select(s); FarItemLookup.Flush();
         Check(s.Placed.Contains(2), "dying item can be selected again after destruction");
 
+        // an object marked as removed that never goes: selected at every pass, never placed. The load doesn't wait for it past the second
+        NewWorld(1); s = itemPlaceRemoveScript.s; FarItemLookup.BudgetMs = 1000; int told = 0; FarItemLookup.OnStuck = (id, it) => { told++; Check(id == 1, "the stuck one is named"); };
+        savedatascript.s.items[1] = new tosaveitemscript { preDestroyed = true };
+        Select(s); Check(FarItemLookup.LastPassQueued, "a dying item is waited for at first: its object is gone a pass later as a rule");
+        Time.frameCount++; Select(s); Time.frameCount++; Select(s);
+        Check(!FarItemLookup.LastPassQueued && told == 1, "one that stays is no longer waited for, and is told once");
+        Check(savedatascript.IndexOfID(savedatascript.s.data.itemData.items, 1, out _), "its record stays");
+        savedatascript.s.items.Remove(1); Time.frameCount++; Select(s);
+        Check(s.Placed.Contains(1), "it is placed once its object is gone after all");
+        FarItemLookup.OnStuck = null;
+
         NewWorld(); s = itemPlaceRemoveScript.s; Select(s);
         savedatascript.s.items[2] = new tosaveitemscript();
         Time.frameCount++; FarItemLookup.Tick();
