@@ -1,33 +1,33 @@
 {
  "format": 1,
- "seq": 4,
- "issued": "2026-12-23T04:26:20+01:00",
+ "seq": 5,
+ "issued": "2026-12-23T19:17:43+01:00",
  "release": {
-  "version": "0.70.3",
+  "version": "0.70.4",
   "protocol": 66,
   "savesChanged": false,
-  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.3/TLD-RevaMP-0.70.3.zip",
-  "size": 2149434,
-  "sha256": "3090b223e74ccc0de7d9c40fb757ab96091fc0abd0798c5da46670db38e164c8",
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.4/TLD-RevaMP-0.70.4.zip",
+  "size": 2151230,
+  "sha256": "b20229c2b708c3e262b967432df8e9d33c987881cdcf04336469de9099c471ee",
   "files": [
    {
     "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
-    "sha256": "a78ed29b65a94f6e421b72e36345ed2d29094c0132654312f3892c4294aeabd7"
+    "sha256": "0246880daba84eb6e8ff9e8753e2a52b7b7ed7f062ded697e454a1f1e00b4394"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
-    "sha256": "92122e009f4a64b314405fca6bb929dc514bc690128bb5c986be6ac09a246555"
+    "sha256": "2364952e803ff07e3e2d2f78954d385c1c5d010d89c81cf56ccadd486fc0c9ed"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
-    "sha256": "9c66b4cf9a6205ad72b8a3a3a94b8418d9fd09d1b43e6ddebb469b2b81e369e8"
+    "sha256": "22b087f28abe05be0fd0a956c6f141575796ff183c598310057b37ff082f572a"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
-    "sha256": "80be85fcabee40728f89e500ac27c7e70087389b567b6f377a696d62dfb379d1"
+    "sha256": "7179c9e3865c67f496c242b0fb13f593b2a0c8d85460ab03a2fde00757e7e23a"
    }
   ],
-  "notes": "Landscapes from mods: the new Biomes mod adds forests, rivers, canyons and mountains to new games. The siphon hose no longer empties a tank by itself. Everyone in a session needs 0.70.3."
+  "notes": "Fixes two bugs: items from the inventory could be invisible and stuck in your hand after loading a save made in a car, and the game could freeze when you quit. Everyone in a session needs 0.70.4."
  },
  "withdrawn": []
 }
