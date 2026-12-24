@@ -216,6 +216,26 @@ between those two dots of the road generator be laid now without a long stall on
   (`typeof(TerrainSource).GetField("LinkReady")`) to load on older versions too.
 - `TLDRevamp.Fixes.PureRoads.WaitForLinks` false turns the waiting off (tests).
 
+## Add-on landscapes: TerrainSource.LinkCourse (API 11)
+
+A landscape that lays its roads itself can give `LinkCourse(ax, az, bx, bz)`: the course of the road between two of the
+road generator's dots, as x, z pairs every ~10 m from the first dot to the second, or null where the road follows the
+game's own course. The road atlas (`RoadAtlas`) then gives maps and road signs the road that is really there.
+
+- It is called on a background thread, one link at a time, for links far from the player too.
+- The answer must depend on the world's seed and settings alone: every player's machine works it out for itself.
+- Set it by reflection (`typeof(TerrainSource).GetField("LinkCourse")`) to load on older versions too.
+
+## Add-on landscapes: TerrainSource.WorldOptions (API 11)
+
+A landscape whose land depends on choices made for a new world (Biomes' river and road styles) must give joiners those
+choices: `WorldOptions()` returns them as one string (at most 512 characters, any format), for the world that runs. A
+joiner reads it as `TerrainApi.HostOptions` where it reads `TerrainApi.HostSource`: before the host's world loads there.
+
+- `MpApi.RegisterSetting` is too late for this: settings come once the host's world stands, and its land is made by then.
+- The string comes from another machine: take known values only.
+- Null in `HostOptions`: a host whose landscape says nothing, or an older TLD Revamp.
+
 ## 1. Why this is needed
 
 TLD Revamp shares the game's own things: cars, items, parts, building contents, doors and switches, the radio,

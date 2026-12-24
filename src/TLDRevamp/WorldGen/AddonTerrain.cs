@@ -33,6 +33,18 @@ namespace TLDRevamp.WorldGen
             catch (Exception e) { Plugin.Log.LogWarning("terrain: LinkReady threw: " + e.Message); return true; }
         }
 
+        /// The add-on landscape lays (some of) its roads itself.
+        internal static bool HasCourses => _source != null && _source.LinkCourse != null;
+
+        /// Its course for the road from dot a to dot b (TerrainSource.LinkCourse), null: the game's own. Worker threads.
+        internal static double[] LinkCourse(double ax, double az, double bx, double bz)
+        {
+            var src = _source;
+            if (src == null || src.LinkCourse == null) return null;
+            var p = src.LinkCourse(ax, az, bx, bz);
+            return p != null && p.Length >= 4 && p.Length % 2 == 0 ? p : null;
+        }
+
         /// From the map's FStart prefix (main thread, before any generator starts): the source for this world, or null.
         public static void Set(mapSettingScript ms, TerrainSource source)
         {
