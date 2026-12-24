@@ -750,8 +750,8 @@
           "revamp": "0.70.5",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.2.0/Biomes-0.2.0.zip",
           "file": "BepInEx/plugins/Biomes/Biomes.dll",
-          "sha256": "b81f2a301f9781706c7bd5ee81cf7d83813c440fbca5515246f95a22676bac06",
-          "size": 20688966
+          "sha256": "eb0e47a34d857f19603c421d58d799e4eb34cc75cae32584db7e42ca4c31d95d",
+          "size": 20688926
         },
         {
           "version": "0.1.0",
@@ -774,8 +774,8 @@
         },
         {
           "url": "tldrevamp.biomes/2.jpg",
-          "sha256": "75a0467d0d00077ca094a6b1b7c568ee64f9d8ed6f5155309e5c517fed458155",
-          "size": 207241,
+          "sha256": "cfcf31a1d89156f44910dd32b19bb83ea3d59d307c04d85702fe26270baefaf3",
+          "size": 200546,
           "caption": "A river through the forest"
         },
         {
