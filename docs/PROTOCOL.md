@@ -19,11 +19,11 @@ change, before this rule.
 
 ## 67
 
+Released in v0.70.5.
+
 - Welcome ends with the options the host's add-on landscape was made with, after its id: str, null for none
   (`TerrainSource.WorldOptions`). A joiner takes them before the host's world loads here (`TerrainApi.HostOptions`), so
   its land is made from the host's choices and not from its own settings
-
-Released in v0.70.5.
 
 ## 66
 
