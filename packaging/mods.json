@@ -746,6 +746,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Biomes",
       "versions": [
         {
+          "version": "0.2.1",
+          "revamp": "0.70.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.2.1/Biomes-0.2.1.zip",
+          "file": "BepInEx/plugins/Biomes/Biomes.dll",
+          "sha256": "4f7d0a2d476622c7538acb1ce9a1f22909830acf662c73ac23d396712de45754",
+          "size": 20697040
+        },
+        {
           "version": "0.2.0",
           "revamp": "0.70.5",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.2.0/Biomes-0.2.0.zip",
