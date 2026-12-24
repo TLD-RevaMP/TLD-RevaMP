@@ -23,6 +23,8 @@ change, before this rule.
   (`TerrainSource.WorldOptions`). A joiner takes them before the host's world loads here (`TerrainApi.HostOptions`), so
   its land is made from the host's choices and not from its own settings
 
+Released in v0.70.5.
+
 ## 66
 
 Released in v0.70.3. Released in v0.70.4 too, unchanged.
