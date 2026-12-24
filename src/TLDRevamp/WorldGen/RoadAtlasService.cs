@@ -25,8 +25,8 @@ namespace TLDRevamp.WorldGen
     /// 2026-12-20): ~96 % of the buildings the game placed have an atlas place of the same building within 60 m; the
     /// rest: two on another nearby road, two the game hadn't placed (yet).
     ///
-    /// Not done: a terrain that replaces the game's road builder (Biomes' RoadRoute: hairpins on its main road) gets the
-    /// game's course here, not its own; old 2023 terrain and image maps have no atlas (Available false).
+    /// An add-on landscape that lays its roads itself gives their courses (TerrainSource.LinkCourse; planning one can take
+    /// tens of ms, so those chunks are laid one after another on a thread of their own, below normal priority); old 2023 terrain and image maps have no atlas (Available false).
     ///
     /// Runtime switches (bridge `set`): TLDRevamp.WorldGen.RoadAtlasService.BudgetMs / .MaxChunks / .MaxPending.
     /// Diagnostics: bridge `call TLDRevamp.WorldGen.RoadAtlasService.Stats`, `.Check` (the atlas against the live
@@ -263,7 +263,40 @@ namespace TLDRevamp.WorldGen
             Topologies++; TopologyMs += ms; if (ms > MaxTopologyMs) MaxTopologyMs = ms;
             if (ms > 1.0) StepsOver1++; if (ms > 4.0) StepsOver4++;
             int world = _world; var noise = _noise;
-            ThreadPool.QueueUserWorkItem(_ => Lay(chunk, links, noise, world));
+            if (AddonTerrain.HasCourses) LayInTurn(() => Lay(chunk, links, noise, world));
+            else ThreadPool.QueueUserWorkItem(_ => Lay(chunk, links, noise, world));
+        }
+
+        private static readonly Queue<Action> Turn = new Queue<Action>();
+        private static bool _turning;
+
+        /// One chunk after another on one low-priority thread, which ends when there is nothing left.
+        private static void LayInTurn(Action lay)
+        {
+            lock (Turn) { Turn.Enqueue(lay); if (_turning) return; _turning = true; }
+            new Thread(() =>
+            {
+                while (true)
+                {
+                    Action next;
+                    lock (Turn) { if (Turn.Count == 0) { _turning = false; return; } next = Turn.Dequeue(); }
+                    next();
+                }
+            }) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "TLDRevamp road courses" }.Start();
+        }
+
+        /// Courses an add-on landscape gave.
+        public static long OwnCourses;
+
+        /// The link's course: the add-on landscape's where it lays the road itself, else the game's.
+        private static double[] Course(Link l, RoadAtlasPath.Noise noise, out double len)
+        {
+            var own = AddonTerrain.LinkCourse(l.Ax, l.Az, l.Bx, l.Bz);
+            if (own == null) return RoadAtlasPath.Follow(l.Ax, l.Az, l.Bx, l.Bz, noise, NoiseS3D.Noise, out len);
+            len = 0;
+            for (int k = 2; k + 1 < own.Length; k += 2) { double dx = own[k] - own[k - 2], dz = own[k + 1] - own[k - 1]; len += Math.Sqrt(dx * dx + dz * dz); }
+            Interlocked.Increment(ref OwnCourses);
+            return own;
         }
 
         /// Worker thread: every link's course, then the chunk is ready.
@@ -277,7 +310,8 @@ namespace TLDRevamp.WorldGen
                 for (int n = 0; n < links.Count; n++)
                 {
                     var l = links[n];
-                    var path = RoadAtlasPath.Follow(l.Ax, l.Az, l.Bx, l.Bz, noise, NoiseS3D.Noise, out double len);
+                    if (world != _world) { lock (Lock) Working.Remove(k); return; }   // (the world changed: no planning for nothing)
+                    var path = Course(l, noise, out double len);
                     arr[n] = new RoadLink { From = l.From, To = l.To, Kind = l.Kind, Length = len, Path = path, Coarse = RoadAtlasPath.Thin(path, 15.0) };
                 }
                 chunk.Links = arr;

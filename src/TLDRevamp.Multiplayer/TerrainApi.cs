@@ -49,6 +49,18 @@ namespace TLDRevamp.Multiplayer
         /// road is made at once, as before.
         public Func<double, double, double, double, bool> LinkReady;
 
+        /// Optional (API 11): the course of the road between two of the road generator's dots (global x/z of the link's
+        /// first and second dot) where this landscape lays it itself: x, z pairs every ~10 m from the first dot to the
+        /// second, or null where the road follows the game's own course. The road atlas (RoadAtlas) gives it to maps
+        /// and signs. Called on a background thread, one link at a time; the answer must depend on the world's seed and
+        /// settings alone.
+        public Func<double, double, double, double, double[]> LinkCourse;
+
+        /// Optional (API 11): the choices the running world was made with that change its land (at most 512 characters, the
+        /// add-on's own format). A joiner gets them with the landscape's id, before the host's world loads there
+        /// (TerrainApi.HostOptions), and must make the land from them instead of its own settings.
+        public Func<string> WorldOptions;
+
         /// Optional (API 10): the add-on's BepInEx plugin GUID. While its landscape is picked on the new-game screen, a
         /// gear beside the Terrain row opens that plugin's settings, so choices for a new world can be made there.
         public string SettingsPlugin;
@@ -89,8 +101,28 @@ namespace TLDRevamp.Multiplayer
         /// own terrain or a TLD Revamp mode; null = not joining anyone, or a host that sends none (an older TLD Revamp).
         public static string HostSource { get; private set; }
 
-        internal static void TakeHost(string id) => HostSource = id;
-        internal static void ClearHost() => HostSource = null;
+        /// With HostSource (API 11): what the host's landscape says its world was made with (TerrainSource.WorldOptions).
+        /// Null: it says nothing, or an older TLD Revamp. It comes from another machine: read it with care.
+        public static string HostOptions { get; private set; }
+
+        internal const int MaxOptions = 512;
+
+        /// The host's side: the options of the landscape in use, null for none.
+        internal static string CurrentOptions()
+        {
+            var get = Current?.WorldOptions;
+            if (get == null) return null;
+            string o = get();
+            if (o != null && o.Length > MaxOptions) throw new ArgumentException("a landscape's world options are longer than " + MaxOptions + " characters");
+            return o;
+        }
+
+        internal static void TakeHost(string id, string options = null)
+        {
+            HostSource = id;
+            HostOptions = options != null && options.Length <= MaxOptions ? options : null;
+        }
+        internal static void ClearHost() { HostSource = null; HostOptions = null; }
 
         /// TLD Revamp's dropdown: which source (if any) is picked for the next new game.
         public static void Choose(TerrainSource source)

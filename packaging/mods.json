@@ -682,9 +682,17 @@
       "id": "tldrevamp.roadsigns",
       "name": "Road Signs",
       "author": "Normal99",
-      "description": "Big green signs on the main road before every intersection: where each side road goes, how far, and the best shortcut. Signs on the side roads show what lies along them and the way back to Route 1.",
+      "description": "Big green signs on the main road before every intersection: where each side road goes, how far, and the best shortcut. Signs on the side roads show what lies along them and the way back to Route 1. Tight corners are announced too.",
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/RoadSigns",
       "versions": [
+        {
+          "version": "0.3.0",
+          "revamp": "0.70.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/roadsigns-v0.3.0/RoadSigns-0.3.0.zip",
+          "file": "BepInEx/plugins/RoadSigns/RoadSigns.dll",
+          "sha256": "564c0fded49233555265297e319c0aeea8247c489efdc6d4e86ad6da73257af8",
+          "size": 61078
+        },
         {
           "version": "0.2.0",
           "revamp": "0.70.0",
@@ -738,6 +746,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/Biomes",
       "versions": [
         {
+          "version": "0.2.0",
+          "revamp": "0.70.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.2.0/Biomes-0.2.0.zip",
+          "file": "BepInEx/plugins/Biomes/Biomes.dll",
+          "sha256": "ad18d8ecafe08e8e30854f4351426e1633d2760c802bbb3a94dd8beddff244db",
+          "size": 20695115
+        },
+        {
           "version": "0.1.0",
           "revamp": "0.70.3",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.1.0/Biomes-0.1.0.zip",
@@ -758,9 +774,9 @@
         },
         {
           "url": "tldrevamp.biomes/2.jpg",
-          "sha256": "c12e4494ac52192dc77b15f8334f3f333a870e1160966505ffae535f3adf25e3",
-          "size": 164876,
-          "caption": "A river under the main road"
+          "sha256": "f68c563217635caf47d7a64ea393eeaa298a651316ba7cf12d3d5bf81ffc5157",
+          "size": 209840,
+          "caption": "A river through the forest"
         },
         {
           "url": "tldrevamp.biomes/3.jpg",

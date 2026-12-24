@@ -634,6 +634,11 @@ namespace TLDRevamp.Net
             // and after it the add-on landscape of the host's world, "" for none (protocol 66): the joiner needs it
             // before its world generates (TerrainApi.HostSource)
             _w.Str(TLDRevamp.Multiplayer.TerrainApi.Current?.Id ?? "");
+            // and what that landscape's world was made with (protocol 67): the joiner makes the same land from it
+            string options = null;
+            try { options = TLDRevamp.Multiplayer.TerrainApi.CurrentOptions(); }
+            catch (Exception e) { Plugin.Log.LogError("the landscape's world options couldn't be read, a joiner's land may differ: " + e.Message); }
+            _w.Str(options);
             T.Send(c, _w, SteamTransport.SendReliable);
         }
 
@@ -1312,6 +1317,7 @@ namespace TLDRevamp.Net
             // the host's terrain mode (protocol 51): an old host sends none, then the joiner keeps the game's own terrain
             bool hasTerrain = TerrainModeSync.Read(r, out var hostTerrain);
             string hostSource = hasTerrain && r.Remaining > 0 ? r.Str() : null;   // protocol 65: the host's add-on landscape
+            string hostOptions = hostSource != null && r.Remaining > 0 ? r.Str() : null;   // protocol 67: what its world was made with
             if (r.Bad || r.Remaining != 0) { RefuseHere(JoinErrors.Make(JoinErrors.HostData, new Dictionary<string, string> { ["details"] = r.Bad ? "The host's Welcome message ends early." : "The host's Welcome message has " + r.Remaining + " unread bytes." })); return; }
             // The 2023 world is made on every machine by the 2023 build's own code: without its files here the
             // joiner would build a different world, so the join ends with how to get them
@@ -1328,7 +1334,7 @@ namespace TLDRevamp.Net
             SessionSettingsSnapshot.BindToHost(hostSettings.SessionToken);
             DeveloperAccess.ApplyClientSnapshot(hostSettings, true);
             if (hasTerrain) WorldGen.TerrainHooks.TakeHost(hostTerrain);
-            TLDRevamp.Multiplayer.TerrainApi.TakeHost(hostSource);
+            TLDRevamp.Multiplayer.TerrainApi.TakeHost(hostSource, hostOptions);
             if (Player == null) WorldCheck.SessionBegins(host: false);   // before the host's world loads here
             if (Player == null)
             {
