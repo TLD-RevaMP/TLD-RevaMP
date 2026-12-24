@@ -1,33 +1,33 @@
 {
  "format": 1,
- "seq": 5,
- "issued": "2026-12-23T19:17:43+01:00",
+ "seq": 6,
+ "issued": "2026-12-24T04:36:26+01:00",
  "release": {
-  "version": "0.70.4",
-  "protocol": 66,
+  "version": "0.70.5",
+  "protocol": 67,
   "savesChanged": false,
-  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.4/TLD-RevaMP-0.70.4.zip",
-  "size": 2151230,
-  "sha256": "b20229c2b708c3e262b967432df8e9d33c987881cdcf04336469de9099c471ee",
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.5/TLD-RevaMP-0.70.5.zip",
+  "size": 2151559,
+  "sha256": "9175d4e8bdc76b03f769b3cc60bdbfe1803387a9112bc77d21f53c112bdc5ebb",
   "files": [
    {
     "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
-    "sha256": "0246880daba84eb6e8ff9e8753e2a52b7b7ed7f062ded697e454a1f1e00b4394"
+    "sha256": "3d9f5a8cbb7aa681dea83886bebc49023dd95891cdfcf6aba13c5a37b0405b79"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
-    "sha256": "2364952e803ff07e3e2d2f78954d385c1c5d010d89c81cf56ccadd486fc0c9ed"
+    "sha256": "5f1eea065beaf6a96fa17187641c7bada3ea9d5c605f1a8189f28dddbee2ddb7"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
-    "sha256": "22b087f28abe05be0fd0a956c6f141575796ff183c598310057b37ff082f572a"
+    "sha256": "69ddf84e5ecd8b543bc1e3db9d6ca2108abadc43353c0da4be0535fd793467e2"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
-    "sha256": "7179c9e3865c67f496c242b0fb13f593b2a0c8d85460ab03a2fde00757e7e23a"
+    "sha256": "c9ccb5f46489e821a0b56692933747e4e609184fe26a5495eabffb9066563dbb"
    }
   ],
-  "notes": "Fixes two bugs: items from the inventory could be invisible and stuck in your hand after loading a save made in a car, and the game could freeze when you quit. Everyone in a session needs 0.70.4."
+  "notes": "Worlds with a landscape from a mod work better in multiplayer: when you join, your game gets the settings the host's world was made with, so you both get the same land. Everyone in a session needs 0.70.5."
  },
  "withdrawn": []
 }
