@@ -750,8 +750,8 @@
           "revamp": "0.70.5",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/biomes-v0.2.0/Biomes-0.2.0.zip",
           "file": "BepInEx/plugins/Biomes/Biomes.dll",
-          "sha256": "1cc4f641a1d3216cc53edf7bd8027b2710932c0ff18813dabbca0a4b3f123350",
-          "size": 20694509
+          "sha256": "ad18d8ecafe08e8e30854f4351426e1633d2760c802bbb3a94dd8beddff244db",
+          "size": 20695115
         },
         {
           "version": "0.1.0",
