@@ -799,6 +799,52 @@
           "caption": "Winter forest"
         }
       ]
+    },
+    {
+      "id": "tldrevamp.carupgrades",
+      "name": "Car Upgrades",
+      "author": "Normal99",
+      "description": "Performance parts to find in the world and fit to your car: engine blocks, race carburettors, turbochargers and a supercharger, radiators, coilovers, tyres, differentials and brakes. Each intake is made for its own engine. Saved with your world and shared in multiplayer.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarUpgrades",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/carupgrades-v0.1.0/CarUpgrades-0.1.0.zip",
+          "file": "BepInEx/plugins/CarUpgrades/CarUpgrades.dll",
+          "sha256": "c46370d0c2af0c49e58b7e51f8189c6ae6802572697d4a3caeee95f6990a5c5f",
+          "size": 114388
+        }
+      ],
+      "icon": "tldrevamp.carupgrades/icon.png",
+      "iconSha256": "0690b66197508a13e4f1a944e3f0c76b1642c020fda61a4b38436717c1705c50",
+      "iconSize": 88820,
+      "screenshots": [
+        {
+          "url": "tldrevamp.carupgrades/1.jpg",
+          "sha256": "e89dbd29044e0f2657a3ccf8853b166dd8d3bca49b1bb45a5f3db3bc4b9607ff",
+          "size": 152593,
+          "caption": "A turbocharger, plumbed into the engine"
+        },
+        {
+          "url": "tldrevamp.carupgrades/2.jpg",
+          "sha256": "9d04017de7328dda9ef00e7e6297c9e6743c4c61c235b89ef048f311e8399df8",
+          "size": 175637,
+          "caption": "The supercharger for the V8"
+        },
+        {
+          "url": "tldrevamp.carupgrades/3.jpg",
+          "sha256": "29ae1f18f8a1fcccdfe58331ccdbf8d61b764cdb533f6a10a926113b56bf5f19",
+          "size": 152288,
+          "caption": "Race carburettors, made for each engine"
+        },
+        {
+          "url": "tldrevamp.carupgrades/4.jpg",
+          "sha256": "bf5be4634cf1385a9405f21e438ad821131661c158201a28bfc6870db8393608",
+          "size": 190429,
+          "caption": "Coilover and race brakes, seen with the wheel off"
+        }
+      ]
     }
   ]
 }
