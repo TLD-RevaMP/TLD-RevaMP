@@ -102,6 +102,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.GrassCameraThrottle.EveryN", Kind.Config, "Other values tune every n for GrassCameraThrottle."),
             ("TLDRevamp.Fixes.GrassCameraThrottle.FarClip", Kind.OptIn, "Other values tune far clip for GrassCameraThrottle."),
             ("TLDRevamp.Fixes.HandLayersAfterVr.Enabled", Kind.Test, "false: hand layers are not restored by this fix after leaving VR."),
+            ("TLDRevamp.Fixes.HandsCameraIdle.Enabled", Kind.Test, "false: the camera that draws only the VR hands renders an empty full-screen picture outside VR, as the game does."),
             ("TLDRevamp.Fixes.HeldCapCollision.Enabled", Kind.Test, "false: a carried item's caps keep their collision with its collision toggled off (before 2026-11-29)."),
             ("TLDRevamp.Fixes.IdleCarParticles.Enabled", Kind.Config, "false: parked car smoke/steam/wheel particles continue their idle simulation."),
             ("TLDRevamp.Fixes.IdleCarParticles.MinRate", Kind.OptIn, "Other values tune min rate for IdleCarParticles."),

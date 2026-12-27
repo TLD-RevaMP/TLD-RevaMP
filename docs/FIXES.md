@@ -92,6 +92,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [FastNoise](../src/TLDRevamp/Fixes/Performance/FastNoise.cs) | The game's simplex noise, same results, faster |
 | [FastRandom](../src/TLDRevamp/Fixes/Performance/FastRandom.cs) | A seeded random's first number without allocating |
 | [GrassCameraThrottle](../src/TLDRevamp/Fixes/Performance/GrassCameraThrottle.cs) | The grass displacement camera renders less often |
+| [HandsCameraIdle](../src/TLDRevamp/Fixes/Performance/HandsCameraIdle.cs) | The full-screen camera that draws only the VR hands off outside VR and stereo 3D |
 | [HelpTextCache](../src/TLDRevamp/Fixes/Performance/HelpTextCache.cs) | Car help texts built once, not every frame |
 | [IdleCarParticles](../src/TLDRevamp/Fixes/Performance/IdleCarParticles.cs) | Idle cars' smoke, steam and dust paused |
 | [IdlePourPause](../src/TLDRevamp/Fixes/Performance/IdlePourPause.cs) | Containers' idle pour particles paused |
