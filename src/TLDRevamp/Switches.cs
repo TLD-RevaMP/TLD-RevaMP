@@ -98,6 +98,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.FastNoise.Enabled", Kind.Test, "true: opts into FastNoise behavior."),
             ("TLDRevamp.Fixes.FpsLimitRange.Max", Kind.OptIn, "Other values tune max for FpsLimitRange."),
             ("TLDRevamp.Fixes.FpsLimitRange.Min", Kind.OptIn, "Other values tune min for FpsLimitRange."),
+            ("TLDRevamp.Fixes.FrameRateForces.Enabled", Kind.Test, "false: a bike's balance, walking it by the handlebars and the sled's drive grow with the frame rate, as in the game."),
             ("TLDRevamp.Fixes.GrassCameraThrottle.Enabled", Kind.Config, "false: the grass-bending camera renders every frame."),
             ("TLDRevamp.Fixes.GrassCameraThrottle.EveryN", Kind.Config, "Other values tune every n for GrassCameraThrottle."),
             ("TLDRevamp.Fixes.GrassCameraThrottle.FarClip", Kind.OptIn, "Other values tune far clip for GrassCameraThrottle."),
