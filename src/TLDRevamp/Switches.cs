@@ -156,6 +156,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.PlaceWithParts.ReuseIndex", Kind.Test, "true: enables reuse index in PlaceWithParts."),
             ("TLDRevamp.Fixes.PlaceWithParts.StrayM", Kind.OptIn, "Other values tune PlaceWithParts.StrayM (a part's record this far from its car's counts as a stray (logged))."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.AlignEveryS", Kind.OptIn, "Other values tune align every s for PoiRoadsSettled."),
+            ("TLDRevamp.Fixes.PictureLeaks.Enabled", Kind.Test, "false: pause, save menu and mirror pictures stay in memory until the game is closed, as in the game."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.BoundForS", Kind.OptIn, "Other values tune bound for s for PoiRoadsSettled."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.NeedMarginM", Kind.OptIn, "Other values tune need margin m for PoiRoadsSettled."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.PlaceSlackM", Kind.OptIn, "Other values tune place slack m for PoiRoadsSettled."),
