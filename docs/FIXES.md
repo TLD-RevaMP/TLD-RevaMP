@@ -109,6 +109,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [ParkedCarSleep](../src/TLDRevamp/Fixes/Performance/ParkedCarSleep.cs) | Parked cars can sleep again |
 | [PartConditionIdle](../src/TLDRevamp/Fixes/Performance/PartConditionIdle.cs) | Idle part-condition scripts don't run |
 | [PoiBacklog](../src/TLDRevamp/Fixes/Performance/PoiBacklog.cs) | Counts buildings waiting at low draw distances |
+| [PlainGround](../src/TLDRevamp/Fixes/Performance/PlainGround.cs) | Ground that is only sand no longer reads the grass, dirt and snow textures |
 | [RebaseParticles](../src/TLDRevamp/Fixes/Performance/RebaseParticles.cs) | The origin shift without particle systems doing kilometres of work |
 | [RestingWheelProbe](../src/TLDRevamp/Fixes/Performance/RestingWheelProbe.cs) | Wheel ground probes skipped for resting cars |
 | [RoadConnectMemo](../src/TLDRevamp/Fixes/Performance/RoadConnectMemo.cs) | Chunk road links kept instead of reconnected every frame |

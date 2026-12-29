@@ -155,6 +155,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.PartConditionIdle.Enabled", Kind.Config, "false: idle parts continue their per-frame rust/paint checks."),
             ("TLDRevamp.Fixes.PlaceWithParts.ReuseIndex", Kind.Test, "true: enables reuse index in PlaceWithParts."),
             ("TLDRevamp.Fixes.PlaceWithParts.StrayM", Kind.OptIn, "Other values tune PlaceWithParts.StrayM (a part's record this far from its car's counts as a stray (logged))."),
+            ("TLDRevamp.Fixes.PlainGround.Enabled", Kind.Test, "false: every ground tile reads all four ground textures at every pixel, as in the game (for tiles made from then on)."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.AlignEveryS", Kind.OptIn, "Other values tune align every s for PoiRoadsSettled."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.BoundForS", Kind.OptIn, "Other values tune bound for s for PoiRoadsSettled."),
             ("TLDRevamp.Fixes.PoiRoadsSettled.NeedMarginM", Kind.OptIn, "Other values tune need margin m for PoiRoadsSettled."),
