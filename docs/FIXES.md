@@ -26,6 +26,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | File | What it fixes |
 | --- | --- |
 | [BlankPlates](../src/TLDRevamp/Fixes/GameBugs/BlankPlates.cs) | Licence plates saved before they rolled a number loaded with no text for good |
+| [AxisRelease](../src/TLDRevamp/Fixes/GameBugs/AxisRelease.cs) | Letting go of a controller trigger or stick was read as pressing it (crouch stayed on) |
 | [CarDepenetration](../src/TLDRevamp/Fixes/GameBugs/CarDepenetration.cs) | Something lying inside a car (a fallen-off gauge, a corpse) threw the car out of it, up to 270 m |
 | [BallHitch](../src/TLDRevamp/Fixes/GameBugs/BallHitch.cs) | A hitched trailer stretched off its car and let go under load (the game hangs it on a 10 kg drawbar) |
 | [BallHitchRiders](../src/TLDRevamp/Fixes/GameBugs/BallHitchRiders.cs) | Its list of carried bodies (a loaded car and its parts) moved with the trailer on snap-back |
@@ -49,6 +50,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [SpreadContainers](../src/TLDRevamp/Fixes/GameBugs/SpreadContainers.cs) | Items in a basket or glovebox moved out of place at load (placed after the container stopped looking) |
 | [MainDisplayMove](../src/TLDRevamp/Fixes/GameBugs/MainDisplayMove.cs) | Choosing another Main display left the game's screen black and the menus unclickable on the new one |
 | [MissingTrailerSlot](../src/TLDRevamp/Fixes/GameBugs/MissingTrailerSlot.cs) | A trailer saved on a removed mod's hitch was welded to the car |
+| [PedalPreview](../src/TLDRevamp/Fixes/GameBugs/PedalPreview.cs) | The steering wheel settings measured brake, clutch and handbrake by the gas pedal's maximum |
 | [TerrainGrassOff](../src/TLDRevamp/Fixes/GameBugs/TerrainGrassOff.cs) | The Grass setting off left the grass on grassland terrain (only the first of a tile's two materials was swapped) |
 | [OdometerSave](../src/TLDRevamp/Fixes/GameBugs/OdometerSave.cs) | A car's odometer and trip meter were saved empty and read 0 after every load |
 | [PendingBuildings](../src/TLDRevamp/Fixes/GameBugs/PendingBuildings.cs) | Is a building still to come here (for UnfreezeOnGround) |
@@ -57,6 +59,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [RabbitHitboxes](../src/TLDRevamp/Fixes/GameBugs/RabbitHitboxes.cs) | A car that hits a running rabbit from behind stops dead on its hitboxes, and the rabbit lives |
 | [Rabbits](../src/TLDRevamp/Fixes/GameBugs/Rabbits.cs) | The beta has rabbits and their spawner, but nothing starts it |
 | [Sandstorms](../src/TLDRevamp/Fixes/GameBugs/Sandstorms.cs) | The beta has sandstorms, but no spawner in the world |
+| [ResolutionKept](../src/TLDRevamp/Fixes/GameBugs/ResolutionKept.cs) | With an unusual window size, changing any setting saved the smallest resolution |
 | [RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs) | What lay still when saved (a barrel on a slope) rolled off at every load: it comes back asleep |
 | [SaveBlankName](../src/TLDRevamp/Fixes/GameBugs/SaveBlankName.cs) | Saving after deleting a save wrote a save with no name |
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
