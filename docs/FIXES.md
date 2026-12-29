@@ -33,6 +33,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [CrashJolt](../src/TLDRevamp/Fixes/GameBugs/CrashJolt.cs) | A body pushed out of a car (a corpse loaded into it) counted as a crash: parts off, the driver dead with no impact |
 | [CrashJoltRules](../src/TLDRevamp/Fixes/GameBugs/CrashJoltRules.cs) | Its rule, without Unity, for the unit test |
 | [DetachUnattached](../src/TLDRevamp/Fixes/GameBugs/DetachUnattached.cs) | Taking off a rigid mount that was never put on threw (finished food, mount mods) |
+| [EmptyAmmoSave](../src/TLDRevamp/Fixes/GameBugs/EmptyAmmoSave.cs) | An emptied cigarette pack came back full after a load |
 | [EmptyTankLoad](../src/TLDRevamp/Fixes/GameBugs/EmptyTankLoad.cs) | An emptied container came back full after streaming in or reloading |
 | [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up |
 | [FluidTypeGuard](../src/TLDRevamp/Fixes/GameBugs/FluidTypeGuard.cs) | A tank with an unknown fluid type threw every frame |
@@ -42,6 +43,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [FrozenFlyers](../src/TLDRevamp/Fixes/GameBugs/FrozenFlyers.cs) | Frozen bats did the same |
 | [HandLayersAfterVr](../src/TLDRevamp/Fixes/GameBugs/HandLayersAfterVr.cs) | The VR switch put a held item's switch collider back on a layer the car body hits |
 | [HeldCapCollision](../src/TLDRevamp/Fixes/GameBugs/HeldCapCollision.cs) | A carried item's fuel or oil cap kept its collision with collision toggled off |
+| [HitchedTrailerStart](../src/TLDRevamp/Fixes/GameBugs/HitchedTrailerStart.cs) | A trailer saved hitched loaded with no lights and a parked trailer's centre of mass |
 | [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads, until every saved item around is placed (hitched trailers blew apart, cars were let go before their wheels) |
 | [LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs) | The player fell through ground that was still being made on load |
 | [SpreadContainers](../src/TLDRevamp/Fixes/GameBugs/SpreadContainers.cs) | Items in a basket or glovebox moved out of place at load (placed after the container stopped looking) |
@@ -66,6 +68,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [SliceGuard](../src/TLDRevamp/Fixes/GameBugs/SliceGuard.cs) | A tank explosion stopped halfway when slicing a mesh threw |
 | [SlotOwnerSave](../src/TLDRevamp/Fixes/GameBugs/SlotOwnerSave.cs) | Parts on a slot outside its owner (Bus01's rear wheels) loaded hanging in the air |
 | [SpawnMenuGaps](../src/TLDRevamp/Fixes/GameBugs/SpawnMenuGaps.cs) | The dev menu made thousands of error buttons for empty item numbers |
+| [StartCarAfterLoad](../src/TLDRevamp/Fixes/GameBugs/StartCarAfterLoad.cs) | After loading a save, the next new game started with that save's car, not a random one |
 | [StartHouseKept](../src/TLDRevamp/Fixes/GameBugs/StartHouseKept.cs) | With a short draw distance the start house was removed and made again as a new world began |
 | [StreamRace](../src/TLDRevamp/Fixes/GameBugs/StreamRace.cs) | An item stored and placed in the same streaming pass lost its record |
 | [TerrainRestartKeep](../src/TLDRevamp/Fixes/GameBugs/TerrainRestartKeep.cs) | Changing the draw distance dropped the player through the ground |
