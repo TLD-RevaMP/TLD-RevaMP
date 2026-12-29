@@ -50,11 +50,18 @@ namespace TLDRevamp.Fixes
             if (save != null && save.sprite != null && save.sprite != shared) Free(save.sprite.texture);
         }
 
+        // Only a started mirror (FStart: makes its picture and material and lists it) owns them. A copy of a mirror object
+        // that was never started carries the original's, and a mod's can carry its prefab's: those are not ours to free.
+        // Asked before the game takes the mirror out of the list; ReferenceEquals: the scene may be going down.
+        [HarmonyPatch(typeof(mirrorscript), "OnDestroy"), HarmonyPrefix]
+        private static void BeforeMirrorGone(mirrorscript __instance, out bool __state) =>
+            __state = !ReferenceEquals(mainscript.s, null) && mainscript.s.Mirrors.Contains(__instance.M);
+
         [HarmonyPatch(typeof(mirrorscript), "OnDestroy"), HarmonyPostfix]
-        private static void MirrorGone(mirrorscript __instance)
+        private static void MirrorGone(mirrorscript __instance, bool __state)
         {
             var mirror = __instance.M;
-            if (!Enabled || mirror == null) return;
+            if (!Enabled || !__state || mirror == null) return;
             if (mirror.C != null && mirror.C.targetTexture == mirror.rt) mirror.C.targetTexture = null;
             Free(mirror.rt);
             if (mirror.mat != null) Object.Destroy(mirror.mat);
