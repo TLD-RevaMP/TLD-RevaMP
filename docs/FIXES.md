@@ -84,9 +84,11 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [AlignNearestRoad](../src/TLDRevamp/Fixes/Performance/AlignNearestRoad.cs) | A building's nearest road without generating every road around it |
 | [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on worker threads: as many at once as a quarter of the processor's threads (1 to 4; [AsyncTerrainLimits](../src/TLDRevamp/Fixes/Performance/AsyncTerrainLimits.cs)), so on a small processor they don't keep the game's own threads waiting |
 | [AxisLabelCache](../src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs) | Controller calibration labels without formatting every frame |
+| [CrosshairIcons](../src/TLDRevamp/Fixes/Performance/CrosshairIcons.cs) | The crosshair icons switched once a frame at most, so the interface isn't rebuilt for nothing |
 | [BakedRoads](../src/TLDRevamp/Fixes/Performance/BakedRoads.cs) | Road pieces drawn from their baked shape, not skinned every frame |
 | [BinocularLensCamera](../src/TLDRevamp/Fixes/Performance/BinocularLensCamera.cs) | Binocular lens cameras off while no lens is visible |
 | [ChunksNeededInPlace](../src/TLDRevamp/Fixes/Performance/ChunksNeededInPlace.cs) | The needed-chunks list without a new sorted list per call |
+| [CustomRadioScan](../src/TLDRevamp/Fixes/Performance/CustomRadioScan.cs) | The custom radio's folder read from the disk every 5 s at most, not every frame |
 | [DotChunkMemo](../src/TLDRevamp/Fixes/Performance/DotChunkMemo.cs) | Road dot chunks kept instead of rebuilt every frame |
 | [FarItemLookup](../src/TLDRevamp/Fixes/Performance/FarItemLookup.cs) | Far-store lookups by index, not a linear search per item |
 | [FastNoise](../src/TLDRevamp/Fixes/Performance/FastNoise.cs) | The game's simplex noise, same results, faster |
@@ -96,6 +98,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [HelpTextCache](../src/TLDRevamp/Fixes/Performance/HelpTextCache.cs) | Car help texts built once, not every frame |
 | [IdleCarParticles](../src/TLDRevamp/Fixes/Performance/IdleCarParticles.cs) | Idle cars' smoke, steam and dust paused |
 | [IdlePourPause](../src/TLDRevamp/Fixes/Performance/IdlePourPause.cs) | Containers' idle pour particles paused |
+| [IdleSyncLoop](../src/TLDRevamp/Fixes/Performance/IdleSyncLoop.cs) | The game's own multiplayer loop no longer walks every item while it isn't connected |
 | [IdleTextureStreaming](../src/TLDRevamp/Fixes/Performance/IdleTextureStreaming.cs) | Texture streaming off while nothing streams |
 | [ImpactSoundLimiter](../src/TLDRevamp/Fixes/Performance/ImpactSoundLimiter.cs) | At most a few new impact sounds a frame when many items collide |
 | [ItemSpawnSpread](../src/TLDRevamp/Fixes/Performance/ItemSpawnSpread.cs) | A building's items spawned over several frames |
@@ -110,6 +113,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [PartConditionIdle](../src/TLDRevamp/Fixes/Performance/PartConditionIdle.cs) | Idle part-condition scripts don't run |
 | [PoiBacklog](../src/TLDRevamp/Fixes/Performance/PoiBacklog.cs) | Counts buildings waiting at low draw distances |
 | [RebaseParticles](../src/TLDRevamp/Fixes/Performance/RebaseParticles.cs) | The origin shift without particle systems doing kilometres of work |
+| [RepeatedCoroutines](../src/TLDRevamp/Fixes/Performance/RepeatedCoroutines.cs) | Fleeing animals and power lines run one coroutine each, not a new one every frame |
 | [RestingWheelProbe](../src/TLDRevamp/Fixes/Performance/RestingWheelProbe.cs) | Wheel ground probes skipped for resting cars |
 | [RoadConnectMemo](../src/TLDRevamp/Fixes/Performance/RoadConnectMemo.cs) | Chunk road links kept instead of reconnected every frame |
 | [RoadNearestPrune](../src/TLDRevamp/Fixes/Performance/RoadNearestPrune.cs) | Nearest-road search skips roads that can't be nearer |
