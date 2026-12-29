@@ -196,6 +196,8 @@ namespace TLDRevamp
             if (__state.Task == null || __state.Task.IsCompleted) Complete(__state);
             else __state.Task.ContinueWith(_ => Complete(__state), TaskScheduler.Default);
         }
+        /// The world is being written by `task` (SafeSave, which doesn't go through the game's two methods below).
+        internal static void SavingIn(Task task) { if (_save != null) _save.Task = task; }
         private static void Complete(SaveRun save)
         {
             double ms = (Stopwatch.GetTimestamp() - save.Start) * 1000.0 / Stopwatch.Frequency;
