@@ -47,6 +47,7 @@ static class DevPatchesTest
         ("Fixes/LoadAudit.cs", "mapSettingScript.Update", 1, "load diagnostic"),
         ("Fixes/LoadAudit.cs", "menuhandler.LoadMap", 1, "load diagnostic"),
         ("Fixes/LoadAudit.cs", "tosaveitemscript.DistUnFreezeRB", 1, "load diagnostic"),
+        ("Fixes/LoadTimeline.cs", "fpscontroller.Update", 1, "load diagnostic"),
         ("Fixes/LoadWatch.cs", "fpscontroller.Update", 1, "load diagnostic"),
         ("DriveLab.cs", "fpscontroller.Update", 1, "scripted test drive: holds the driver's view"),
         ("DriveLab.cs", "inputscript.Update", 1, "scripted test drive: steering and pedals"),
