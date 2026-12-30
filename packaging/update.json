@@ -1,33 +1,33 @@
 {
  "format": 1,
- "seq": 6,
- "issued": "2026-12-24T04:36:26+01:00",
+ "seq": 7,
+ "issued": "2026-12-30T21:51:41+01:00",
  "release": {
-  "version": "0.70.5",
+  "version": "0.70.6",
   "protocol": 67,
   "savesChanged": false,
-  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.5/TLD-RevaMP-0.70.5.zip",
-  "size": 2151559,
-  "sha256": "9175d4e8bdc76b03f769b3cc60bdbfe1803387a9112bc77d21f53c112bdc5ebb",
+  "zip": "https://github.com/TLD-RevaMP/TLD-RevaMP/releases/download/v0.70.6/TLD-RevaMP-0.70.6.zip",
+  "size": 2166676,
+  "sha256": "3186087aadbf41b6fd58624685f4e00a90d2f21325646461ed95f6263823fa87",
   "files": [
    {
     "path": "BepInEx/patchers/TLDRevamp/TLDRevamp.Preloader.dll",
-    "sha256": "3d9f5a8cbb7aa681dea83886bebc49023dd95891cdfcf6aba13c5a37b0405b79"
+    "sha256": "8bf3126c68e272fa141c356e03c71bb88cfe2a466fa5c078f35d71b3ff3e9f0e"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDLoader.dll",
-    "sha256": "5f1eea065beaf6a96fa17187641c7bada3ea9d5c605f1a8189f28dddbee2ddb7"
+    "sha256": "4a34a5533b9a2e65733a85f983fac340b1674823f220ee2cf78ccb2423262c20"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.Multiplayer.dll",
-    "sha256": "69ddf84e5ecd8b543bc1e3db9d6ca2108abadc43353c0da4be0535fd793467e2"
+    "sha256": "c618a117f52eb3dc2ba9f1715313cc5c8b507cb5e8b4a007227eb02b6e36fe5f"
    },
    {
     "path": "BepInEx/plugins/TLDRevamp/TLDRevamp.dll",
-    "sha256": "c9ccb5f46489e821a0b56692933747e4e609184fe26a5495eabffb9066563dbb"
+    "sha256": "cd74abf25c11c5a688b1d879afae0e5332b52c89a7eeab9dac20c5137dce92db"
    }
   ],
-  "notes": "Worlds with a landscape from a mod work better in multiplayer: when you join, your game gets the settings the host's world was made with, so you both get the same land. Everyone in a session needs 0.70.5."
+  "notes": "Worlds now load completely before you can play: the game's loading screen stays up and everything stays frozen until the ground, roads, buildings and all your things are in place. This version also fixes more than a dozen bugs. Everyone in a session needs 0.70.6."
  },
  "withdrawn": []
 }
