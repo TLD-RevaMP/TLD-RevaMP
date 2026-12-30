@@ -30,12 +30,15 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [CarDepenetration](../src/TLDRevamp/Fixes/GameBugs/CarDepenetration.cs) | Something lying inside a car (a fallen-off gauge, a corpse) threw the car out of it, up to 270 m |
 | [BallHitch](../src/TLDRevamp/Fixes/GameBugs/BallHitch.cs) | A hitched trailer stretched off its car and let go under load (the game hangs it on a 10 kg drawbar) |
 | [BallHitchRiders](../src/TLDRevamp/Fixes/GameBugs/BallHitchRiders.cs) | Its list of carried bodies (a loaded car and its parts) moved with the trailer on snap-back |
+| [BodyCargo](../src/TLDRevamp/Fixes/GameBugs/BodyCargo.cs) | A body carried in a car stayed part of the car after it was taken out |
 | [CarTieDown](../src/TLDRevamp/Fixes/GameBugs/CarTieDown.cs) | A car carried on a transporter or trailer fell off when the carrier tipped |
 | [CrashJolt](../src/TLDRevamp/Fixes/GameBugs/CrashJolt.cs) | A body pushed out of a car (a corpse loaded into it) counted as a crash: parts off, the driver dead with no impact |
 | [CrashJoltRules](../src/TLDRevamp/Fixes/GameBugs/CrashJoltRules.cs) | Its rule, without Unity, for the unit test |
+| [DistanceDriven](../src/TLDRevamp/Fixes/GameBugs/DistanceDriven.cs) | The distance driven stopped counting right after a few thousand km |
 | [DetachUnattached](../src/TLDRevamp/Fixes/GameBugs/DetachUnattached.cs) | Taking off a rigid mount that was never put on threw (finished food, mount mods) |
 | [EmptyAmmoSave](../src/TLDRevamp/Fixes/GameBugs/EmptyAmmoSave.cs) | An emptied cigarette pack came back full after a load |
 | [EmptyTankLoad](../src/TLDRevamp/Fixes/GameBugs/EmptyTankLoad.cs) | An emptied container came back full after streaming in or reloading |
+| [EmptyTankPercent](../src/TLDRevamp/Fixes/GameBugs/EmptyTankPercent.cs) | The share of a fluid in an empty tank was not a number (an engine dry of oil passed it on to the wheels) |
 | [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up |
 | [FluidTypeGuard](../src/TLDRevamp/Fixes/GameBugs/FluidTypeGuard.cs) | A tank with an unknown fluid type threw every frame |
 | [FreeAttachPoints](../src/TLDRevamp/Fixes/GameBugs/FreeAttachPoints.cs) | Unparented mounted items were put back kilometres away after every origin shift |
@@ -56,8 +59,10 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [PendingBuildings](../src/TLDRevamp/Fixes/GameBugs/PendingBuildings.cs) | Is a building still to come here (for UnfreezeOnGround) |
 | [PlaceWithParts](../src/TLDRevamp/Fixes/GameBugs/PlaceWithParts.cs) | A car placed from the far store came back without parts stored elsewhere |
 | [PoiItemsStore](../src/TLDRevamp/Fixes/GameBugs/PoiItemsStore.cs) | Items in a building's sockets were destroyed unsaved when the building streamed out |
+| [RabbitDirection](../src/TLDRevamp/Fixes/GameBugs/RabbitDirection.cs) | Rabbits took their falling speed for their sideways one (off by default: they get harder to catch) |
 | [RabbitHitboxes](../src/TLDRevamp/Fixes/GameBugs/RabbitHitboxes.cs) | A car that hits a running rabbit from behind stops dead on its hitboxes, and the rabbit lives |
 | [Rabbits](../src/TLDRevamp/Fixes/GameBugs/Rabbits.cs) | The beta has rabbits and their spawner, but nothing starts it |
+| [RevolverCylinder](../src/TLDRevamp/Fixes/GameBugs/RevolverCylinder.cs) | A revolver put away while its cylinder turned was jammed for good |
 | [Sandstorms](../src/TLDRevamp/Fixes/GameBugs/Sandstorms.cs) | The beta has sandstorms, but no spawner in the world |
 | [ResolutionKept](../src/TLDRevamp/Fixes/GameBugs/ResolutionKept.cs) | With an unusual window size, changing any setting saved the smallest resolution |
 | [RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs) | What lay still when saved (a barrel on a slope) rolled off at every load: it comes back asleep |
@@ -66,6 +71,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [SafeSaveFile](../src/TLDRevamp/Fixes/GameBugs/SafeSaveFile.cs) | Its file swap, without Unity, for the unit test |
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
 | [SaveListSideFiles](../src/TLDRevamp/Fixes/GameBugs/SaveListSideFiles.cs) | RevaMP's side files showed up as extra saves |
+| [SceneryReturn](../src/TLDRevamp/Fixes/GameBugs/SceneryReturn.cs) | Rocks and trees stayed away where a player turned back to an area just left |
 | [SeatedLoad](../src/TLDRevamp/Fixes/GameBugs/SeatedLoad.cs) | A save made sitting in a car loaded at times with the player standing (issue #54) |
 | [TakenAsStored](../src/TLDRevamp/Fixes/GameBugs/TakenAsStored.cs) | Inventory items invisible and stuck in the hand after loading a save made in or beside a car (issue #58) |
 | [ExitGuard](../src/TLDRevamp/Fixes/GameBugs/ExitGuard.cs) | The game hung at times when quitting, its window on top of everything (issue #59): ended by Windows after 8 s |
