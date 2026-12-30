@@ -69,6 +69,7 @@ namespace TLDRevamp.Fixes
             public List<poiGenScript.poiClass> Pois;
             // Filled by the worker
             public terrainGenScript.smesh Mesh;
+            public Color? Corner;
             public Exception Error;
         }
 
@@ -152,7 +153,7 @@ namespace TLDRevamp.Fixes
                 try
                 {
                     long t0 = Stopwatch.GetTimestamp();
-                    try { job.Mesh = Generate(job); job.StandIn = null; }
+                    try { job.Mesh = Generate(job); if (CornerOnWorker) job.Corner = Corner(job); job.StandIn = null; }
                     catch (Exception e) { job.Error = e; }
                     Interlocked.Add(ref WorkerTicks, Stopwatch.GetTimestamp() - t0);
                     st.Done.Enqueue(job);
@@ -215,10 +216,46 @@ namespace TLDRevamp.Fixes
                 if (TerrainSync.Outdated(gen, job.GPos, job.Roads, job.Pois)) { DroppedStale++; continue; } // DoPlace asks again
                 if (Verify) Compare(gen, job);
                 TerrainSync.Next(gen, job.GPos, job.Roads, job.Pois);
-                PlaceMesh(gen, job.GPos, job.Mesh);
+                _placing = job;
+                try { PlaceMesh(gen, job.GPos, job.Mesh); }
+                finally { _placing = null; }
                 Placed++;
                 placed++;
             }
+        }
+
+        /// PlaceMesh asks the colour at the tile's own position, only to know whether the tile is grass (newTerrainTileScript.Grass),
+        /// and with it the height a road would have there. In an add-on's landscape that height is real work nothing else
+        /// needs, and it waited for the workers busy with other tiles: 70-150 ms a tile, 2.3 s at worst, in a Biomes world
+        /// (2026-12-30). The worker that made the tile answers instead, with the tile's own ground height there; the
+        /// add-on's functions give the same answer on every thread (TerrainApi). The game's own landscape keeps asking in
+        /// PlaceMesh: it costs nothing there.
+        public static bool CornerOnWorker = true;
+        public static long CornersUsed;
+        public static int CornerPatched;
+        private static Job _placing;
+
+        private static Color? Corner(Job job) =>
+            WorldGen.AddonTerrain.TryHeight(job.StandIn.setting, job.GPos, job.Roads, job.Pois, out double h) && WorldGen.AddonTerrain.TryBiome(job.StandIn.setting, job.GPos, h, out Color c) ? c : (Color?)null;
+
+        /// The game's grass question (newTerrainTileScript.Grass).
+        private static bool Grassy(Color c) => c.r == 0f && c.g == 1f && c.b == 0f && c.a == 1f;
+
+        [HarmonyPatch(typeof(terrainGenScript), "PlaceMesh")]
+        [HarmonyTranspiler]
+        private static IEnumerable<CodeInstruction> PlaceMeshCorner(IEnumerable<CodeInstruction> instructions)
+        {
+            var p = new GamePatch(nameof(AsyncTerrain) + ".PlaceMesh", instructions);
+            p.Calls(GameLookups.Method(typeof(terrainGenSettings), nameof(terrainGenSettings.Biome), new[] { typeof(Vector3d) }), AccessTools.Method(typeof(AsyncTerrain), nameof(TileCorner)), 1);
+            return p.Result(ref CornerPatched);
+        }
+
+        public static Color TileCorner(terrainGenSettings s, Vector3d gpos)
+        {
+            var job = _placing;
+            if (job?.Corner == null || !job.GPos.Equals(gpos)) return s.Biome(gpos);
+            CornersUsed++;
+            return job.Corner.Value;
         }
 
         private static void Compare(terrainGenScript gen, Job job)
@@ -227,7 +264,8 @@ namespace TLDRevamp.Fixes
             var orig = OriginalGenerate(gen, job.GPos); // returns the game's shared scratch arrays; compare before anything else runs
             string diff = Diff("v", orig.v, job.Mesh.v) ?? Diff("n", orig.n, job.Mesh.n) ?? Diff("c", orig.c, job.Mesh.c)
                           ?? (ReferenceEquals(orig.t, job.Mesh.t) || Same(orig.t, job.Mesh.t) ? null : "t differs")
-                          ?? (ReferenceEquals(orig.u, job.Mesh.u) || Same(orig.u, job.Mesh.u) ? null : "u differs");
+                          ?? (ReferenceEquals(orig.u, job.Mesh.u) || Same(orig.u, job.Mesh.u) ? null : "u differs")
+                          ?? (job.Corner == null || Grassy(job.Corner.Value) == Grassy(gen.setting.Biome(job.GPos)) ? null : "grass differs");
             if (diff != null)
             {
                 VerifyMismatches++;
@@ -376,7 +414,7 @@ namespace TLDRevamp.Fixes
         public static string Stats =>
             "{\"enabled\":" + (Enabled ? "true" : "false") + ",\"dispatched\":" + Dispatched + ",\"placed\":" + Placed +
             ",\"droppedStale\":" + DroppedStale + ",\"droppedUnneeded\":" + DroppedUnneeded + ",\"fallbacks\":" + Fallbacks +
-            ",\"errors\":" + Errors + ",\"patched\":" + (WorkerPatched & HeightPatched & BiomePatched) + ",\"verifyChecks\":" + VerifyChecks + ",\"verifyMismatches\":" + VerifyMismatches +
+            ",\"errors\":" + Errors + ",\"patched\":" + (WorkerPatched & HeightPatched & BiomePatched) + ",\"cornersUsed\":" + CornersUsed + ",\"verifyChecks\":" + VerifyChecks + ",\"verifyMismatches\":" + VerifyMismatches +
             ",\"workerMsTotal\":" + (WorkerTicks * 1000.0 / Stopwatch.Frequency).ToString("F0") +
             ",\"lastMismatch\":" + Json.Str(LastMismatch) + ",\"lastError\":" + Json.Str(LastError) + "}";
     }

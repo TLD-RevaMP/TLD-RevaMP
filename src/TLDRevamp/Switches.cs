@@ -54,6 +54,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.AlignNearestRoad.Verify", Kind.OptIn, "true: runs the AlignNearestRoad verification/comparison path in addition to normal work."),
             ("TLDRevamp.Fixes.AntiAliasingChoice.Filter", Kind.Config, "The filter on the finished picture: none, FXAA, SMAA, TAA tuned or TAA with the game's tuning."),
             ("TLDRevamp.Fixes.AntiAliasingChoice.Msaa", Kind.Config, "MSAA off/2x/4x/8x; with the filter it replaces the game's 8x MSAA + TAA."),
+            ("TLDRevamp.Fixes.AsyncTerrain.CornerOnWorker", Kind.Test, "false: an add-on landscape is asked for a placed tile's corner colour on the main thread, as the game does."),
             ("TLDRevamp.Fixes.AsyncTerrain.FastLoad", Kind.Test, "false: the ground is built no faster while the loading picture is up."),
             ("TLDRevamp.Fixes.AsyncTerrain.LoadMs", Kind.OptIn, "Other values tune load ms for AsyncTerrain."),
             ("TLDRevamp.Fixes.AsyncTerrain.Enabled", Kind.Config, "false: terrain mesh computation uses the original main-thread path."),

@@ -99,7 +99,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | --- | --- |
 | [AiRaycastNoAlloc](../src/TLDRevamp/Fixes/Performance/AiRaycastNoAlloc.cs) | AI characters' rays without garbage |
 | [AlignNearestRoad](../src/TLDRevamp/Fixes/Performance/AlignNearestRoad.cs) | A building's nearest road without generating every road around it |
-| [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on worker threads: as many at once as a quarter of the processor's threads (1 to 4; [AsyncTerrainLimits](../src/TLDRevamp/Fixes/Performance/AsyncTerrainLimits.cs)), so on a small processor they don't keep the game's own threads waiting |
+| [AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs) | Terrain tiles built on worker threads: as many at once as a quarter of the processor's threads (1 to 4; [AsyncTerrainLimits](../src/TLDRevamp/Fixes/Performance/AsyncTerrainLimits.cs)), so on a small processor they don't keep the game's own threads waiting. In an add-on's landscape the worker also answers whether the tile is grass, which held the main thread up 70-150 ms a tile in a Biomes world |
 | [AxisLabelCache](../src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs) | Controller calibration labels without formatting every frame |
 | [CrosshairIcons](../src/TLDRevamp/Fixes/Performance/CrosshairIcons.cs) | The crosshair icons switched once a frame at most, so the interface isn't rebuilt for nothing |
 | [BakedRoads](../src/TLDRevamp/Fixes/Performance/BakedRoads.cs) | Road pieces drawn from their baked shape, not skinned every frame |
