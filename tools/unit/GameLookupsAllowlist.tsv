@@ -72,6 +72,7 @@ src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncT
 src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(Height))	Our patch/helper method AsyncTerrain; not game code.
 src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(Biome))	Our patch/helper method AsyncTerrain; not game code.
 src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(NoiseOnCopy))	Our patch/helper method AsyncTerrain; not game code.
+src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs	AccessTools.Method(typeof(AsyncTerrain), nameof(TileCorner))	Our patch/helper method AsyncTerrain; not game code.
 src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs	AccessTools.Method(typeof(string), nameof(string.Format), new[] { typeof(string), typeof(object) })	Framework implementation or LINQ helper; not a game assembly member.
 src/TLDRevamp/Fixes/Performance/AxisLabelCache.cs	AccessTools.Method(typeof(AxisLabelCache), nameof(Format))	Our patch/helper method AxisLabelCache; not game code.
 src/TLDRevamp/Fixes/Performance/ChunksNeededInPlace.cs	AccessTools.Method(typeof(ChunksNeededInPlace), nameof(Get))	Our patch/helper method ChunksNeededInPlace; not game code.
