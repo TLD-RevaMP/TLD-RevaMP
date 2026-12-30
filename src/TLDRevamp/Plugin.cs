@@ -130,6 +130,7 @@ namespace TLDRevamp
             Log = Logger;
             ScriptProfiler.MainThreadId = System.Threading.Thread.CurrentThread.ManagedThreadId;
 
+            if (Environment.GetEnvironmentVariable("TLDREVAMP_NO_GC_ROOM") == null) Fixes.WeakTableGuard.Grow();   // before anything keeps notes in weak tables (the variable: for tests)
             Diagnostics.ErrorLog.Install();   // counts the game's errors for tests (bridge `errors`)
             Net.WorldCheck.Start();   // the game's data files hashed on a worker thread, for the join check
             TestSafety.Init();

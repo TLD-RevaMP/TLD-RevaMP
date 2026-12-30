@@ -88,6 +88,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [Trailers](../src/TLDRevamp/Fixes/GameBugs/Trailers.cs) | A trailer's drawbar couldn't be hitched in the beta |
 | [TrailerTongue](../src/TLDRevamp/Fixes/GameBugs/TrailerTongue.cs) | The car trailer pulled the car's hitch down |
 | [UnfreezeOnGround](../src/TLDRevamp/Fixes/GameBugs/UnfreezeOnGround.cs) | Items were unfrozen before anything was under them and fell through |
+| [WeakTableGuard](../src/TLDRevamp/Fixes/GameBugs/WeakTableGuard.cs) | The game's C# runtime could free the notes that fixes and mods keep about living objects (Unity bug UUM-54316): errors in every frame after starting another world |
 | [WheelInertia](../src/TLDRevamp/Fixes/GameBugs/WheelInertia.cs) | The IFA's wheels fought each other and it drove badly |
 | [WornDestroyed](../src/TLDRevamp/Fixes/GameBugs/WornDestroyed.cs) | A worn item destroyed on the player threw twice every frame |
 
