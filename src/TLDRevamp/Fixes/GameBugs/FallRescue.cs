@@ -46,7 +46,9 @@ namespace TLDRevamp.Fixes
         /// What an earlier session lost: a thing that fell through the ground was frozen by the game when it was far enough
         /// away and saved down there (real saves have some, 200-234 m under the desert), and every load kept it
         /// there. Once per load, when the ground around is made and before anything is let go (LoadFreeze): what the save has
-        /// more than DeepM under the surface with no floor, cave or cellar under it comes back up.
+        /// more than DeepM under the surface with no floor, cave or cellar under it comes back up. The game places a saved
+        /// thing only within itemSpawnDist of the player, the depth counted too, so what lies deeper than that never came
+        /// back at all, not even for a player standing right above it: PlaceDeep places those first.
         public static float DeepM = 20f;
         public static long SavedRescued;
         internal static void RescueSaved()
@@ -54,6 +56,7 @@ namespace TLDRevamp.Fixes
             if (!Enabled || savedatascript.s == null || savedatascript.s.items == null) return;
             if (_groundMask < 0) _groundMask = LayerMask.GetMask(Net.EntityGround.GroundLayers.Split(','));
             if (_groundMask == 0) return;
+            PlaceDeep();
             foreach (var it in savedatascript.s.items.Values)
             {
                 if (it == null || it.RB == null || it.buried || it.transform.parent != null) continue;
@@ -67,6 +70,27 @@ namespace TLDRevamp.Fixes
                 if (floor) continue;
                 Rescue(it, p, top.point.y); SavedRescued++;
             }
+        }
+
+        public static long DeepPlaced;
+        private static void PlaceDeep()
+        {
+            var spawner = itemPlaceRemoveScript.s; var player = mainscript.s != null ? mainscript.s.player : null;
+            var saved = savedatascript.s.data != null ? savedatascript.s.data.itemData : null;
+            if (spawner == null || player == null || saved == null || saved.items == null || Net.Mp.Client != null) return;
+            var me = mainscript.GlobalFromUnityPos(player.transform.position); double r = spawner.itemSpawnDist;
+            List<uint> deep = null;
+            foreach (var si in saved.items)
+            {
+                var g = si.transform.pos; double dx = g.x - me.x, dy = g.y - me.y, dz = g.z - me.z;
+                if (si.buried || dy > -DeepM || dx * dx + dz * dz >= r * r || dx * dx + dy * dy + dz * dz < r * r || savedatascript.s.items.ContainsKey(si.id)) continue;
+                var p = mainscript.UnityPosFromGlobal(g);
+                if (Physics.Raycast(new Vector3(p.x, player.transform.position.y + 1000f, p.z), Vector3.down, out var top, 2000f, _groundMask, QueryTriggerInteraction.Ignore) && p.y < top.point.y - DeepM)
+                    (deep = deep ?? new List<uint>()).Add(si.id);
+            }
+            if (deep == null) return;
+            foreach (uint id in deep) if (spawner.GetOne(id, out _)) DeepPlaced++;
+            Physics.SyncTransforms();
         }
 
         /// Anything under it (not itself) within 300 m to land on: a cave, a cellar, a building's floor. Not something falling

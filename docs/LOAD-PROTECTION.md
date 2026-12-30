@@ -58,7 +58,8 @@ someone else's world has its own hold (`Net/JoinLoading`): their items are copie
    - Cars, and anything on wheels or joints, settle normally.
    - An item saved in the air falls as before.
 8. **Afterwards.** Something that still falls through the world is put back on the surface
-   ([FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs)).
+   ([FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs)),
+   also what lies too deep for the game to place it at all.
 
 ## What went wrong before (2026-12-19)
 
