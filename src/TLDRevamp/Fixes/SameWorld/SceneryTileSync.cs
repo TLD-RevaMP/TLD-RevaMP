@@ -312,6 +312,9 @@ namespace TLDRevamp.Fixes
         /// Replace a chunk's objects with a fresh generation, keeping the GameObjects of objects that didn't change.
         internal static void Merge(objGenScript.categoryClass cat, objGenScript.chunkClass chunk, Dictionary<Vector3d, objGenScript.objClass> fresh)
         {
+            // an area being left is marked for removal as a whole (place = false): what is added to it is marked too
+            bool leaving = false;
+            foreach (var piece in chunk.objs.Values) { leaving = !piece.place; break; }
             List<Vector3d> gone = null;
             foreach (var kv in chunk.objs)
             {
@@ -334,7 +337,12 @@ namespace TLDRevamp.Fixes
                 }
             }
             if (gone != null) foreach (var k in gone) chunk.objs.Remove(k);
-            foreach (var kv in fresh) { chunk.objs.Add(kv.Key, kv.Value); ObjsAdded++; }
+            foreach (var kv in fresh)
+            {
+                if (leaving) kv.Value.place = false;
+                chunk.objs.Add(kv.Key, kv.Value);
+                ObjsAdded++;
+            }
         }
 
         public static string Stats =>
