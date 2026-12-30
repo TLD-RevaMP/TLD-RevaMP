@@ -10,6 +10,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/HeadUnit",
       "versions": [
         {
+          "version": "0.5.1",
+          "revamp": "0.70.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.1/HeadUnit-0.5.1.zip",
+          "file": "BepInEx/plugins/HeadUnit/HeadUnit.dll",
+          "sha256": "72857702b861726dd16415a84564725552c5a33359dac1ddc036a5836c190f10",
+          "size": 88453
+        },
+        {
           "version": "0.5.0",
           "revamp": "0.70.0",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/headunit-v0.5.0/HeadUnit-0.5.0.zip",
@@ -859,6 +867,52 @@
           "sha256": "bf5be4634cf1385a9405f21e438ad821131661c158201a28bfc6870db8393608",
           "size": 190429,
           "caption": "Coilover and race brakes, seen with the wheel off"
+        }
+      ]
+    },
+    {
+      "id": "tldrevamp.crazyterrain",
+      "name": "Crazy Terrain",
+      "author": "Register",
+      "description": "Mountain ranges, mesas with cliff walls, canyons and steeper hills for new worlds, as extreme as you pick on the new-game screen. Your existing worlds stay as they are. Not with Biomes or the 2023 terrain.",
+      "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CrazyTerrain",
+      "versions": [
+        {
+          "version": "0.1.0",
+          "revamp": "0.70.5",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/crazyterrain-v0.1.0/CrazyTerrain-0.1.0.zip",
+          "file": "BepInEx/plugins/CrazyTerrain/CrazyTerrain.dll",
+          "sha256": "4c7bcbfb3f09eaaaa404cb6a19c40174492a117e89c56a1bee8cae0e2113121a",
+          "size": 27665
+        }
+      ],
+      "icon": "tldrevamp.crazyterrain/icon.png",
+      "iconSha256": "0eb1ab362681a9e1a613444e5bba50ac511afe32c5c1fc66aadfc5520731ec84",
+      "iconSize": 89653,
+      "screenshots": [
+        {
+          "url": "tldrevamp.crazyterrain/1.jpg",
+          "sha256": "ab4ef10c9ba80097260fe9942fcdc73e6bdf196015c0a60d68fe0752a0ff8d4b",
+          "size": 98066,
+          "caption": "The road crosses a canyon"
+        },
+        {
+          "url": "tldrevamp.crazyterrain/2.jpg",
+          "sha256": "e1fa3b0fa9943900d481201728b10c534c504cf67755ae5f94d562cc98bba237",
+          "size": 97011,
+          "caption": "A building on its own pillar"
+        },
+        {
+          "url": "tldrevamp.crazyterrain/3.jpg",
+          "sha256": "46fd837f7f79e5d2f716770fa5d17a5618d5b4b044f2ded70ac40d234dd11387",
+          "size": 96908,
+          "caption": "Canyon walls below the road"
+        },
+        {
+          "url": "tldrevamp.crazyterrain/4.jpg",
+          "sha256": "e59c83e1699fc481983aad2075789b1bae57472bb94558ad5fcf8c809658f4ef",
+          "size": 77778,
+          "caption": "Mountains, with the road far below"
         }
       ]
     }
