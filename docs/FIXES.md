@@ -62,6 +62,8 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [ResolutionKept](../src/TLDRevamp/Fixes/GameBugs/ResolutionKept.cs) | With an unusual window size, changing any setting saved the smallest resolution |
 | [RestAsleep](../src/TLDRevamp/Fixes/GameBugs/RestAsleep.cs) | What lay still when saved (a barrel on a slope) rolled off at every load: it comes back asleep |
 | [SaveBlankName](../src/TLDRevamp/Fixes/GameBugs/SaveBlankName.cs) | Saving after deleting a save wrote a save with no name |
+| [SafeSave](../src/TLDRevamp/Fixes/GameBugs/SafeSave.cs) | An interrupted save (a crash, a full disk) destroyed the one before it, and the screen said "saved" |
+| [SafeSaveFile](../src/TLDRevamp/Fixes/GameBugs/SafeSaveFile.cs) | Its file swap, without Unity, for the unit test |
 | [SaveListNames](../src/TLDRevamp/Fixes/GameBugs/SaveListNames.cs) | Which files are saves, by the game's naming (for SaveListSideFiles) |
 | [SaveListSideFiles](../src/TLDRevamp/Fixes/GameBugs/SaveListSideFiles.cs) | RevaMP's side files showed up as extra saves |
 | [SeatedLoad](../src/TLDRevamp/Fixes/GameBugs/SeatedLoad.cs) | A save made sitting in a car loaded at times with the player standing (issue #54) |

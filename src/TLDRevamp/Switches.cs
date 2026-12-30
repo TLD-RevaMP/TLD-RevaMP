@@ -220,6 +220,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.SeatedLoad.Enabled", Kind.Test, "false: a save made sitting in a car may load with the player standing (issue #54)."),
             ("TLDRevamp.Fixes.SaveBlankName.Enabled", Kind.Test, "false: Save with an empty name box saves under an empty name, and a delete leaves the box empty (before 2026-11-29)."),
             ("TLDRevamp.Fixes.SaveListSideFiles.Enabled", Kind.Test, "false: the load screen lists RevaMP's side files (.leases/.players/.tune) as extra saves, as the game does."),
+            ("TLDRevamp.Fixes.SafeSave.Enabled", Kind.Test, "false: a save is written over the one before it, which an interruption destroys, as the game does."),
             ("TLDRevamp.Fixes.SceneryTileSync.Enabled", Kind.Config, "false: scenery keeps the original road/building snapshot from generation time."),
             ("TLDRevamp.Fixes.SharedPhysicMaterials.Enabled", Kind.Test, "false: every item collider gets its own copy of its physics material as it starts (the game's leak: 64K copies crash PhysX)."),
             ("TLDRevamp.Fixes.SleepingWheelSkip.Enabled", Kind.Config, "false: resting wheels run their visual updates every frame."),
