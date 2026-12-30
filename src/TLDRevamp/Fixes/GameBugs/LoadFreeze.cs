@@ -132,7 +132,7 @@ namespace TLDRevamp.Fixes
             bool ground = false;
             int n = Physics.RaycastNonAlloc(pl.transform.position + Vector3.up * 0.5f, Vector3.down, _hits, LoadGroundHold.GroundM + 0.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n && !ground; i++) ground = _hits[i].collider != null && _hits[i].collider.transform.root != own;
-            if (!ground && !pl.Bsitting) { _left = 2000000; Waiting = "the ground under the player"; return false; }
+            if (!ground && !pl.Bsitting && !(LoadScreen.Showing && LoadGroundHold.WorldComplete(pl))) { _left = 2000000; Waiting = "the ground under the player"; return false; }
             float reach = itemPlaceRemoveScript.s != null ? itemPlaceRemoveScript.s.itemUnFreezeDist : 100f;
             var p = pl.transform.position;
             int waiting = 0; string first = null;

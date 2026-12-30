@@ -60,6 +60,9 @@ someone else's world has its own hold (`Net/JoinLoading`): their items are copie
 8. **Afterwards.** Something that still falls through the world is put back on the surface
    ([FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs)),
    also what lies too deep for the game to place it at all.
+9. **The player.** Once the world and the save's things are there and nothing is near under the player's feet, no more
+   ground is coming. A player saved in the air is let go, one saved under the ground (the save was made with another
+   landscape) is put on the surface ([LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs)).
 
 ## What went wrong before (2026-12-19)
 

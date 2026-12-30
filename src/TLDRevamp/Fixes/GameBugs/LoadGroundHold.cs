@@ -10,7 +10,9 @@ namespace TLDRevamp.Fixes
     /// (Net.JoinLoading); this is loading a world here, solo or to host.
     ///
     /// After a world loads, our player stays frozen until something solid is under the feet (a ray down, GroundM), at most
-    /// HoldMaxS.
+    /// HoldMaxS. Once the world around is complete no more ground is coming (LoadFreeze asks WorldComplete): a player
+    /// saved in the air is let go, one saved under the ground (a save made with another landscape) is put on the surface.
+    /// They hung there for HoldMaxS before, and the second one then fell out of the world.
     [HarmonyPatch(typeof(fpscontroller), "Update")]
     public static class LoadGroundHold
     {
@@ -55,6 +57,33 @@ namespace TLDRevamp.Fixes
             _done = true; _holding = false;
         }
 
+        public static long LetGoInAir, Lifted;
+        private static readonly RaycastHit[] _far = new RaycastHit[64];
+        private static int _groundMask = -1;
+
+        /// The world and the save's things around the player are all there and nothing is near under the feet: false when
+        /// there is no surface at all here (keep waiting).
+        internal static bool WorldComplete(fpscontroller pl)
+        {
+            if (_groundMask < 0) _groundMask = LayerMask.GetMask(Net.EntityGround.GroundLayers.Split(','));
+            var p = pl.transform.position; var root = pl.transform.root;
+            int n = Physics.RaycastNonAlloc(p + Vector3.up * 0.5f, Vector3.down, _far, 2000f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < n; i++)
+            {
+                var c = _far[i].collider;
+                if (c == null || c.transform.root == root || (c.attachedRigidbody != null && (_groundMask & (1 << c.gameObject.layer)) == 0)) continue;
+                LetGoInAir++; End(); return true;
+            }
+            if (!Physics.Raycast(new Vector3(p.x, p.y + 1000f, p.z), Vector3.down, out var top, 1000f, _groundMask, QueryTriggerInteraction.Ignore)) return false;
+            float bottom = p.y;
+            foreach (var c in pl.GetComponentsInChildren<Collider>()) if (c.enabled && !c.isTrigger) bottom = Mathf.Min(bottom, c.bounds.min.y);
+            var to = new Vector3(p.x, top.point.y + 0.3f + (p.y - bottom), p.z);
+            pl.RB.position = to; pl.transform.position = to; Lifted++;
+            Plugin.Log.LogWarning($"load ground hold: the player was saved {top.point.y - p.y:F0} m under the ground, put on the surface at {mainscript.GlobalFromUnityPos(to)}");
+            End();
+            return true;
+        }
+
         private static bool Ground(fpscontroller pl)
         {
             var root = pl.transform.root;
@@ -64,6 +93,6 @@ namespace TLDRevamp.Fixes
             return false;
         }
 
-        public static string Stats => "{\"holds\":" + Holds + ",\"released\":" + Released + ",\"timedOut\":" + TimedOut + ",\"holding\":" + (_holding ? "true" : "false") + "}";
+        public static string Stats => "{\"holds\":" + Holds + ",\"released\":" + Released + ",\"timedOut\":" + TimedOut + ",\"inAir\":" + LetGoInAir + ",\"lifted\":" + Lifted + ",\"holding\":" + (_holding ? "true" : "false") + "}";
     }
 }
