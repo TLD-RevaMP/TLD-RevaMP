@@ -118,7 +118,7 @@ namespace TLDRevamp.Fixes
             if (LoadScreen.Showing)
             {
                 int world = LoadScreen.WorldLeft(pl.transform.position);
-                if (world > 0) { _left = 5000000 + world; Waiting = $"the ground, roads and buildings ({world} to go)"; return false; }
+                if (world > 0) { int spots = PendingBuildings.Unsettled(); _left = 5000000 + world + 2000 * spots; Waiting = $"the ground, roads and buildings ({world} to go, {spots} building spots unsettled)"; return false; }
             }
             if (_passes < 2) { _left = 4000000 - _passes; Waiting = "the item streamer"; return false; }
             if (WaitForPlacing)

@@ -74,6 +74,29 @@ namespace TLDRevamp.Fixes
         }
 
         /// Loose things that are now lower than where the save put them, and whether solid ground is over them.
+        /// What the loading picture still waits for, piece by piece.
+        public static string Pending()
+        {
+            var sb = new System.Text.StringBuilder(); var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+            var pl = mainscript.s != null ? mainscript.s.player : null; if (map == null || pl == null) return "no world";
+            var at = mainscript.GlobalFromUnityPos(pl.transform.position);
+            foreach (var g in map.terrainGen)
+                if (g != null && g.coordsNeeded != null) foreach (var k in g.coordsNeeded)
+                    if (!g.terrains.TryGetValue(k, out var tile) || tile == null || tile.mf == null || tile.mf.sharedMesh == null || (g.hasCollider && (tile.mc == null || tile.mc.sharedMesh == null)))
+                        sb.Append("tile of ").Append(g.terrainName).Append(' ').Append(k).Append(" known ").Append(tile != null).Append("; ");
+            foreach (var g in map.roadGens) if (g != null) foreach (var k in g.chunksNeeded) if (!g.ChunkDone(k)) sb.Append("road ").Append(k).Append("; ");
+            foreach (var g in map.poiGens)
+            {
+                if (g == null || !g.isActiveAndEnabled) continue;
+                for (int x = -1; x <= 1; x++) for (int y = -1; y <= 1; y++)
+                {
+                    if (!g.chunks.TryGetValue(mainscript.GetChunkPos(at, x, y, g.chunkSize), out var ch) || ch == null) { if (x == 0 && y == 0) sb.Append("chunk of ").Append(g.name).Append("; "); continue; }
+                    if (ch.poiToPlace != null) foreach (var t in ch.poiToPlace) if ((t.pos - at).magnitude < g.lodDistance + 200) sb.Append(g.name).Append(" to place at ").Append(t.pos).Append(" roads done ").Append(g.roadgen == null || g.roadgen.RoadsDoneAtPlace(t.pos)).Append("; ");
+                    foreach (var o in ch.pois.Values) if ((o.pos - at).magnitude < g.lodDistance && (o.pobj == null || !o.pobj.gameObject.activeInHierarchy)) sb.Append(g.name).Append(" not shown ").Append(o.poiName).Append(" at ").Append(o.pos).Append(" object ").Append(o.pobj != null).Append(" lod ").Append(g.lodDistance).Append("; ");
+                }
+            }
+            return sb.Append("item queue ").Append(ItemSpawnSpread.PendingCount).Append(", player ").Append(at).ToString();
+        }
         public static string Read()
         {
             var ic = CultureInfo.InvariantCulture; int sunk = 0, under = 0, gone = 0; var rows = new List<string>(); var low = new List<string>();

@@ -70,6 +70,20 @@ namespace TLDRevamp.Fixes
             return left;
         }
 
+        /// Every building spot the generators still have to settle. A building shows only when all spots around it are
+        /// (PureRoads.BeforeSpawn: the same buildings for everyone), so while these get fewer, the near ones are coming.
+        internal static int Unsettled()
+        {
+            var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+            if (map == null || map.poiGens == null) return 0;
+            int n = 0;
+            foreach (var gen in map.poiGens)
+                if (gen != null && gen.isActiveAndEnabled && gen.chunks != null && gen.chunksNeeded != null)
+                    foreach (var key in gen.chunksNeeded)
+                        if (gen.chunks.TryGetValue(key, out var ch) && ch != null && ch.poiToPlace != null) n += ch.poiToPlace.Count;
+            return n;
+        }
+
         private static double Flat2(Vector3d a, Vector3d b) { double dx = a.x - b.x, dz = a.z - b.z; return dx * dx + dz * dz; }
 
         public static string Stats => "{\"asked\":" + Asked + ",\"chunkUnknown\":" + ChunkUnknown + ",\"waiting\":" + Waiting + ",\"notShown\":" + NotShown + "}";
