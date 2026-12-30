@@ -41,6 +41,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [EmptyTankPercent](../src/TLDRevamp/Fixes/GameBugs/EmptyTankPercent.cs) | The share of a fluid in an empty tank was not a number (an engine dry of oil passed it on to the wheels) |
 | [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up |
 | [FluidTypeGuard](../src/TLDRevamp/Fixes/GameBugs/FluidTypeGuard.cs) | A tank with an unknown fluid type threw every frame |
+| [FrameRateForces](../src/TLDRevamp/Fixes/GameBugs/FrameRateForces.cs) | A bike's balance, pushing any vehicle by its push grip and the sled's drive were stronger the higher the frame rate |
 | [FreeAttachPoints](../src/TLDRevamp/Fixes/GameBugs/FreeAttachPoints.cs) | Unparented mounted items were put back kilometres away after every origin shift |
 | [FreeCursorScreens](../src/TLDRevamp/Fixes/GameBugs/FreeCursorScreens.cs) | The cursor snapped back to the centre on RevaMP's own screens over the world |
 | [FrozenCreatures](../src/TLDRevamp/Fixes/GameBugs/FrozenCreatures.cs) | Frozen rabbits set velocity on kinematic bodies (log spam) |
