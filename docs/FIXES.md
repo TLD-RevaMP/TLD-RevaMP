@@ -115,6 +115,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [IdleSyncLoop](../src/TLDRevamp/Fixes/Performance/IdleSyncLoop.cs) | The game's own multiplayer loop no longer walks every item while it isn't connected |
 | [IdleTextureStreaming](../src/TLDRevamp/Fixes/Performance/IdleTextureStreaming.cs) | Texture streaming off while nothing streams |
 | [ImpactSoundLimiter](../src/TLDRevamp/Fixes/Performance/ImpactSoundLimiter.cs) | At most a few new impact sounds a frame when many items collide |
+| [InvisibleMotionBlur](../src/TLDRevamp/Fixes/Performance/InvisibleMotionBlur.cs) | Motion blur skipped at low speed, where it barely shows (only a very fast turn of the view loses a smear) |
 | [ItemSpawnSpread](../src/TLDRevamp/Fixes/Performance/ItemSpawnSpread.cs) | A building's items spawned over several frames |
 | [KeyNameCache](../src/TLDRevamp/Fixes/Performance/KeyNameCache.cs) | Key binding names cached |
 | [LookRayNoAlloc](../src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs) | The look ray without garbage |
@@ -135,6 +136,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [RoadPlaceCache](../src/TLDRevamp/Fixes/Performance/RoadPlaceCache.cs) | Road piece placement scan only when something can change |
 | [SaveKeyCache](../src/TLDRevamp/Fixes/Performance/SaveKeyCache.cs) | A new save key without walking the whole world each time (a car spawn in a big world: 26 ms less) |
 | [SleepingWheelSkip](../src/TLDRevamp/Fixes/Performance/SleepingWheelSkip.cs) | Wheel graphics skipped for cars at rest |
+| [SmaaEdgeFormat](../src/TLDRevamp/Fixes/Performance/SmaaEdgeFormat.cs) | SMAA's edge pictures in the 32 bits a pixel it is designed for, not 64 |
 | [SpawnStuffAtLoad](../src/TLDRevamp/Fixes/Performance/SpawnStuffAtLoad.cs) | The start building's contents (the start car) came in the first frame after the player could move: a ~1 s freeze; now made during the load |
 | [SteamMenuDebugText](../src/TLDRevamp/Fixes/Performance/SteamMenuDebugText.cs) | The multiplayer menu's debug line without rebuilding it every frame |
 | [StormWind](../src/TLDRevamp/Fixes/Performance/StormWind.cs) | A sandstorm's wind, same pushes, less work |
