@@ -1,10 +1,11 @@
+using System.IO;
 using HarmonyLib;
 using UnityEngine;
 
 namespace TLDRevamp.Fixes
 {
     /// Unity keeps a picture made in code until it is destroyed, and the game let three kinds go without that, so they
-    /// stayed in memory until the game was closed:
+    /// piled up in memory (a world load collects the pause and save pictures; a removed car's mirror stayed):
     ///  - the pause menu's: a new 320x180 one for every pause (mainscript.ActuallyTakeScreenShot);
     ///  - the save menu's: every save's picture, read from the disk each time the list is made; only the sprites around them
     ///    were destroyed (newSaveScreenScript.ReadFiles). For an autosave without a picture that was the shared "no image"
@@ -48,6 +49,18 @@ namespace TLDRevamp.Fixes
         private static void FreePicture(newSaveScreenScript.savereference save, Sprite shared)
         {
             if (save != null && save.sprite != null && save.sprite != shared) Free(save.sprite.texture);
+        }
+
+        // For a save or side file without a picture the game made a small texture before it saw that there is no file, and
+        // left it. The same answer (no sprite) without it.
+        [HarmonyPatch(typeof(pathscript), nameof(pathscript.LoadImage), new[] { typeof(string), typeof(Sprite) },
+            new[] { ArgumentType.Normal, ArgumentType.Out }), HarmonyPrefix]
+        private static bool NoPictureFile(string _path, ref Sprite _sprite, ref bool __result)
+        {
+            if (!Enabled || File.Exists(_path)) return true;
+            _sprite = null;
+            __result = false;
+            return false;
         }
 
         // Only a started mirror (FStart: makes its picture and material and lists it) owns them. A copy of a mirror object
