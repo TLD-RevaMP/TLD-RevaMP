@@ -170,7 +170,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.PureRoads.MaxRing", Kind.OptIn, "Other values tune max ring for PureRoads."),
             ("TLDRevamp.Fixes.PureRoads.RetryS", Kind.OptIn, "Other values tune how long (s) a building or distant tile that waited for an add-on landscape's road link waits before asking again (0: every frame)."),
             ("TLDRevamp.Fixes.PureRoads.WaitForLinks", Kind.Test, "false: a road a building or a distant tile needs is made at once, even when the add-on landscape asks to wait (TerrainSource.LinkReady): long main-thread stalls in Biomes worlds."),
-            ("TLDRevamp.Fixes.RabbitDirection.Enabled", Kind.Test, "false: a rabbit's falling speed is taken for its speed along the world's z axis, as in the game."),
+            ("TLDRevamp.Fixes.RabbitDirection.Enabled", Kind.Test, "true: rabbits run at full speed in every direction (the game takes their falling speed for the one along the world's z axis), which makes them harder to catch."),
             ("TLDRevamp.Fixes.RabbitHitboxes.Enabled", Kind.Other, "false: a living rabbit's hitboxes stop cars again (the game's own behaviour)."),
             ("TLDRevamp.Fixes.Rabbits.CountM", Kind.OptIn, "Other values tune Rabbits.CountM (living rabbits this near the player count for its limit; 0: the game's item range, at least the spawner's maxDist + 50 m)."),
             ("TLDRevamp.Fixes.Rabbits.Compare", Kind.Test, "true: each rabbit count is also searched in the whole scene and differences counted (Rabbits.Stats)."),

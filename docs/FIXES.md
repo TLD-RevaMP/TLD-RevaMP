@@ -55,7 +55,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [PendingBuildings](../src/TLDRevamp/Fixes/GameBugs/PendingBuildings.cs) | Is a building still to come here (for UnfreezeOnGround) |
 | [PlaceWithParts](../src/TLDRevamp/Fixes/GameBugs/PlaceWithParts.cs) | A car placed from the far store came back without parts stored elsewhere |
 | [PoiItemsStore](../src/TLDRevamp/Fixes/GameBugs/PoiItemsStore.cs) | Items in a building's sockets were destroyed unsaved when the building streamed out |
-| [RabbitDirection](../src/TLDRevamp/Fixes/GameBugs/RabbitDirection.cs) | Rabbits took their falling speed for their sideways one |
+| [RabbitDirection](../src/TLDRevamp/Fixes/GameBugs/RabbitDirection.cs) | Rabbits took their falling speed for their sideways one (off by default: they get harder to catch) |
 | [RabbitHitboxes](../src/TLDRevamp/Fixes/GameBugs/RabbitHitboxes.cs) | A car that hits a running rabbit from behind stops dead on its hitboxes, and the rabbit lives |
 | [Rabbits](../src/TLDRevamp/Fixes/GameBugs/Rabbits.cs) | The beta has rabbits and their spawner, but nothing starts it |
 | [RevolverCylinder](../src/TLDRevamp/Fixes/GameBugs/RevolverCylinder.cs) | A revolver put away while its cylinder turned was jammed for good |
