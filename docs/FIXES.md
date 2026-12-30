@@ -114,6 +114,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [ParallelRoadGen](../src/TLDRevamp/Fixes/Performance/ParallelRoadGen.cs) | Many road generations at once on worker threads |
 | [ParkedCarSleep](../src/TLDRevamp/Fixes/Performance/ParkedCarSleep.cs) | Parked cars can sleep again |
 | [PartConditionIdle](../src/TLDRevamp/Fixes/Performance/PartConditionIdle.cs) | Idle part-condition scripts don't run |
+| [PictureLeaks](../src/TLDRevamp/Fixes/Performance/PictureLeaks.cs) | The pause menu's, save menu's and mirrors' pictures were never freed |
 | [PoiBacklog](../src/TLDRevamp/Fixes/Performance/PoiBacklog.cs) | Counts buildings waiting at low draw distances |
 | [RebaseParticles](../src/TLDRevamp/Fixes/Performance/RebaseParticles.cs) | The origin shift without particle systems doing kilometres of work |
 | [RestingWheelProbe](../src/TLDRevamp/Fixes/Performance/RestingWheelProbe.cs) | Wheel ground probes skipped for resting cars |
