@@ -28,8 +28,8 @@ someone else's world has its own hold (`Net/JoinLoading`): their items are copie
    - the player stands on something;
    - every car and trailer near the player has ground under it.
 
-   That is at least 2 s after the first frame. It waits as long as something still comes: given up 10 s after the last
-   change, and after 120 s in any case ([LoadWait](../src/TLDRevamp/Fixes/GameBugs/LoadWait.cs); without the picture,
+   That is at least 2 s after the first frame. It waits as long as something still comes: given up 30 s after the last
+   change, and after 180 s in any case ([LoadWait](../src/TLDRevamp/Fixes/GameBugs/LoadWait.cs); without the picture,
    behind the main menu, 30 s).
 
    Then what an earlier session lost comes back: a thing the save has more than 20 m under the ground, with no floor or

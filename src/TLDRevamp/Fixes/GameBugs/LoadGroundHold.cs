@@ -19,7 +19,7 @@ namespace TLDRevamp.Fixes
         public static float GroundM = 3f, HoldMaxS = 60f;
         public static long Holds, Released, TimedOut;
         private static mapSettingScript _map;
-        private static float _since;
+        private static float _since, _limitFrom;
         private static bool _done = true, _holding;
         private static readonly RaycastHit[] _hits = new RaycastHit[16];
 
@@ -27,7 +27,7 @@ namespace TLDRevamp.Fixes
         private static void Postfix(fpscontroller __instance)
         {
             var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
-            if (map != _map) { _map = map; _done = false; _holding = false; _since = Time.realtimeSinceStartup; }
+            if (map != _map) { _map = map; _done = false; _holding = false; _since = _limitFrom = Time.realtimeSinceStartup; }
             if (_done || map == null || !map.firstRun) return;   // before firstRun the game holds the player itself
             var pl = mainscript.s != null ? mainscript.s.player : null;
             if (pl == null || __instance != pl || pl.RB == null || pl.Bsitting || Net.JoinLoading.Showing || Net.Mp.Client != null)
@@ -36,7 +36,9 @@ namespace TLDRevamp.Fixes
                 return;
             }
             if (Ground(pl)) { if (_holding) Released++; End(); return; }
-            if (Time.realtimeSinceStartup - _since > HoldMaxS)
+            // the loading picture has its own limit (LoadWait): this one counts from when it is gone
+            if (LoadScreen.Showing) _limitFrom = Time.realtimeSinceStartup;
+            if (Time.realtimeSinceStartup - _limitFrom > HoldMaxS)
             {
                 TimedOut++;
                 Plugin.Log.LogWarning($"load ground hold: still nothing under the player after {HoldMaxS:F0} s at {mainscript.GlobalFromUnityPos(pl.transform.position)}: let go");
