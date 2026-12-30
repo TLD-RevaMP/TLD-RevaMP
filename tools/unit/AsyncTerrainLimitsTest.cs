@@ -21,6 +21,7 @@ static class AsyncTerrainLimitsTest
         Check("0 or a bad count builds 1", AsyncTerrainLimits.AutoInFlight(0) == 1 && AsyncTerrainLimits.AutoInFlight(-3) == 1);
         Check("a number set wins over the automatic one", AsyncTerrainLimits.InFlight(4, 4) == 4 && AsyncTerrainLimits.InFlight(2, 24) == 2);
         Check("0 set means automatic", AsyncTerrainLimits.InFlight(0, 4) == 1 && AsyncTerrainLimits.InFlight(0, 24) == 4);
+        Check("while loading: all threads but one, 2 to 12", AsyncTerrainLimits.WhileLoading(4) == 3 && AsyncTerrainLimits.WhileLoading(1) == 2 && AsyncTerrainLimits.WhileLoading(24) == 12);
         Console.WriteLine(_failed == 0 ? "all passed" : _failed + " failed");
         return _failed == 0 ? 0 : 1;
     }

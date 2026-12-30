@@ -24,7 +24,7 @@ namespace TLDRevamp
         }
         internal static bool KeyDown(BepInEx.Configuration.ConfigEntry<BepInEx.Configuration.KeyboardShortcut> k)
         {
-            if (k == null || PlayerEdition.Blocked.Contains(k) || Net.Chat.Typing || MarkPanel.Opened || KeyBindings.Swallowed || k.Value.MainKey == KeyCode.None || !Input.GetKeyDown(k.Value.MainKey)) return false;
+            if (k == null || PlayerEdition.Blocked.Contains(k) || Fixes.LoadScreen.Showing || Net.Chat.Typing || MarkPanel.Opened || KeyBindings.Swallowed || k.Value.MainKey == KeyCode.None || !Input.GetKeyDown(k.Value.MainKey)) return false;
             // A key that types (a letter, a digit, space, punctuation) belongs to the text field being typed in: the Mods
             // search, the Multiplayer screen's passwords and the game's own fields (its check, RevaMP's fields added),
             // so a key bound to O does not toggle the overlay in the middle of a search.
@@ -377,7 +377,7 @@ namespace TLDRevamp
             Net.Reports.Tick();
             } catch (Exception e) { Fault(9, "keys/panels/reports", e); }
             try { Net.ModCatalog.Tick(); } catch (Exception e) { Fault(10, "mod catalog", e); }
-            try { Net.JoinLoading.Tick(); } catch (Exception e) { Fault(11, "join screen", e); }
+            try { Net.JoinLoading.Tick(); Fixes.LoadScreen.Tick(); } catch (Exception e) { Fault(11, "join screen", e); }
             if (Plugin.KeyDown(Plugin.KeyMpScreen)) Net.MpScreen.Toggle();   // the multiplayer screen (also the game's own Multiplayer button)
         }
 
@@ -397,6 +397,7 @@ namespace TLDRevamp
         {
             if (!_loggedGui) { _loggedGui = true; Plugin.Log.LogInfo("Runner: first OnGUI"); }
             if (Net.JoinLoading.Showing) { Net.JoinLoading.Draw(); return; }
+            if (Fixes.LoadScreen.Showing) return;   // nothing of ours over the game's loading picture
             Plugin.Instance.Overlay.Draw();
             if (Plugin.Instance.Overlay.ShowWip && Event.current.type == EventType.Repaint) WipMark.Draw();
             // The cinematic camera's status and help: its own pass, so they stay visible when the performance
@@ -418,7 +419,7 @@ namespace TLDRevamp
         }
         private void LateUpdate() { Net.EntityHands.WornLate(); Net.EntityDoors.LateSample(); }
 
-        private void OnApplicationQuit() => Net.JoinLoading.End("quit");
+        private void OnApplicationQuit() { Net.JoinLoading.End("quit"); Fixes.LoadScreen.Hide("quit"); }
         private bool _enabledOnce;
         /// A Runner disabled and enabled again was a silent gap (only the disable was logged): both are now.
         private void OnEnable() { if (_enabledOnce) Plugin.Log.LogWarning("Runner enabled again"); _enabledOnce = true; }

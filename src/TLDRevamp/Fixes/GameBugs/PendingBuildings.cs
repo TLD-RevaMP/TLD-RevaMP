@@ -41,6 +41,35 @@ namespace TLDRevamp.Fixes
             return false;
         }
 
+        /// Buildings within `range` of the place (or as far as the game shows them) that aren't there yet, plus the
+        /// place's own chunk when it isn't made.
+        internal static int Left(Vector3 unityPos, float range)
+        {
+            var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
+            if (map == null || map.poiGens == null) return 0;
+            var g = mainscript.GlobalFromUnityPos(unityPos);
+            int left = 0;
+            foreach (var gen in map.poiGens)
+            {
+                if (gen == null || !gen.isActiveAndEnabled || gen.chunks == null || gen.chunkSize <= 0f) continue;
+                double r = System.Math.Min(range, gen.lodDistance), r2 = r * r;
+                for (int cx = -1; cx <= 1; cx++)
+                    for (int cy = -1; cy <= 1; cy++)
+                    {
+                        if (!gen.chunks.TryGetValue(mainscript.GetChunkPos(g, cx, cy, gen.chunkSize), out var ch) || ch == null)
+                        {
+                            if (cx == 0 && cy == 0) left++;
+                            continue;
+                        }
+                        if (ch.poiToPlace != null)
+                            foreach (var tp in ch.poiToPlace) if (tp != null && Flat2(tp.pos, g) < r2) left++;
+                        foreach (var poi in ch.pois.Values)
+                            if (poi != null && Flat2(poi.pos, g) < r2 && (poi.pobj == null || !poi.pobj.gameObject.activeInHierarchy)) left++;
+                    }
+            }
+            return left;
+        }
+
         private static double Flat2(Vector3d a, Vector3d b) { double dx = a.x - b.x, dz = a.z - b.z; return dx * dx + dz * dz; }
 
         public static string Stats => "{\"asked\":" + Asked + ",\"chunkUnknown\":" + ChunkUnknown + ",\"waiting\":" + Waiting + ",\"notShown\":" + NotShown + "}";

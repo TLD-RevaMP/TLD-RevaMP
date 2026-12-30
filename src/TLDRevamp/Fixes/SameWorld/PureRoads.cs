@@ -42,6 +42,9 @@ namespace TLDRevamp.Fixes
         /// Measured (one copy alone, CPUs 0-15, 60 FPS, ~1,800 km/h, 3+3 rounds on/off): 2 ms keeps AddPois under 3.8 ms per
         /// frame, as the waiting rule (4 ms: frames up to 8.9 ms, a road generated on top of the budget).
         public static float BudgetMs = 2f;
+        /// While the game's loading picture is up (LoadScreen): the player waits for the buildings, not for the frames.
+        public static float LoadBudgetMs = 50f;
+        private static float FrameBudgetMs => LoadScreen.Showing ? LoadBudgetMs : BudgetMs;
         /// Shadow chunks farther than this many road chunks from every player are dropped (they are made again from the
         /// seed when needed).
         public static int EvictChunks = 4;
@@ -430,7 +433,7 @@ namespace TLDRevamp.Fixes
                 if (!r.generated)
                 {
                     // preparing a building (RoadsReady): roads are generated only while the frame's budget lasts
-                    if (_limit && Budget.Elapsed.TotalMilliseconds >= BudgetMs) { _notReady = true; return; }
+                    if (_limit && Budget.Elapsed.TotalMilliseconds >= FrameBudgetMs) { _notReady = true; return; }
                     if (_limit && !LinkReady(g, r)) { _notReady = true; return; }
                     r.Generate(g);
                     Generated++;
@@ -522,7 +525,7 @@ namespace TLDRevamp.Fixes
             }
             long t0 = Stopwatch.GetTimestamp();
             LastWaitWasLink = false;
-            __result = Budget.Elapsed.TotalMilliseconds < BudgetMs && Prepare(__instance, _gpos);
+            __result = Budget.Elapsed.TotalMilliseconds < FrameBudgetMs && Prepare(__instance, _gpos);
             PrepareMs += (Stopwatch.GetTimestamp() - t0) * 1000.0 / Stopwatch.Frequency;
             if (!__result)
             {

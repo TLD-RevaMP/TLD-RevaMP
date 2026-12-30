@@ -39,7 +39,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [EmptyAmmoSave](../src/TLDRevamp/Fixes/GameBugs/EmptyAmmoSave.cs) | An emptied cigarette pack came back full after a load |
 | [EmptyTankLoad](../src/TLDRevamp/Fixes/GameBugs/EmptyTankLoad.cs) | An emptied container came back full after streaming in or reloading |
 | [EmptyTankPercent](../src/TLDRevamp/Fixes/GameBugs/EmptyTankPercent.cs) | The share of a fluid in an empty tank was not a number (an engine dry of oil passed it on to the wheels) |
-| [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up |
+| [FallRescue](../src/TLDRevamp/Fixes/GameBugs/FallRescue.cs) | Things that fell through the world come back up, also what an older save has deep under the ground |
 | [FluidTypeGuard](../src/TLDRevamp/Fixes/GameBugs/FluidTypeGuard.cs) | A tank with an unknown fluid type threw every frame |
 | [FrameRateForces](../src/TLDRevamp/Fixes/GameBugs/FrameRateForces.cs) | A bike's balance, pushing any vehicle by its push grip and the sled's drive were stronger the higher the frame rate |
 | [FreeAttachPoints](../src/TLDRevamp/Fixes/GameBugs/FreeAttachPoints.cs) | Unparented mounted items were put back kilometres away after every origin shift |
@@ -51,6 +51,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [HitchedTrailerStart](../src/TLDRevamp/Fixes/GameBugs/HitchedTrailerStart.cs) | A trailer saved hitched loaded with no lights and a parked trailer's centre of mass |
 | [LoadFreeze](../src/TLDRevamp/Fixes/GameBugs/LoadFreeze.cs) | Everything stays frozen while a save loads, until every saved item around is placed (hitched trailers blew apart, cars were let go before their wheels) |
 | [LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs) | The player fell through ground that was still being made on load |
+| [LoadScreen](../src/TLDRevamp/Fixes/GameBugs/LoadScreen.cs) | The game dropped its "Loading" picture while the world was still being made: it stays up, the player and the world held, until everything around is there ([LoadWait](../src/TLDRevamp/Fixes/GameBugs/LoadWait.cs): how long at most) |
 | [SpreadContainers](../src/TLDRevamp/Fixes/GameBugs/SpreadContainers.cs) | Items in a basket or glovebox moved out of place at load (placed after the container stopped looking) |
 | [MainDisplayMove](../src/TLDRevamp/Fixes/GameBugs/MainDisplayMove.cs) | Choosing another Main display left the game's screen black and the menus unclickable on the new one |
 | [MissingTrailerSlot](../src/TLDRevamp/Fixes/GameBugs/MissingTrailerSlot.cs) | A trailer saved on a removed mod's hitch was welded to the car |

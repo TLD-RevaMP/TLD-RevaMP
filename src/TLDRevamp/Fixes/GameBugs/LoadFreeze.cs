@@ -51,6 +51,10 @@ namespace TLDRevamp.Fixes
 
         /// A world is loading here and nothing may be let go yet.
         internal static bool Holding => _holding;
+        /// The hold of the current world is over and what it let go has settled (LoadScreen).
+        internal static bool Done => _map != null && _map == (menuhandler.s != null ? menuhandler.s.currentMainMap : null) && !_holding && _settle.Count == 0;
+        private static readonly LoadWait _wait = new LoadWait();
+        private static int _left;   // what the last look found still to come, by stage: any change is progress
         /// When the last load's hold ended (realtime; -1: none since the world was made).
         internal static float ReleasedAt = -1f;
         /// The hold, or less than `seconds` after it ended: what is let go now comes from the save just loaded.
@@ -63,7 +67,7 @@ namespace TLDRevamp.Fixes
             if (map != _map)
             {
                 _map = map; _frozen.Clear(); EndSettle(); ReleasedAt = -1f;
-                _first = -1; _passes = 0; _checkAt = 0; Waiting = "";
+                _first = -1; _passes = 0; _checkAt = 0; Waiting = ""; _wait.Reset();
                 _holding = map != null && Enabled && Net.Mp.Client == null;
                 if (_holding) Loads++;
             }
@@ -77,8 +81,9 @@ namespace TLDRevamp.Fixes
             if (now < _checkAt) return;
             _checkAt = now + 0.25f;
             FreezeMoving(pl);
-            if (now - _first > MaxS) { TimedOut++; Release("timed out, waiting for " + Waiting, true); return; }
-            if (now - _first >= MinS && Ready(pl)) Release("ready", true);
+            bool ready = Ready(pl);
+            if (ready && now - _first >= MinS) { Release("ready", true); return; }
+            if (_wait.GiveUp(now, _first, _left, LoadScreen.Showing, MaxS)) { TimedOut++; Release("timed out, waiting for " + Waiting, true); }
         }
 
         /// The streamer's passes since the world's first frame (it places and lets go once a second).
@@ -110,19 +115,24 @@ namespace TLDRevamp.Fixes
         private static readonly RaycastHit[] _hits = new RaycastHit[16];
         private static bool Ready(fpscontroller pl)
         {
-            if (_passes < 2) { Waiting = "the item streamer"; return false; }
+            if (LoadScreen.Showing)
+            {
+                int world = LoadScreen.WorldLeft(pl.transform.position);
+                if (world > 0) { _left = 5000000 + world; Waiting = $"the ground, roads and buildings ({world} to go)"; return false; }
+            }
+            if (_passes < 2) { _left = 4000000 - _passes; Waiting = "the item streamer"; return false; }
             if (WaitForPlacing)
             {
                 // the spread queue: empty, the streamer's latest pass queued nothing new, and the containers' own three
                 // frames (mountStuff.StartFreeze) passed since the last item came
-                if (FarItemLookup.PendingCount > 0 || FarItemLookup.LastPassQueued) { Waiting = $"placing the saved items ({FarItemLookup.PendingCount} to go)"; return false; }
-                if (FarItemLookup.LastPlacedFrame >= 0 && Time.frameCount - FarItemLookup.LastPlacedFrame < 4) { Waiting = "the containers taking in what was placed"; return false; }
+                if (FarItemLookup.PendingCount > 0 || FarItemLookup.LastPassQueued) { _left = 3000000 + FarItemLookup.PendingCount; Waiting = $"placing the saved items ({FarItemLookup.PendingCount} to go)"; return false; }
+                if (FarItemLookup.LastPlacedFrame >= 0 && Time.frameCount - FarItemLookup.LastPlacedFrame < 4) { _left = 2000001; Waiting = "the containers taking in what was placed"; return false; }
             }
             var own = pl.transform.root;
             bool ground = false;
             int n = Physics.RaycastNonAlloc(pl.transform.position + Vector3.up * 0.5f, Vector3.down, _hits, LoadGroundHold.GroundM + 0.5f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore);
             for (int i = 0; i < n && !ground; i++) ground = _hits[i].collider != null && _hits[i].collider.transform.root != own;
-            if (!ground && !pl.Bsitting) { Waiting = "the ground under the player"; return false; }
+            if (!ground && !pl.Bsitting) { _left = 2000000; Waiting = "the ground under the player"; return false; }
             float reach = itemPlaceRemoveScript.s != null ? itemPlaceRemoveScript.s.itemUnFreezeDist : 100f;
             var p = pl.transform.position;
             int waiting = 0; string first = null;
@@ -134,12 +144,14 @@ namespace TLDRevamp.Fixes
                 if (nearest == float.MaxValue && Time.realtimeSinceStartup - _first > NothingUnderS) continue;
                 waiting++; first ??= it.name;
             }
+            _left = waiting;
             if (waiting > 0) { Waiting = $"the ground under {waiting} vehicle(s) ({first})"; return false; }
             return true;
         }
 
         private static void Release(string why, bool pass)
         {
+            if (pass) FallRescue.RescueSaved();
             // what lies in a container is stored before anything is let go (the store takes its body away)
             if (pass && WaitForPlacing) ContainersLooked += SpreadContainers.LookAll();
             _holding = false; Releases++; ReleasedAt = Time.realtimeSinceStartup;

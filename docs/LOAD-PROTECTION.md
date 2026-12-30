@@ -6,6 +6,12 @@ someone else's world has its own hold (`Net/JoinLoading`): their items are copie
 
 ## The steps
 
+0. **The picture.** The game's own "Loading" picture stays up from the click until step 5 has settled
+   ([LoadScreen](../src/TLDRevamp/Fixes/GameBugs/LoadScreen.cs)), with its black background made solid. Until it goes:
+   - the player is held and takes no damage, no key or button does anything, sound is paused;
+   - the ground is built on nearly all processor threads instead of a quarter of them
+     ([AsyncTerrain](../src/TLDRevamp/Fixes/Performance/AsyncTerrain.cs)), so the picture is up for as short as possible.
+     The tiles themselves are the same.
 1. **Placing.** The game keeps a save's items as records and places those near the player (within 1 km). Each item is
    placed frozen (kinematic: physics doesn't move it). RevaMP spreads the placing over frames
    ([FarItemLookup](../src/TLDRevamp/Fixes/Performance/FarItemLookup.cs)) so that driving into an area doesn't hitch.
@@ -16,12 +22,18 @@ someone else's world has its own hold (`Net/JoinLoading`): their items are copie
    - the player is held until there is ground under their feet
      ([LoadGroundHold](../src/TLDRevamp/Fixes/GameBugs/LoadGroundHold.cs)).
 3. **Waiting for the world.** The hold ends when all of these are true:
+   - the ground, the roads and the buildings around are made;
    - every item around the player is placed (the queue in step 1 is empty);
    - the game has placed what is around twice;
    - the player stands on something;
    - every car and trailer near the player has ground under it.
 
-   That is at least 2 s and at most 30 s after the first frame.
+   That is at least 2 s after the first frame. It waits as long as something still comes: given up 10 s after the last
+   change, and after 120 s in any case ([LoadWait](../src/TLDRevamp/Fixes/GameBugs/LoadWait.cs); without the picture,
+   behind the main menu, 30 s).
+
+   Then what an earlier session lost comes back: a thing the save has more than 20 m under the ground, with no floor or
+   cave under it, is put on the surface.
 4. **Containers.** Just before the end, every basket, glovebox, rack and trunk that holds what is put in it (Settings:
    physics lock) takes in what lies in it, the game's own store
    ([SpreadContainers](../src/TLDRevamp/Fixes/GameBugs/SpreadContainers.cs)). What is stored has no physics of its own

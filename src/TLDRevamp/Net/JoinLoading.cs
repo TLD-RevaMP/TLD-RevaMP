@@ -195,10 +195,16 @@ namespace TLDRevamp.Net
         }
         private static bool Geometry(out int pending)
         {
-            pending = 0;
-            var counts = new JoinGeometryCounts(); Metrics.Geometry = counts;
+            var counts = CountGeometry();
+            Metrics.Geometry = counts; pending = counts.Pending;
+            return counts.Ready;
+        }
+        /// The terrain tiles and road pieces the game wants around the player, and how many of them are made.
+        internal static JoinGeometryCounts CountGeometry()
+        {
+            var counts = new JoinGeometryCounts();
             var map = menuhandler.s != null ? menuhandler.s.currentMainMap : null;
-            if (map == null || map.terrainGen == null || map.roadGens == null) return false;
+            if (map == null || map.terrainGen == null || map.roadGens == null) return counts;
             foreach (var g in map.terrainGen)
             {
                 if (g == null || g.coordsNeeded == null || g.terrains == null) continue;
@@ -210,8 +216,7 @@ namespace TLDRevamp.Net
             }
             foreach (var g in map.roadGens)
                 if (g != null) foreach (var key in g.chunksNeeded) counts.Road(g.ChunkDone(key));
-            Metrics.Geometry = counts; pending = counts.Pending;
-            return counts.Ready;
+            return counts;
         }
         internal static void FixedTick()
         {

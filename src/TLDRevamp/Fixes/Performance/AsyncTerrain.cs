@@ -127,7 +127,7 @@ namespace TLDRevamp.Fixes
             var st = StateOf(gen);
             if (st.ForceSync.Remove(_gpos)) { Fallbacks++; return true; }
             if (st.Pending.Contains(_gpos)) { __result = false; return false; } // in flight: let DoPlace try the next coord
-            int inFlight = AsyncTerrainLimits.InFlight(MaxInFlight, Environment.ProcessorCount);
+            int inFlight = InFlight();
             if (!_loggedInFlight)
             {
                 _loggedInFlight = true;
@@ -165,11 +165,31 @@ namespace TLDRevamp.Fixes
 
         // ---------------------------------------------------------------- placement (main thread)
 
+        /// While the loading picture is up (LoadScreen) the ground comes as fast as the processor makes it: more tiles
+        /// at once, and each frame spends up to LoadMs a generator placing finished ones and asking for the next. The
+        /// tiles are the same ones, made by the same code from the same settled roads.
+        public static bool FastLoad = true;
+        public static double LoadMs = 12;
+        private static bool Loading => FastLoad && LoadScreen.Showing;
+        private static int InFlight() => Loading ? AsyncTerrainLimits.WhileLoading(Environment.ProcessorCount) : AsyncTerrainLimits.InFlight(MaxInFlight, Environment.ProcessorCount);
+        private static readonly Action<terrainGenScript> DoPlace =
+            AccessTools.MethodDelegate<Action<terrainGenScript>>(GameLookups.Method(typeof(terrainGenScript), "DoPlace"));
+
         [HarmonyPatch(typeof(terrainGenScript), nameof(terrainGenScript.Upd))]
         [HarmonyPostfix]
         private static void UpdPostfix(terrainGenScript __instance)
         {
-            try { PlaceDone(__instance); }
+            try
+            {
+                PlaceDone(__instance);
+                if (Loading && Enabled && __instance.isActiveAndEnabled && States.TryGetValue(__instance, out var st))
+                    for (int n = InFlight(); n > 0; n--)
+                    {
+                        int before = st.Pending.Count;
+                        DoPlace(__instance);
+                        if (st.Pending.Count <= before) break;   // full, or nothing left to ask for
+                    }
+            }
             catch (Exception e) { Disable("placement", e); }
         }
 
@@ -178,7 +198,8 @@ namespace TLDRevamp.Fixes
             if (!States.TryGetValue(gen, out _)) return; // never dispatched anything for this instance
             var live = StateOf(gen);
             int placed = 0;
-            while (placed < MaxPlacePerFrame && live.Done.TryDequeue(out var job))
+            bool loading = Loading; long started = loading ? Stopwatch.GetTimestamp() : 0;
+            while ((loading ? (Stopwatch.GetTimestamp() - started) * 1000.0 / Stopwatch.Frequency < LoadMs : placed < MaxPlacePerFrame) && live.Done.TryDequeue(out var job))
             {
                 if (job.Generation != gen.terrains || !gen.isActiveAndEnabled) { DroppedStale++; continue; }
                 live.Pending.Remove(job.GPos);

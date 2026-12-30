@@ -24,6 +24,9 @@ namespace TLDRevamp.Fixes
     {
         public static bool Enabled = true;
         public static double BudgetMs = 2.0;
+        /// While the game's loading picture is up (LoadScreen) nobody plays: more a frame, and the world waits for it.
+        public static double LoadBudgetMs = 25.0;
+        internal static int PendingCount => Jobs.Count;
 
         public static long Queued, Spawned, Dropped, Flushes, Errors;
         public static double MaxTickMs;
@@ -59,7 +62,7 @@ namespace TLDRevamp.Fixes
         {
             if (Jobs.Count == 0) return;
             long t0 = Stopwatch.GetTimestamp();
-            long budget = (long)(BudgetMs * Stopwatch.Frequency / 1000.0);
+            long budget = (long)((LoadScreen.Showing ? LoadBudgetMs : BudgetMs) * Stopwatch.Frequency / 1000.0);
             bool didOne = false;
             while (Jobs.Count > 0 && (!didOne || Stopwatch.GetTimestamp() - t0 < budget))
             {

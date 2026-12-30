@@ -43,6 +43,32 @@ namespace TLDRevamp.Fixes
             }
         }
 
+        /// What an earlier session lost: a thing that fell through the ground was frozen by the game when it was far enough
+        /// away and saved down there (real saves have some, 200-234 m under the desert), and every load kept it
+        /// there. Once per load, when the ground around is made and before anything is let go (LoadFreeze): what the save has
+        /// more than DeepM under the surface with no floor, cave or cellar under it comes back up.
+        public static float DeepM = 20f;
+        public static long SavedRescued;
+        internal static void RescueSaved()
+        {
+            if (!Enabled || savedatascript.s == null || savedatascript.s.items == null) return;
+            if (_groundMask < 0) _groundMask = LayerMask.GetMask(Net.EntityGround.GroundLayers.Split(','));
+            if (_groundMask == 0) return;
+            foreach (var it in savedatascript.s.items.Values)
+            {
+                if (it == null || it.RB == null || it.buried || it.transform.parent != null) continue;
+                if (it.P != null && (it.P.pickedUp || it.P.inRightHand || it.P.physlock != null)) continue;
+                var p = it.transform.position;
+                if (!Physics.Raycast(new Vector3(p.x, p.y + 1000f, p.z), Vector3.down, out var top, 2000f, _groundMask, QueryTriggerInteraction.Ignore)) continue;
+                if (p.y > top.point.y - DeepM) continue;
+                bool floor = false;
+                foreach (var h in Physics.RaycastAll(p + Vector3.up * 0.5f, Vector3.down, 300f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                    if (h.collider != null && h.collider.attachedRigidbody == null && h.collider.transform.root != it.transform.root) { floor = true; break; }
+                if (floor) continue;
+                Rescue(it, p, top.point.y); SavedRescued++;
+            }
+        }
+
         /// Anything under it (not itself) within 300 m to land on: a cave, a cellar, a building's floor. Not something falling
         /// too: two rubber dolls a generated house put over a gap in its well fell side by side, each found the other "under"
         /// it, and neither came back up; they fell until the game froze them 200 m away (-192 m, 2026-11-29).

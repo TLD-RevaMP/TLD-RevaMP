@@ -14,6 +14,9 @@ namespace TLDRevamp.Fixes
 
         public static int AutoInFlight(int processors) => Math.Max(1, Math.Min(MaxAuto, processors / 4));
 
+        /// While the loading picture is up nobody is driving: every thread but the game's main one builds tiles.
+        public static int WhileLoading(int processors) => Math.Max(2, Math.Min(12, processors - 1));
+
         /// The number in use: the one set (over 0) wins over the automatic one.
         public static int InFlight(int set, int processors) => set > 0 ? set : AutoInFlight(processors);
     }
