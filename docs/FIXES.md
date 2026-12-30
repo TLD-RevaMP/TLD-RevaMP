@@ -98,7 +98,7 @@ and `Switches.cs` don't depend on where a file is. A new fix goes in the folder 
 | [IdlePourPause](../src/TLDRevamp/Fixes/Performance/IdlePourPause.cs) | Containers' idle pour particles paused |
 | [IdleTextureStreaming](../src/TLDRevamp/Fixes/Performance/IdleTextureStreaming.cs) | Texture streaming off while nothing streams |
 | [ImpactSoundLimiter](../src/TLDRevamp/Fixes/Performance/ImpactSoundLimiter.cs) | At most a few new impact sounds a frame when many items collide |
-| [InvisibleMotionBlur](../src/TLDRevamp/Fixes/Performance/InvisibleMotionBlur.cs) | Motion blur skipped at low speed, where it smears less than a pixel |
+| [InvisibleMotionBlur](../src/TLDRevamp/Fixes/Performance/InvisibleMotionBlur.cs) | Motion blur skipped at low speed, where it barely shows (only a very fast turn of the view loses a smear) |
 | [ItemSpawnSpread](../src/TLDRevamp/Fixes/Performance/ItemSpawnSpread.cs) | A building's items spawned over several frames |
 | [KeyNameCache](../src/TLDRevamp/Fixes/Performance/KeyNameCache.cs) | Key binding names cached |
 | [LookRayNoAlloc](../src/TLDRevamp/Fixes/Performance/LookRayNoAlloc.cs) | The look ray without garbage |

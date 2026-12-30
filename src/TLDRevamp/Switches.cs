@@ -112,7 +112,7 @@ namespace TLDRevamp
             ("TLDRevamp.Fixes.ImpactSoundLimiter.Mode", Kind.Config, "0 uses the game's sounds; 1 suppresses impact sounds; 2 limits their number."),
             ("TLDRevamp.Fixes.ImpactSoundLimiter.PerFrame", Kind.OptIn, "Other values tune per frame for ImpactSoundLimiter."),
             ("TLDRevamp.Fixes.ItemSpawnSpread.BudgetMs", Kind.OptIn, "Other values tune budget ms for ItemSpawnSpread."),
-            ("TLDRevamp.Fixes.InvisibleMotionBlur.Enabled", Kind.Test, "false: motion blur runs at every speed, also where it moves nothing by a pixel, as in the game."),
+            ("TLDRevamp.Fixes.InvisibleMotionBlur.Enabled", Kind.Test, "false: motion blur runs at every speed, as in the game. true: skipped below about 20 km/h."),
             ("TLDRevamp.Fixes.ItemSpawnSpread.Enabled", Kind.Config, "false: queued item creation is not spread over a frame budget."),
             ("TLDRevamp.Fixes.SpawnStuffAtLoad.Enabled", Kind.Config, "false: the buildings' contents around the player at a world's start are made after the player can move (one ~1 s frame), as in the game."),
             ("TLDRevamp.Fixes.SaveKeyCache.Enabled", Kind.Other, "false: every new save key walks every item in the world again, as the game does (0.5 ms a key in a big world)."),
