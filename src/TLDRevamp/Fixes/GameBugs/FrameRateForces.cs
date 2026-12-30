@@ -6,8 +6,8 @@ namespace TLDRevamp.Fixes
 {
     /// Three pushes grew with the frame rate. The game adds them once a frame at their full strength, and Unity adds up
     /// what comes before a physics step: at 144 fps a bike gets 2.4 times the balancing torque it gets at 60, at 30 fps
-    /// half of it. The three are a bike's balance (carscript.Balance; first described by the TLDDejank mod), walking a
-    /// vehicle by its handlebars (fpscontroller.Move) and the sled's drive (szankoScript.Update).
+    /// half of it. The three are a bike's balance (carscript.Balance; first described by the TLDDejank mod), pushing a
+    /// vehicle by its push grip (fpscontroller.Move: bikes and cars alike) and the sled's drive (szankoScript.Update).
     ///
     /// Each is now scaled to what 60 fps gives. A long frame counts as 15 fps at most, so a hitch isn't one huge push.
     ///
