@@ -80,6 +80,14 @@
       "source": "https://github.com/TLD-RevaMP/TLD-Mods/tree/main/mods/CarTrailer",
       "versions": [
         {
+          "version": "0.2.4",
+          "revamp": "0.70.6",
+          "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.2.4/CarTrailer-0.2.4.zip",
+          "file": "BepInEx/plugins/CarTrailer/CarTrailer.dll",
+          "sha256": "caa05f64689e9a864816bf90bf36fed8223c2735e23725ac44b0c7fb8d4ab026",
+          "size": 56410
+        },
+        {
           "version": "0.2.1",
           "revamp": "0.70.6",
           "url": "https://github.com/TLD-RevaMP/TLD-Mods/releases/download/cartrailer-v0.2.1/CarTrailer-0.2.1.zip",
